@@ -53,8 +53,8 @@ pub enum MobileError {
     Interrupted(String),
     /// The Device's Condr has no Chats (ADR 0115).
     ChatsUnsupported(String),
-    /// Its message is what else the terminal's shell runs, as the Server lists it, which
-    /// switching to a Chat would end.
+    /// Its message is what else runs in the Pane, as the Server lists it, which switching would
+    /// end.
     OtherProcesses(String),
     /// A past conversation's folder is gone: it can go on in another.
     FolderMissing(String),

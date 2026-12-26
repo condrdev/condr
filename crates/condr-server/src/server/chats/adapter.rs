@@ -11,13 +11,6 @@ use condr_core::{ChatProtocol, ChatSpec};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The commands a Chat carries out itself, whatever its Agent, so that no adapter offers its
-/// CLI's own of that name.
-pub(super) const OWN_COMMANDS: [&str; 3] = [CLEAR, MODEL, EFFORT];
-pub(super) const CLEAR: &str = "clear";
-pub(super) const MODEL: &str = "model";
-pub(super) const EFFORT: &str = "effort";
-
 /// One protocol, without a process: what its CLI keeps on the disk, and the adapters that
 /// speak it. Everything here may block, and runs off the Server's lock.
 pub(in crate::server) trait Protocol: Send + Sync {

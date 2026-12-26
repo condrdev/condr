@@ -104,16 +104,7 @@ done
     }
 
     fn try_open(&mut self, place: ChatPlace) -> Result<PaneId, Failure> {
-        let open = ChatOpen {
-            place,
-            agent: AgentKind::Claude,
-            directory: None,
-            conversation: None,
-            here: false,
-            trust_folder: false,
-            name: None,
-            by: me(),
-        };
+        let open = ChatOpen::new(place, AgentKind::Claude, me());
         call!(self.client, OpenChat(open)).map(|opened| opened.pane)
     }
 
@@ -356,11 +347,7 @@ fn an_interrupt_not_obeyed_ends_the_process() {
     let process = chats.process();
     call!(chats.client, InterruptChat(ChatActor { pane, by: me() })).unwrap();
     let next = chats.say(pane, "next");
-    let paused = ChatMessageRef {
-        pane,
-        id: next,
-        by: me(),
-    };
+    let paused = ChatMessageRef { pane, id: next };
     call!(chats.client, TakeBackChatMessage(paused)).unwrap();
     chats.after(10);
     assert_eq!(chats.outcome(pane, id), TurnOutcome::Interrupted);
@@ -920,7 +907,6 @@ fn what_an_agent_left_running_ends_with_its_chat_once_someone_said_so() {
         pane,
         to_chat: false,
         end_others: false,
-        by: me(),
     };
     let refused = call!(chats.client, SwitchAgent(switch)).unwrap_err();
     assert!(refused.is(kind::OTHER_PROCESSES), "{refused:?}");
@@ -945,7 +931,6 @@ fn a_switch_whose_old_process_does_not_end_switches_nothing() {
         pane,
         to_chat: false,
         end_others: false,
-        by: me(),
     };
     let mut stream = chats.fixture.connect().into_stream();
     let overview = chats.client.overview();

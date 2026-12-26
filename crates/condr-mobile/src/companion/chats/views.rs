@@ -184,6 +184,17 @@ pub struct ChangedFile {
     pub deleted: u32,
 }
 
+impl From<condr_client::chat::ChangedFile> for ChangedFile {
+    fn from(file: condr_client::chat::ChangedFile) -> Self {
+        Self {
+            path: file.path,
+            change: file.status.into(),
+            added: file.stat.added,
+            deleted: file.stat.deleted,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum FileChange {
     Added,
@@ -1084,7 +1095,7 @@ impl From<&chat::ChatOffer> for ChatOffer {
                     takes_images: model.takes_images,
                 })
                 .collect(),
-            commands: ["clear", "model", "effort"]
+            commands: chat::OWN_COMMANDS
                 .into_iter()
                 .map(own)
                 .chain(offer.commands.iter().map(|command| ChatCommand {

@@ -12,7 +12,7 @@ use super::texts::{Places, Texts};
 use crate::app::{Condr, ConnectionKey};
 use condr_client::chat::{ChatModel, MissedText};
 use condr_core::chat::{
-    ChatPhase, ChatUpdate, Entry, EntryChange, EntryContent, EntryId, MessageId, MessagePart,
+    ChatPhase, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId, MessagePart,
     RequestContent, RequestKind, Turn, TurnOutcome,
 };
 use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend};
@@ -336,28 +336,17 @@ impl ChatView {
             .filter(|turn| turn.outcome == TurnOutcome::Running)
     }
 
-    /// Whether a Request holds the Turn up until it is answered, as far as this build knows.
-    pub(super) fn waits_for_an_answer(&self) -> bool {
-        self.model.state().requests.iter().any(|id| {
-            let request = self.model.entry(id).and_then(Entry::request);
-            request.is_none_or(|request| request.blocking)
-        })
-    }
-
     /// What it asked can be answered or passed over, and its Turn has ended.
     pub(in crate::app) fn asks_without_waiting(&self) -> bool {
         !self.model.state().requests.is_empty()
             && self.running_turn().is_none()
-            && !self.waits_for_an_answer()
+            && !self.model.is_held()
     }
 
     /// Whether the last Turn has its own Retry or Continue, which the paused queue's would
     /// say again.
     pub(super) fn turn_goes_on(&self) -> bool {
-        self.rows.iter().rev().find_map(|row| match row {
-            Row::Outcome { goes_on, .. } => Some(*goes_on),
-            _ => None,
-        }) == Some(true)
+        self.sending.is_empty() && self.model.goes_on().is_some()
     }
 
     /// There is something to interrupt: a Turn, or a message its CLI has not begun on.

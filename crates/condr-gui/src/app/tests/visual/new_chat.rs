@@ -227,16 +227,7 @@ fn a_pane_menu_opens_a_chat_beside_it_and_an_opened_chat_is_shown() {
     assert_eq!(opens(&sent), [Opens::Chat(place, AgentKind::Claude)]);
 
     // The Server's answer comes after the Tab it made: here, one the Client has already.
-    let request = ChatOpen {
-        place,
-        agent: AgentKind::Claude,
-        directory: None,
-        conversation: None,
-        here: false,
-        trust_folder: false,
-        name: None,
-        by: Caller::app(Origin::Desktop),
-    };
+    let request = ChatOpen::new(place, AgentKind::Claude, Caller::app(Origin::Desktop));
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             let mut session = this.connection(1).unwrap().session().unwrap().clone();

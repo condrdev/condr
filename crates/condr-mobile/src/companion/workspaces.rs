@@ -4,7 +4,7 @@
 
 use super::*;
 use condr_core::protocol::{
-    AgentRequest, AgentStart, BrowseDirectory, ChatPlace, ChatRequest, FilesRequest,
+    AgentRequest, AgentStart, BrowseDirectory, ChatOpen, ChatPlace, ChatRequest, FilesRequest,
     GitBranchesRequest, GitRequest, LayoutCommand, LayoutRequest, LayoutResult, RepositoryRequest,
     WorkspaceGitSnapshot, WorkspaceQuery, WorktreeRequest, WorktreeTeardown, kind,
 };
@@ -264,7 +264,7 @@ impl Companion {
             (Some(_), _) if in_worktree => {}
             (Some(kind), _) => {
                 // The Workspace is there whatever comes of it.
-                let opening = chats::opening(ChatPlace::InsteadOf(pane), kind);
+                let opening = ChatOpen::new(ChatPlace::InsteadOf(pane), kind, chats::BY);
                 if let Ok(answer) = self.shared.ask(&address, ChatRequest::OpenChat(opening))
                     && let Some(failure) = answer.failure()
                 {

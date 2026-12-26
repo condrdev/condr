@@ -6,9 +6,9 @@ use super::new_chat::{calls, chat_gui, click, draw, presented, press};
 use super::tasks::answered;
 use super::*;
 use crate::app::chat::sample::Sample;
-use condr_core::chat::{EntryContent, MessagePart, Origin, RequestKind, TurnOutcome};
+use condr_core::chat::{EntryContent, MessagePart, RequestKind, TurnOutcome};
 use condr_core::protocol::{
-    AgentSwitch, AgentSwitchProgress, Answer, Caller, ChatRequest, Failure, Request, kind,
+    AgentSwitch, AgentSwitchProgress, Answer, ChatRequest, Failure, Request, kind,
 };
 use condr_core::{AgentState, ChatContent, PaneContent};
 use gpui_kit::Focusable as _;
@@ -42,7 +42,6 @@ fn one_switch(sent: &Receiver<ClientMessage>, to_chat: bool, end_others: bool) -
         panic!("one switch, not {sent:?}");
     };
     assert_eq!((request.to_chat, request.end_others), (to_chat, end_others));
-    assert_eq!(request.by, Caller::app(Origin::Desktop));
     SwitchCall(*id, *request)
 }
 

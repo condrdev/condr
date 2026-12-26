@@ -1,10 +1,16 @@
 //! A Chat as a Client reads it (ADR 0115): what the updates of its watch add up to, for the
 //! GUI and the phones alike.
 
+mod turns;
+
+pub use turns::{ByTurn, ChangedFile, Group, goes_without_saying, is_step};
+
+use condr_core::PaneId;
 use condr_core::chat::{
-    ChatOffer, ChatPosition, ChatQueue, ChatState, ChatUpdate, Entry, EntryChange, EntryId, Turn,
-    TurnId,
+    ChatOffer, ChatPosition, ChatQueue, ChatState, ChatUpdate, Entry, EntryChange, EntryId,
+    MAX_CHAT_BYTES, RequestContent, Turn, TurnId,
 };
+use condr_core::protocol::{ChatRequestPart, ChatRequestPartQuery, decode_chat_request};
 use std::collections::HashMap;
 
 /// The part of a Chat a Client has: its last stretch, and as many earlier pages as were
@@ -40,6 +46,39 @@ pub struct ChatChanges {
 /// without a position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MissedText;
+
+/// A Request that came cut, as its parts are fetched: nobody may allow what they were not
+/// shown whole.
+#[derive(Clone, Debug, Default)]
+pub struct RequestParts(Vec<u8>);
+
+impl RequestParts {
+    /// How much is here.
+    pub fn offset(&self) -> u64 {
+        self.0.len() as u64
+    }
+
+    /// Asks for the next part.
+    pub fn next(&self, pane: PaneId, request: EntryId) -> ChatRequestPartQuery {
+        ChatRequestPartQuery {
+            pane,
+            request,
+            offset: self.offset(),
+        }
+    }
+
+    /// Takes the next part: the Request once it is whole, or `None` while more is to come.
+    pub fn take(&mut self, part: ChatRequestPart) -> Result<Option<RequestContent>, String> {
+        self.0.extend_from_slice(&part.data);
+        if self.offset() >= part.total {
+            return decode_chat_request(&self.0).map(Some);
+        }
+        if part.data.is_empty() || part.total > MAX_CHAT_BYTES as u64 {
+            return Err("the request did not come whole".to_owned());
+        }
+        Ok(None)
+    }
+}
 
 impl ChatModel {
     /// What to open the watch again with.
@@ -200,3 +239,6 @@ impl ChatModel {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

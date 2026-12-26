@@ -6,18 +6,17 @@
 mod queue;
 
 use super::adapter::{
-    Adapter, CLEAR, EFFORT, Event, MODEL, Message, Output, Part, RecordRead, Settings, Start,
-    StartFrom,
+    Adapter, Event, Message, Output, Part, RecordRead, Settings, Start, StartFrom,
 };
 use super::entries::marker_summary;
 use super::requests;
 use super::stored::{MessageRow, MessageState, TurnRow};
 use super::talk::{Actors, Talk, merge, message_entry};
 use condr_core::chat::{
-    ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatState, Entry,
-    EntryContent, EntryId, EntryStatus, Marker, MarkerKind, MessageId, MessagePart, Origin,
-    PauseReason, RequestAnswer, RequestContent, RequestState, Sender, SenderKind, Turn, TurnId,
-    TurnOutcome, UserMessage, cut_text, plain_text, summary_line,
+    CLEAR_COMMAND, ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatState,
+    EFFORT_COMMAND, Entry, EntryContent, EntryId, EntryStatus, MODEL_COMMAND, Marker, MarkerKind,
+    MessageId, MessagePart, Origin, PauseReason, RequestAnswer, RequestContent, RequestState,
+    Sender, SenderKind, Turn, TurnId, TurnOutcome, UserMessage, cut_text, plain_text, summary_line,
 };
 use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, kind};
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent};
@@ -1741,9 +1740,9 @@ impl Chat {
             .unwrap_or((&text[1..], ""));
         let value = value.trim().to_owned();
         match name {
-            CLEAR => Some(Command::Clear),
-            MODEL => Some(Command::Model(value)),
-            EFFORT => Some(Command::Effort(value)),
+            CLEAR_COMMAND => Some(Command::Clear),
+            MODEL_COMMAND => Some(Command::Model(value)),
+            EFFORT_COMMAND => Some(Command::Effort(value)),
             _ => {
                 let commands = &self.talk.conversation.offer().commands;
                 let known = if commands.is_empty() {

@@ -1,10 +1,11 @@
 //! What an Agent offers over ACP and uses now: its modes, models and efforts, from
 //! `configOptions` or the older `modes` and `models`, and its commands (ADR 0115).
 
-use crate::server::chats::adapter::OWN_COMMANDS;
 use crate::server::chats::adapter::Settings;
 use crate::server::chats::entries::text;
-use condr_core::chat::{ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer};
+use condr_core::chat::{
+    ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, OWN_COMMANDS,
+};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

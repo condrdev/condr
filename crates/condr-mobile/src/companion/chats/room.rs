@@ -339,7 +339,7 @@ impl Content {
     fn now(&self) -> ChatNow {
         let state = self.model.state();
         let offer = self.model.offer();
-        let held = self.held();
+        let held = self.model.is_held();
         ChatNow {
             updating: self.ended.is_none() && !self.model.caught_up(),
             ended: self.ended.clone(),
@@ -375,16 +375,12 @@ impl Content {
 
     fn queue(&self) -> ChatQueue {
         let queue = self.model.queue();
-        let turn_goes_on = self.rows.last().is_some_and(|row| {
-            matches!(
-                row.content,
-                RowContent::Turn(ChatRowContent::Outcome { goes_on: true, .. })
-            )
-        });
         ChatQueue {
             messages: queue.messages.iter().map(Into::into).collect(),
             paused: queue.paused.map(Into::into),
-            goes_on: queue.paused.is_some() && !queue.messages.is_empty() && !turn_goes_on,
+            goes_on: queue.paused.is_some()
+                && !queue.messages.is_empty()
+                && self.model.goes_on().is_none(),
         }
     }
 
@@ -403,16 +399,6 @@ impl Content {
 
     pub(super) fn is_whole(&self, entry: &Entry) -> bool {
         entry.cut.is_none() || self.whole.contains_key(&entry.id)
-    }
-
-    /// Whether a Request holds the Agent.
-    pub(super) fn held(&self) -> bool {
-        self.model.state().requests.iter().any(|id| {
-            self.model
-                .entry(id)
-                .and_then(Entry::request)
-                .is_none_or(|request| request.blocking)
-        })
     }
 
     pub(super) fn step(&self, id: &str) -> Option<ChatStepContent> {

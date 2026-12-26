@@ -4,14 +4,15 @@
 //! Markdown is read on the connection's pump, never on the app's main thread.
 
 use super::*;
+use condr_client::chat::RequestParts;
 use condr_core::chat::{
-    ChatUpdate, Entry, EntryContent, EntryId, MAX_CHAT_BYTES, MAX_CHAT_IMAGE_BYTES,
-    MAX_PASTED_TEXT_BYTES, MessageId, Origin, RequestAnswer, plain_text,
+    ChatUpdate, Entry, EntryContent, EntryId, MAX_CHAT_IMAGE_BYTES, MAX_PASTED_TEXT_BYTES,
+    MessageId, Origin, RequestAnswer, plain_text,
 };
 use condr_core::protocol::{
     AgentSwitch, AgentSwitchProgress, Caller, ChatActor, ChatChange, ChatFileQuery, ChatMessageRef,
-    ChatOpen, ChatPageRequest, ChatPlace, ChatRequest as Ask, ChatRequestPartQuery, ChatSend,
-    ChatWatch, ConversationOpen, ConversationQuery, Failure, decode_chat_request,
+    ChatOpen, ChatPageRequest, ChatPlace, ChatRequest as Ask, ChatSend, ChatWatch,
+    ConversationOpen, ConversationQuery, Failure,
 };
 use condr_core::{AgentKind, WorkspaceId, absolute_path};
 
@@ -31,7 +32,7 @@ use room::Received;
 pub(super) use room::Room;
 use rows::RowContent;
 
-const BY: Caller = Caller::app(Origin::Phone);
+pub(super) const BY: Caller = Caller::app(Origin::Phone);
 
 /// A Chat on screen, from [`Companion::open_chat`] until [`Self::leave`]. On its
 /// [`Change::Chat`] the app takes what changed; the methods that return a `Result` wait for
@@ -93,15 +94,6 @@ impl Device {
             pane,
         });
     }
-}
-
-/// Whether a Server has Chats: its `Welcome` names their watch.
-pub(super) fn has_chats(connection: &ClientConnection<RemoteStream>) -> bool {
-    let watch = Ask::WatchChat(ChatWatch {
-        pane: PaneId::from_u64(0),
-        position: None,
-    });
-    connection.server_takes(watch.method())
 }
 
 impl Shared {
@@ -209,9 +201,10 @@ impl Companion {
         let opened = ask!(
             self.shared,
             &address,
-            Ask::OpenChat(opening(
+            Ask::OpenChat(ChatOpen::new(
                 ChatPlace::NewTab(WorkspaceId::from_u64(workspace)),
                 agent_kind(&agent)?,
+                BY,
             ))
         )?;
         Ok(opened.pane.as_u64())
@@ -262,7 +255,7 @@ impl Chat {
         let id = MessageId::from_uuid(uuid::Uuid::now_v7());
         let mut cut_off = None;
         loop {
-            let steer = steer && !self.room.lock().held();
+            let steer = steer && !self.room.lock().model.is_held();
             match self.ask_to_send(id, &parts, steer) {
                 Err(error @ MobileError::Interrupted(_)) => cut_off = Some(error),
                 // The connection that came after it has ended too.
@@ -382,29 +375,14 @@ impl Chat {
     /// [`ChatChanges::requests`].
     pub fn whole_request(&self, request: String) -> Result<(), MobileError> {
         let request = EntryId::new(request);
-        let mut bytes = Vec::new();
-        loop {
-            let part = ask!(
-                self.shared,
-                &self.address,
-                Ask::GetChatRequest(ChatRequestPartQuery {
-                    pane: self.room.pane,
-                    request: request.clone(),
-                    offset: bytes.len() as u64,
-                })
-            )?;
-            let nothing = part.data.is_empty();
-            bytes.extend(part.data);
-            if bytes.len() as u64 >= part.total {
-                break;
+        let mut parts = RequestParts::default();
+        let content = loop {
+            let next = parts.next(self.room.pane, request.clone());
+            let part = ask!(self.shared, &self.address, Ask::GetChatRequest(next))?;
+            if let Some(content) = parts.take(part).map_err(MobileError::Refused)? {
+                break content;
             }
-            if nothing || part.total > MAX_CHAT_BYTES as u64 {
-                return Err(MobileError::Refused(
-                    "The request did not come whole.".into(),
-                ));
-            }
-        }
-        let content = decode_chat_request(&bytes).map_err(MobileError::Refused)?;
+        };
         self.room.lock().put_whole(request, content);
         self.changed();
         Ok(())
@@ -588,7 +566,6 @@ impl Chat {
             id: id
                 .parse()
                 .map_err(|_| MobileError::Invalid(format!("no message {id}")))?,
-            by: BY,
         })
     }
 
@@ -644,20 +621,6 @@ pub fn chat_text_is_file(text: String) -> bool {
 }
 
 pub(super) const NO_CHATS: &str = "This Device's Condr is too old for chats.";
-
-/// A new conversation with `agent`.
-pub(super) fn opening(place: ChatPlace, agent: AgentKind) -> ChatOpen {
-    ChatOpen {
-        place,
-        agent,
-        directory: None,
-        conversation: None,
-        here: false,
-        trust_folder: false,
-        name: None,
-        by: BY,
-    }
-}
 
 pub(super) fn agent_kind(id: &str) -> Result<AgentKind, MobileError> {
     AgentKind::parse_label(id).ok_or_else(|| MobileError::Invalid(format!("no Agent {id}")))

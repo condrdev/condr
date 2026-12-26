@@ -660,7 +660,6 @@ fn an_interrupt_holds_the_queue_until_someone_goes_on() {
         let steer = ChatMessageRef {
             pane,
             id: say(&mut client, pane, "/compact"),
-            by: me(),
         };
         let refused = call!(client, SteerChatMessage(steer)).unwrap_err();
         assert!(refused.is(kind::CANNOT_STEER), "a command waits its turn");
@@ -1229,7 +1228,6 @@ fn a_past_conversation_opens_once_where_it_belongs_and_goes_on_there() {
         workspace: None,
         in_terminal: false,
         here: false,
-        by: me(),
     };
     let opened = call!(client, OpenConversation(open.clone())).unwrap();
     assert_eq!((opened.pane, opened.already_open), (pane, true));
@@ -1318,7 +1316,6 @@ fn past_conversations_over_acp_come_from_the_cli_and_are_told_again() {
             workspace: None,
             in_terminal: false,
             here: false,
-            by: me(),
         };
         let pane = call!(client, OpenConversation(open)).unwrap().pane;
         let mut view = View::open(&server, pane);
@@ -1440,7 +1437,6 @@ fn is_left_to_another(server: Server) {
         workspace: None,
         in_terminal: false,
         here: false,
-        by: me(),
     };
     let pane = call!(client, OpenConversation(open)).unwrap().pane;
     let mut view = View::open(&server, pane);

@@ -5,15 +5,15 @@
 use super::pane::caller_pane;
 use super::workspace::caller_workspace;
 use super::*;
+use condr_client::chat::RequestParts;
 use condr_core::chat::{
     Entry, EntryContent, EntryId, MessageId, MessagePart, Origin, RequestAnswer, RequestContent,
     RequestKind, RequestState, Sender, ToolDiff, Turn, plain_text,
 };
 use condr_core::protocol::{
     AgentInfo, AgentRequest, AgentResponse, AgentWait, Answer, Caller, ChatActor, ChatAnswer,
-    ChatChange, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery, ChatRequestQuery,
-    ChatSend, ChatSent, ChatWait, ChatWaited, ConversationQuery, PastConversation,
-    decode_chat_request, kind,
+    ChatChange, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestQuery, ChatSend, ChatSent,
+    ChatWait, ChatWaited, ConversationQuery, PastConversation, kind,
 };
 use condr_core::{DiffHunk, DiffLineKind};
 use std::collections::BTreeMap;
@@ -31,11 +31,9 @@ macro_rules! ask {
     };
 }
 
-/// Refuses a Server that predates Chats, or was built without them: it would ignore the
-/// word it does not know and do something else.
+/// Refuses a Server without Chats.
 pub(super) fn takes_chats(client: &ClientConnection) -> Result<(), CliError> {
-    let method = ChatRequest::ListChatRequests(ChatRequestQuery { pane: None }).method();
-    if client.server_takes(method) {
+    if client.has_chats() {
         return Ok(());
     }
     Err(CliError::new(
@@ -117,15 +115,13 @@ pub(super) fn start(
         let pane = start.pane;
         ask!(client, TrustChatFolder(ChatActor { pane, by }));
     } else {
+        let place = ChatPlace::InsteadOf(start.pane);
         let open = ChatOpen {
-            place: ChatPlace::InsteadOf(start.pane),
-            agent: start.kind,
-            directory: None,
             conversation: start.resume,
             here: start.here,
             trust_folder: start.trust_folder,
             name: Some(start.name),
-            by,
+            ..ChatOpen::new(place, start.kind, by)
         };
         super::agent::once_ready(|| match client.call(ChatRequest::OpenChat(open.clone()))? {
             Answer::OpenChat { outcome, .. } => Ok(outcome),
@@ -459,25 +455,16 @@ fn whole_request(
     mut entry: Entry,
 ) -> Result<Value, CliError> {
     if entry.cut.is_some() {
-        let mut bytes = Vec::new();
-        loop {
-            let part = ask!(
-                client,
-                GetChatRequest(ChatRequestPartQuery {
-                    pane,
-                    request: entry.id.clone(),
-                    offset: bytes.len() as u64,
-                })
-            );
-            bytes.extend_from_slice(&part.data);
-            if bytes.len() as u64 >= part.total {
-                break;
+        let mut parts = RequestParts::default();
+        let request = loop {
+            let part = ask!(client, GetChatRequest(parts.next(pane, entry.id.clone())));
+            if let Some(request) = parts
+                .take(part)
+                .map_err(|error| CliError::new("io", error))?
+            {
+                break request;
             }
-            if part.data.is_empty() {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
-            }
-        }
-        let request = decode_chat_request(&bytes).map_err(|error| CliError::new("io", error))?;
+        };
         entry.content = EntryContent::Request(request);
         entry.cut = None;
     }

@@ -2,7 +2,6 @@
 //! Workspace or the whole Device, searched and read page by page by the Server, and opened
 //! as a Chat or in a terminal.
 
-use super::chat::BY;
 use super::*;
 use crate::widgets::icons::agent_mark;
 use condr_core::protocol::{
@@ -277,7 +276,6 @@ impl PastConversations {
             workspace: self.workspace.as_ref().map(|(id, ..)| *id),
             in_terminal,
             here: row.folder_missing,
-            by: BY,
         };
         if let (true, None, Some((_, workspace, root))) =
             (row.folder_missing, pane, &self.workspace)

@@ -253,7 +253,7 @@ impl Condr {
             connection.server_build = Some(client.server_build().to_owned());
             connection.build_notice_dismissed = false;
         }
-        connection.chats.supported = client.server_takes(new_chat::OPEN_CHAT);
+        connection.chats.supported = client.has_chats();
         connection.cancellation = client.cancellation();
         let io = ClientIo::start(
             client,

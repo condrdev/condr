@@ -9,9 +9,6 @@ use gpui_kit::component::radio::Radio;
 use rust_i18n::t;
 use std::borrow::Cow;
 
-/// The method a Server names in its `Welcome` when it has Chats.
-pub(in crate::app) const OPEN_CHAT: &str = "/condr.v1.ChatService/OpenChat";
-
 /// What a new Tab, a new worktree or a Task's Start opens as.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::app) enum OpensAs {
@@ -154,16 +151,9 @@ impl Condr {
         if let Some(connection) = self.connection_mut(key)
             && connection.can_mutate()
         {
-            connection.outbox.call(ChatRequest::OpenChat(ChatOpen {
-                place,
-                agent,
-                directory: None,
-                conversation: None,
-                here: false,
-                trust_folder: false,
-                name: None,
-                by: BY,
-            }));
+            connection
+                .outbox
+                .call(ChatRequest::OpenChat(ChatOpen::new(place, agent, BY)));
         }
     }
 

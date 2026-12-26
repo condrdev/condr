@@ -19,7 +19,6 @@ impl Switch {
             pane,
             to_chat,
             end_others,
-            by: me(),
         };
         let request: Request = ChatRequest::SwitchAgent(switch).into();
         let stream = watch(server, &request);

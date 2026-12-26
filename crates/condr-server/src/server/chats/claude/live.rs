@@ -5,14 +5,14 @@
 use super::content::{self, Content, Said, Tasks, either};
 use super::requests::{self, Waiting};
 use crate::server::chats::adapter::{
-    Adapter, Event, Message, OWN_COMMANDS, Output, Part, Settings, Start, StartFrom,
+    Adapter, Event, Message, Output, Part, Settings, Start, StartFrom,
 };
 use crate::server::chats::entries::{Place, now, text, time};
 use condr_core::ChatSpec;
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatProblem, ChatProblemKind,
-    ContextUse, EntryId, EntryStatus, MarkerKind, MessageId, RequestAnswer, RequestState, TurnId,
-    TurnOutcome, summary_line,
+    ContextUse, EntryId, EntryStatus, MarkerKind, MessageId, OWN_COMMANDS, RequestAnswer,
+    RequestState, TurnId, TurnOutcome, summary_line,
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};

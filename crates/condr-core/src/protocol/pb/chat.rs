@@ -913,8 +913,6 @@ payload!(domain::ConversationOpen => ConversationOpen,
         workspace_id: open.workspace.map(WorkspaceId::as_u64),
         terminal: open.in_terminal,
         here: open.here,
-        caller: open.by.pane.map(PaneId::as_u64),
-        origin: encode_origin(open.by.origin),
     },
     |open| Self {
         agent: command_agent_kind(open.agent)?,
@@ -923,7 +921,6 @@ payload!(domain::ConversationOpen => ConversationOpen,
         workspace: open.workspace_id.map(WorkspaceId::from_u64),
         in_terminal: open.terminal,
         here: open.here,
-        by: caller(open.caller, open.origin)?,
     },
 );
 
@@ -1071,13 +1068,10 @@ payload!(domain::ChatMessageRef => ChatMessageRef,
     |message| ChatMessageRef {
         pane_id: message.pane.as_u64(),
         id: message.id.as_bytes().to_vec(),
-        caller: message.by.pane.map(PaneId::as_u64),
-        origin: encode_origin(message.by.origin),
     },
     |message| Self {
         pane: pane(message.pane_id),
         id: message_id(message.id)?,
-        by: caller(message.caller, message.origin)?,
     },
 );
 
@@ -1309,14 +1303,11 @@ payload!(domain::AgentSwitch => AgentSwitch,
         pane_id: switch.pane.as_u64(),
         to_chat: switch.to_chat,
         end_others: switch.end_others,
-        caller: switch.by.pane.map(PaneId::as_u64),
-        origin: encode_origin(switch.by.origin),
     },
     |switch| Self {
         pane: pane(switch.pane_id),
         to_chat: switch.to_chat,
         end_others: switch.end_others,
-        by: caller(switch.caller, switch.origin)?,
     },
 );
 
@@ -1744,7 +1735,6 @@ mod tests {
             workspace: Some(WorkspaceId::from_u64(1)),
             in_terminal: true,
             here: true,
-            by,
         });
         round_trip(domain::ConversationQuery::default());
         round_trip(domain::ConversationQuery {
@@ -1780,7 +1770,6 @@ mod tests {
         round_trip(domain::ChatMessageRef {
             pane,
             id: MessageId::from_u128(9),
-            by,
         });
         round_trip(domain::ChatWait {
             pane,
@@ -1826,7 +1815,6 @@ mod tests {
             pane,
             to_chat: true,
             end_others: true,
-            by,
         });
         round_trip(domain::ChatFileQuery {
             pane,

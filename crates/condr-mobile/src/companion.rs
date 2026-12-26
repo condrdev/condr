@@ -1066,7 +1066,7 @@ impl Shared {
             else {
                 return Err(std::io::Error::other("the Bootstrap named no Session"));
             };
-            device.takes_chats = chats::has_chats(&connection);
+            device.takes_chats = connection.has_chats();
             let (sender, incoming) = mpsc::sync_channel(INCOMING_CAPACITY);
             let io = ConnectionIo::start(
                 connection,

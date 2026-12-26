@@ -1,0 +1,309 @@
+use super::*;
+use condr_core::chat::{
+    EntryContent, EntryStatus, Marker, MarkerKind, MessagePart, RequestKind, RequestState,
+    ToolCall, ToolCategory, ToolDiff, TurnOutcome, UserMessage,
+};
+use condr_core::protocol::encode_chat_request;
+use condr_core::{GitChangeStatus, GitDiffStat};
+
+/// A conversation as it is written down: Turns, and Entries in the order they come.
+#[derive(Default)]
+struct Told {
+    turns: Vec<Turn>,
+    entries: Vec<Entry>,
+}
+
+impl Told {
+    fn turn(mut self, id: &str, outcome: TurnOutcome) -> Self {
+        self.turns.push(Turn {
+            id: TurnId::new(id),
+            message: None,
+            sender: None,
+            started_at: None,
+            ended_at: None,
+            outcome,
+            detail: None,
+            cut_by_restart: false,
+        });
+        self
+    }
+
+    fn entry(mut self, id: &str, turn: Option<&str>, content: EntryContent) -> Self {
+        self.entries.push(Entry {
+            id: EntryId::new(id),
+            order: self.entries.len() as i64,
+            turn: turn.map(TurnId::new),
+            parent: None,
+            at: None,
+            ended_at: None,
+            status: EntryStatus::Completed,
+            summary: String::new(),
+            cut: None,
+            content,
+        });
+        self
+    }
+
+    /// Makes the last Entry a subagent's, under the call `parent`.
+    fn under(mut self, parent: &str) -> Self {
+        self.entries.last_mut().unwrap().parent = Some(EntryId::new(parent));
+        self
+    }
+
+    fn failed(mut self) -> Self {
+        self.entries.last_mut().unwrap().status = EntryStatus::Failed;
+        self
+    }
+
+    fn model(self) -> ChatModel {
+        let mut model = ChatModel::default();
+        model
+            .apply(ChatUpdate {
+                replace: true,
+                caught_up: true,
+                turns: self.turns,
+                changes: self
+                    .entries
+                    .into_iter()
+                    .map(|entry| EntryChange::Put(Box::new(entry)))
+                    .collect(),
+                ..ChatUpdate::default()
+            })
+            .unwrap();
+        model
+    }
+}
+
+fn user() -> EntryContent {
+    EntryContent::User(UserMessage {
+        id: None,
+        parts: vec![MessagePart::Text("fix it".into())],
+        sender: None,
+        steered: false,
+        unconfirmed: false,
+    })
+}
+
+fn marker(kind: MarkerKind) -> EntryContent {
+    EntryContent::Marker(Marker {
+        kind,
+        text: String::new(),
+        by: None,
+    })
+}
+
+fn tool(category: ToolCategory, changed: &[(&str, GitChangeStatus, u32, u32)]) -> EntryContent {
+    EntryContent::Tool(ToolCall {
+        category,
+        name: String::new(),
+        title: String::new(),
+        input: String::new(),
+        output: String::new(),
+        diffs: changed
+            .iter()
+            .map(|(path, status, added, deleted)| ToolDiff {
+                path: (*path).into(),
+                old_path: None,
+                status: *status,
+                stat: GitDiffStat {
+                    added: *added,
+                    deleted: *deleted,
+                },
+                hunks: Vec::new(),
+            })
+            .collect(),
+        images: Vec::new(),
+        exit_code: None,
+    })
+}
+
+fn request(state: RequestState, blocking: bool) -> RequestContent {
+    RequestContent {
+        kind: RequestKind::Permission {
+            category: ToolCategory::Run,
+            tool: "Bash".into(),
+            title: "cargo test".into(),
+            reason: None,
+            input: "cargo test".into(),
+            diffs: Vec::new(),
+            call: None,
+        },
+        options: Vec::new(),
+        blocking,
+        state,
+    }
+}
+
+/// Each group's id and its Entries'.
+fn shape(model: &ChatModel) -> Vec<String> {
+    let by_turn = model.by_turn();
+    let groups = by_turn.groups.iter();
+    groups
+        .map(|group| {
+            let ids: Vec<&str> = group
+                .entries
+                .iter()
+                .map(|entry| entry.id.as_str())
+                .collect();
+            format!("{}: {}", group.id, ids.join(" "))
+        })
+        .collect()
+}
+
+#[test]
+fn entries_stand_by_turn_whatever_came_between() {
+    use TurnOutcome::Completed;
+    let model = Told::default()
+        .entry("before", None, marker(MarkerKind::Notice))
+        .turn("t1", Completed)
+        .entry("a", Some("t1"), user())
+        .entry("inside", None, marker(MarkerKind::Notice))
+        .entry("b", Some("t1"), tool(ToolCategory::Read, &[]))
+        .entry("between", None, marker(MarkerKind::ModeChanged))
+        .turn("t2", Completed)
+        .entry("c", Some("t2"), user())
+        // One of a Turn that another has followed joins its own.
+        .entry("late", Some("t1"), tool(ToolCategory::Run, &[]))
+        .turn("t3", TurnOutcome::Running)
+        .model();
+    assert_eq!(
+        shape(&model),
+        [
+            "before: before",
+            "t1: a inside b late",
+            "between: between",
+            "t2: c",
+            // Nothing to show yet, and it runs.
+            "t3: ",
+        ]
+    );
+    let by_turn = model.by_turn();
+    let running: Vec<bool> = by_turn.groups.iter().map(|group| group.running).collect();
+    assert_eq!(running, [false, false, false, false, true]);
+    assert_eq!(by_turn.groups[1].steps(), 2);
+}
+
+#[test]
+fn a_subagents_entries_are_under_its_call_but_for_what_the_person_has_to_see() {
+    let asks = |state| EntryContent::Request(request(state, true));
+    let model = Told::default()
+        .turn("t", TurnOutcome::Running)
+        .entry("call", Some("t"), tool(ToolCategory::Subagent, &[]))
+        .entry("read", Some("t"), tool(ToolCategory::Read, &[]))
+        .under("call")
+        .entry("waits", Some("t"), asks(RequestState::Waiting))
+        .under("call")
+        .entry("unsupported", Some("t"), asks(RequestState::Unsupported))
+        .under("call")
+        .entry("withdrawn", Some("t"), asks(RequestState::Withdrawn))
+        .under("call")
+        .entry("orphan", Some("t"), tool(ToolCategory::Read, &[]))
+        .under("on an earlier page")
+        .model();
+    assert_eq!(shape(&model), ["t: call waits unsupported orphan"]);
+    let by_turn = model.by_turn();
+    let under = by_turn.under(&EntryId::new("call")).unwrap();
+    let under: Vec<&str> = under.iter().map(|entry| entry.id.as_str()).collect();
+    assert_eq!(under, ["read", "withdrawn"]);
+}
+
+#[test]
+fn a_turns_changes_add_up_by_file() {
+    use GitChangeStatus::{Added, Deleted, Modified};
+    let edit = |changed: &[_]| tool(ToolCategory::Edit, changed);
+    let model = Told::default()
+        .turn("t", TurnOutcome::Completed)
+        .entry("1", Some("t"), edit(&[("b.rs", Modified, 2, 1)]))
+        .entry("call", Some("t"), tool(ToolCategory::Subagent, &[]))
+        .entry("2", Some("t"), edit(&[("a.rs", Added, 5, 0)]))
+        .under("call")
+        .entry("3", Some("t"), edit(&[("c.rs", Modified, 9, 9)]))
+        .failed()
+        .entry(
+            "4",
+            Some("t"),
+            edit(&[("b.rs", Modified, 1, 0), ("a.rs", Deleted, 0, 5)]),
+        )
+        .model();
+    let by_turn = model.by_turn();
+    let files: Vec<(String, GitChangeStatus, u32, u32)> = by_turn
+        .changed_files(&by_turn.groups[0])
+        .into_iter()
+        .map(|file| (file.path, file.status, file.stat.added, file.stat.deleted))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("b.rs".into(), Modified, 3, 1),
+            ("a.rs".into(), Deleted, 5, 5)
+        ]
+    );
+}
+
+#[test]
+fn a_turn_cut_short_goes_on_until_a_message_follows_it() {
+    use TurnOutcome::{Completed, Failed, Interrupted, Lost};
+    let cut = |outcome| {
+        Told::default()
+            .turn("t", outcome)
+            .entry("message", Some("t"), user())
+    };
+    for (outcome, goes_on) in [
+        (Failed, true),
+        (Lost, true),
+        (Completed, false),
+        (Interrupted, false),
+    ] {
+        let model = cut(outcome).model();
+        assert_eq!(model.goes_on().is_some(), goes_on, "{outcome:?}");
+    }
+    let changed = cut(Failed).entry("mode", None, marker(MarkerKind::ModeChanged));
+    assert!(changed.model().goes_on().is_some());
+    let written = cut(Failed).entry("next", None, user()).entry(
+        "mode",
+        None,
+        marker(MarkerKind::ModeChanged),
+    );
+    assert_eq!(written.model().goes_on(), None);
+}
+
+#[test]
+fn a_chat_is_held_by_a_request_that_blocks_or_is_not_known_yet() {
+    let waiting = |blocking| {
+        let content = EntryContent::Request(request(RequestState::Waiting, blocking));
+        let mut model = Told::default().entry("asks", None, content).model();
+        model.state.requests = vec![EntryId::new("asks")];
+        model
+    };
+    assert!(waiting(true).is_held());
+    assert!(!waiting(false).is_held());
+    let mut unknown = ChatModel::default();
+    assert!(!unknown.is_held());
+    unknown.state.requests = vec![EntryId::new("on its way")];
+    assert!(unknown.is_held());
+}
+
+#[test]
+fn a_request_in_parts_is_whole_only_with_the_last() {
+    let request = request(RequestState::Waiting, true);
+    let bytes = encode_chat_request(&request);
+    let total = bytes.len() as u64;
+    let part = |data: &[u8]| ChatRequestPart {
+        total,
+        data: data.to_vec(),
+    };
+    let mut parts = RequestParts::default();
+    let half = bytes.len() / 2;
+    assert_eq!(parts.take(part(&bytes[..half])), Ok(None));
+    let query = parts.next(PaneId::from_u64(1), EntryId::new("asks"));
+    assert_eq!(query.offset, half as u64);
+    assert_eq!(parts.take(part(&bytes[half..])), Ok(Some(request)));
+
+    // A Server that has nothing more to give, or says it is endless, is not asked forever.
+    assert!(RequestParts::default().take(part(&[])).is_err());
+    let endless = ChatRequestPart {
+        total: MAX_CHAT_BYTES as u64 + 1,
+        data: vec![0],
+    };
+    assert!(RequestParts::default().take(endless).is_err());
+}

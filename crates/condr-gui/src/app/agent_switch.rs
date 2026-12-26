@@ -2,7 +2,6 @@
 //! and the menu's item, the wait for a CLI that still holds the conversation, and what to do
 //! about a terminal whose Agent did not start. A Chat says that itself.
 
-use super::chat::BY;
 use super::new_chat::{OpensAs, item_with_reason};
 use super::outbox::Outbox;
 use super::*;
@@ -254,7 +253,6 @@ impl Condr {
             pane,
             to_chat: to == OpensAs::Chat,
             end_others: false,
-            by: BY,
         };
         self.begin_switch(key, request, cx);
     }
@@ -472,7 +470,6 @@ pub(super) fn switch_item(
 mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
     use super::{Answered, DeviceSwitches};
-    use crate::app::chat::BY;
     use crate::app::outbox::Outbox;
     use condr_core::protocol::{
         AgentSwitch, AgentSwitchProgress, Call, ChatRequest, ClientMessage, Failure, Request, kind,
@@ -485,7 +482,6 @@ mod tests {
             pane: PaneId::from_u64(pane),
             to_chat: false,
             end_others: false,
-            by: BY,
         }
     }
 

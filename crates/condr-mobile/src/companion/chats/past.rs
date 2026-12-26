@@ -115,7 +115,6 @@ impl Companion {
                 workspace: workspace.map(WorkspaceId::from_u64),
                 in_terminal,
                 here,
-                by: BY,
             })
         )?;
         Ok(opened.pane.as_u64())

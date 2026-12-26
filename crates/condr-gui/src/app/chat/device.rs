@@ -4,6 +4,7 @@
 //! whole. What a Chat holds is its view's.
 
 use crate::app::outbox::Outbox;
+use condr_client::chat::RequestParts;
 use condr_core::PaneId;
 use condr_core::chat::{
     ChatPosition, ChatUpdate, EntryId, MessageId, MessagePart, Origin, RequestContent,
@@ -20,9 +21,6 @@ pub(in crate::app) const BY: Caller = Caller::app(Origin::Desktop);
 pub(in crate::app) fn actor(pane: PaneId) -> ChatActor {
     ChatActor { pane, by: BY }
 }
-
-/// A whole Request holds a plan or a diff; one past this is not one.
-const MAX_REQUEST_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Default)]
 pub(in crate::app) struct DeviceChats {
@@ -41,7 +39,7 @@ pub(in crate::app) struct DeviceChats {
     /// The Pane last said to be looked at.
     looking: Option<PaneId>,
     /// The Requests on their way whole, by the bytes that are here.
-    requests: HashMap<(PaneId, EntryId), Vec<u8>>,
+    requests: HashMap<(PaneId, EntryId), RequestParts>,
     /// What is written in each Chat and not sent, which the GUI state file keeps (ADR 0023).
     pub(in crate::app) drafts: HashMap<PaneId, Vec<MessagePart>>,
 }
@@ -170,15 +168,10 @@ impl DeviceChats {
             return;
         }
         let (pane, request) = slot.clone();
-        if outbox
-            .call(ChatRequest::GetChatRequest(ChatRequestPartQuery {
-                pane,
-                request,
-                offset: 0,
-            }))
-            .is_some()
-        {
-            self.requests.insert(slot, Vec::new());
+        let parts = RequestParts::default();
+        let next = parts.next(pane, request);
+        if outbox.call(ChatRequest::GetChatRequest(next)).is_some() {
+            self.requests.insert(slot, parts);
         }
     }
 
@@ -190,31 +183,27 @@ impl DeviceChats {
         outcome: Result<ChatRequestPart, Failure>,
     ) -> Option<Result<RequestContent, String>> {
         let slot = (query.pane, query.request.clone());
-        let have = self.requests.get_mut(&slot)?;
-        if have.len() as u64 != query.offset {
+        let parts = self.requests.get_mut(&slot)?;
+        if parts.offset() != query.offset {
             return None;
         }
-        let part = match outcome {
-            Ok(part) => part,
-            Err(failure) => {
-                self.requests.remove(&slot);
-                return Some(Err(failure.message));
-            }
+        let taken = match outcome {
+            Ok(part) => parts.take(part),
+            Err(failure) => Err(failure.message),
         };
-        have.extend_from_slice(&part.data);
-        let here = have.len() as u64;
-        if here < part.total && !part.data.is_empty() && part.total <= MAX_REQUEST_BYTES {
-            let next = outbox.call(ChatRequest::GetChatRequest(ChatRequestPartQuery {
-                offset: here,
-                ..query
-            }));
-            if next.is_none() {
-                self.requests.remove(&slot);
+        let done = match taken {
+            Ok(Some(request)) => Ok(request),
+            Ok(None) => {
+                let next = parts.next(query.pane, query.request);
+                if outbox.call(ChatRequest::GetChatRequest(next)).is_none() {
+                    self.requests.remove(&slot);
+                }
+                return None;
             }
-            return None;
-        }
-        let bytes = self.requests.remove(&slot)?;
-        Some(condr_core::protocol::decode_chat_request(&bytes))
+            Err(reason) => Err(reason),
+        };
+        self.requests.remove(&slot);
+        Some(done)
     }
 
     /// Forgets every Chat but `chats`. What is written in one stays as long as its Pane is

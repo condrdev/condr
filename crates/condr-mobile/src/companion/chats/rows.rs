@@ -2,13 +2,12 @@
 //! messages, the answers and the card of changed files; a Turn's steps are elsewhere.
 
 use super::views::*;
-use condr_client::chat::ChatModel;
-use condr_core::GitChangeStatus;
+use condr_client::chat::{ByTurn, ChatModel, Group, goes_without_saying, is_step};
+use condr_core::GitDiffStat;
 use condr_core::chat::{
-    ChatHistory, Entry, EntryContent, EntryId, EntryStatus, MarkerKind, RequestContent,
-    RequestKind, RequestOutcome, RequestState, Sender, Turn, TurnId, TurnOutcome as Outcome,
+    ChatHistory, Entry, EntryContent, EntryId, EntryStatus, RequestState, TurnOutcome as Outcome,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Row {
@@ -25,116 +24,19 @@ pub(super) enum RowContent {
     Turn(ChatRowContent),
 }
 
-/// The Entries that belong together: a Turn's, or neighbours that belong to none.
-struct Group<'a> {
-    /// The Turn's id, else its first Entry's.
-    id: &'a str,
-    turn: Option<&'a Turn>,
-    running: bool,
-    entries: Vec<&'a Entry>,
-}
-
-type Children<'a> = HashMap<&'a EntryId, Vec<&'a Entry>>;
-
 /// The rows of the conversation, first to last.
 pub(super) fn rows(model: &ChatModel) -> Vec<Row> {
-    let (groups, children) = groups(model);
+    let conversation = model.by_turn();
+    let goes_on = model.goes_on().map(|turn| turn.id.as_str());
     let mut rows = Vec::new();
-    for group in &groups {
-        group_rows(&mut rows, group, &children);
-    }
-    // Only what nothing came after can be gone on with.
-    if model.state().turn.is_none()
-        && let Some(Row {
-            content:
-                RowContent::Turn(ChatRowContent::Outcome {
-                    outcome, goes_on, ..
-                }),
-            ..
-        }) = rows.last_mut()
-    {
-        *goes_on = matches!(outcome, TurnOutcome::Failed | TurnOutcome::Lost);
+    for group in &conversation.groups {
+        let goes_on = goes_on == Some(group.id);
+        group_rows(&mut rows, group, &conversation, goes_on);
     }
     rows
 }
 
-fn groups(model: &ChatModel) -> (Vec<Group<'_>>, Children<'_>) {
-    let known: HashSet<&EntryId> = model.entries().iter().map(|entry| &entry.id).collect();
-    let mut children: Children = HashMap::new();
-    let mut top: Vec<&Entry> = Vec::new();
-    for entry in model.entries() {
-        // One whose subagent's call was let go, or is on an earlier page, stands on its own,
-        // and what no Condr this old can carry is said where it is seen.
-        let unsupported = entry
-            .request()
-            .is_some_and(|request| request.state == RequestState::Unsupported);
-        match entry
-            .parent
-            .as_ref()
-            .filter(|parent| known.contains(parent) && !unsupported)
-        {
-            Some(parent) => children.entry(parent).or_default().push(entry),
-            None => top.push(entry),
-        }
-    }
-    let mut groups: Vec<Group> = Vec::new();
-    let mut turns: HashMap<&TurnId, usize> = HashMap::new();
-    // Those of no Turn since the last that was of one.
-    let mut between: Vec<&Entry> = Vec::new();
-    for entry in top {
-        let Some(id) = &entry.turn else {
-            between.push(entry);
-            continue;
-        };
-        let known = turns.get(id).copied();
-        // What belongs to no Turn stands inside the one it came during.
-        match known.filter(|known| known + 1 == groups.len()) {
-            Some(group) => groups[group].entries.append(&mut between),
-            None => alone(&mut groups, &mut between),
-        }
-        let group = known.unwrap_or_else(|| {
-            let turn = model.turn(id);
-            groups.push(Group {
-                id: id.as_str(),
-                turn,
-                running: match turn {
-                    Some(turn) => turn.outcome == Outcome::Running,
-                    None => model.state().turn.as_ref() == Some(id),
-                },
-                entries: Vec::new(),
-            });
-            groups.len() - 1
-        });
-        turns.insert(id, group);
-        groups[group].entries.push(entry);
-    }
-    alone(&mut groups, &mut between);
-    // One that ended before any of its Entries came still says how.
-    if let Some(turn) = model.turns().last()
-        && !turns.contains_key(&turn.id)
-    {
-        groups.push(Group {
-            id: turn.id.as_str(),
-            turn: Some(turn),
-            running: turn.outcome == Outcome::Running,
-            entries: Vec::new(),
-        });
-    }
-    (groups, children)
-}
-
-fn alone<'a>(groups: &mut Vec<Group<'a>>, entries: &mut Vec<&'a Entry>) {
-    if let Some(first) = entries.first() {
-        groups.push(Group {
-            id: first.id.as_str(),
-            turn: None,
-            running: false,
-            entries: std::mem::take(entries),
-        });
-    }
-}
-
-fn group_rows(rows: &mut Vec<Row>, group: &Group<'_>, children: &Children<'_>) {
+fn group_rows(rows: &mut Vec<Row>, group: &Group<'_>, conversation: &ByTurn<'_>, goes_on: bool) {
     let steps = group_steps(group);
     let folds: HashSet<&EntryId> = steps.iter().map(|step| &step.id).collect();
     let mut folded = false;
@@ -145,7 +47,7 @@ fn group_rows(rows: &mut Vec<Row>, group: &Group<'_>, children: &Children<'_>) {
                     id: format!("steps:{}", group.id),
                     content: RowContent::Turn(ChatRowContent::Steps {
                         turn: group.id.to_owned(),
-                        count: count(&steps),
+                        count: group.steps() as u32,
                         started_at: started_at(group),
                         ended_at: ended_at(group),
                     }),
@@ -159,14 +61,7 @@ fn group_rows(rows: &mut Vec<Row>, group: &Group<'_>, children: &Children<'_>) {
             }
             EntryContent::Request(request) => request.state == RequestState::Unsupported,
             // The Turn's outcome says it, though not who did it.
-            EntryContent::Marker(marker) => {
-                marker.by.is_some()
-                    || !matches!(
-                        (marker.kind, group.turn.map(|turn| turn.outcome)),
-                        (MarkerKind::Interrupted, Some(Outcome::Interrupted))
-                            | (MarkerKind::Failed, Some(Outcome::Failed))
-                    )
-            }
+            EntryContent::Marker(marker) => marker.by.is_some() || !group.outcome_says(marker),
             _ => false,
         };
         if shows {
@@ -179,20 +74,16 @@ fn group_rows(rows: &mut Vec<Row>, group: &Group<'_>, children: &Children<'_>) {
     if group.running {
         return;
     }
-    let files = changed_files(group, children);
+    let files = conversation.changed_files(group);
     if !files.is_empty() {
-        let sum = |count: fn(&ChangedFile) -> u32| {
-            files
-                .iter()
-                .fold(0u32, |sum, file| sum.saturating_add(count(file)))
-        };
+        let sum: GitDiffStat = files.iter().map(|file| file.stat).sum();
         rows.push(Row {
             id: format!("files:{}", group.id),
             content: RowContent::Turn(ChatRowContent::Files {
                 turn: group.id.to_owned(),
-                added: sum(|file| file.added),
-                deleted: sum(|file| file.deleted),
-                files,
+                added: sum.added,
+                deleted: sum.deleted,
+                files: files.into_iter().map(Into::into).collect(),
             }),
         });
     }
@@ -210,7 +101,7 @@ fn group_rows(rows: &mut Vec<Row>, group: &Group<'_>, children: &Children<'_>) {
                 outcome,
                 detail: turn.detail.clone(),
                 cut_by_restart: turn.cut_by_restart,
-                goes_on: false,
+                goes_on,
             }),
         });
     }
@@ -245,31 +136,6 @@ fn group_steps<'a>(group: &Group<'a>) -> Vec<&'a Entry> {
     steps
 }
 
-/// A permission the user gave here, for a step that is listed.
-fn goes_without_saying(request: &RequestContent) -> bool {
-    matches!(request.kind, RequestKind::Permission { call: Some(_), .. })
-        && matches!(
-            &request.state,
-            RequestState::Answered {
-                outcome: RequestOutcome::Allowed | RequestOutcome::AlwaysAllowed,
-                by,
-                ..
-            } if by.as_ref().is_none_or(Sender::is_user_in_app)
-        )
-}
-
-fn count(steps: &[&Entry]) -> u32 {
-    steps.iter().filter(|entry| is_step(entry)).count() as u32
-}
-
-/// Whether it counts as a step, on the desktop too.
-fn is_step(entry: &Entry) -> bool {
-    matches!(
-        entry.content,
-        EntryContent::Thought { .. } | EntryContent::Tool(_)
-    )
-}
-
 fn started_at(group: &Group<'_>) -> Option<u64> {
     group.turn.and_then(|turn| turn.started_at)
 }
@@ -278,71 +144,27 @@ fn ended_at(group: &Group<'_>) -> Option<u64> {
     group.turn.and_then(|turn| turn.ended_at)
 }
 
-/// The tool calls of the group that changed files, its subagents' among them. One that
-/// failed or was refused changed nothing.
-fn changes<'a>(group: &Group<'a>, children: &Children<'a>) -> Vec<&'a condr_core::chat::ToolDiff> {
-    let mut diffs = Vec::new();
-    let mut open: Vec<&Entry> = group.entries.iter().rev().copied().collect();
-    while let Some(entry) = open.pop() {
-        if let Some(own) = children.get(&entry.id) {
-            open.extend(own.iter().rev());
-        }
-        if let EntryContent::Tool(tool) = &entry.content
-            && entry.status == EntryStatus::Completed
-        {
-            diffs.extend(&tool.diffs);
-        }
-    }
-    diffs
-}
-
-/// In the order first touched.
-fn changed_files(group: &Group<'_>, children: &Children<'_>) -> Vec<ChangedFile> {
-    let mut files: Vec<ChangedFile> = Vec::new();
-    let mut known: HashMap<&str, usize> = HashMap::new();
-    for diff in changes(group, children) {
-        if let Some(index) = known.get(diff.path.as_str()) {
-            let file = &mut files[*index];
-            file.added = file.added.saturating_add(diff.stat.added);
-            file.deleted = file.deleted.saturating_add(diff.stat.deleted);
-            if diff.status == GitChangeStatus::Deleted {
-                file.change = FileChange::Deleted;
-            }
-        } else {
-            known.insert(&diff.path, files.len());
-            files.push(ChangedFile {
-                path: diff.path.clone(),
-                change: diff.status.into(),
-                added: diff.stat.added,
-                deleted: diff.stat.deleted,
-            });
-        }
-    }
-    files
-}
-
 /// Each change a Turn made to the file, first to last.
 pub(super) fn changed_file(model: &ChatModel, turn: &str, path: &str) -> Vec<ChatDiff> {
-    let (groups, children) = groups(model);
+    let conversation = model.by_turn();
+    let groups = conversation.groups.iter();
     groups
-        .iter()
         .filter(|group| group.id == turn)
-        .flat_map(|group| changes(group, &children))
+        .flat_map(|group| conversation.changes(group))
         .filter(|diff| diff.path == path)
         .map(Into::into)
         .collect()
 }
 
 pub(super) fn steps(model: &ChatModel, turn: &str) -> Option<ChatSteps> {
-    let (groups, _) = groups(model);
-    let group = groups.iter().find(|group| group.id == turn)?;
-    let steps = group_steps(group);
+    let conversation = model.by_turn();
+    let group = conversation.groups.iter().find(|group| group.id == turn)?;
     Some(ChatSteps {
         running: group.running,
         started_at: started_at(group),
         ended_at: ended_at(group),
-        count: count(&steps),
-        steps: steps.into_iter().map(Into::into).collect(),
+        count: group.steps() as u32,
+        steps: group_steps(group).into_iter().map(Into::into).collect(),
     })
 }
 

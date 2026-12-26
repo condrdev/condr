@@ -3,7 +3,7 @@
 
 use super::composer::reference_token;
 use super::view::ChatView;
-use condr_core::chat::ChatCommand;
+use condr_core::chat::{CLEAR_COMMAND, ChatCommand, EFFORT_COMMAND, MODEL_COMMAND};
 use condr_core::protocol::{ChatFile, ChatFileQuery, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -58,9 +58,9 @@ impl ChatView {
     /// The commands of this Chat: what its Agent offers, and those Condr carries out itself.
     fn commands(&self) -> Vec<ChatCommand> {
         let own = [
-            ("clear", t!("chat.command.clear")),
-            ("model", t!("chat.command.model")),
-            ("effort", t!("chat.command.effort")),
+            (CLEAR_COMMAND, t!("chat.command.clear")),
+            (MODEL_COMMAND, t!("chat.command.model")),
+            (EFFORT_COMMAND, t!("chat.command.effort")),
         ];
         let offered = &self.model.offer().commands;
         let own = own

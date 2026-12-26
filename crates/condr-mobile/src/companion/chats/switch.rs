@@ -57,7 +57,7 @@ impl Device {
 impl Companion {
     /// Moves the Pane's conversation into a Chat, or into a terminal, keeping the Pane.
     /// It returns once that is done, and [`PaneView::switching`] says how far it is.
-    /// `end_others` ends what else the terminal's shell runs, which the person has seen
+    /// `end_others` ends what else runs in the Pane, which the person has seen
     /// ([`MobileError::OtherProcesses`]).
     pub fn switch_agent(
         &self,
@@ -73,7 +73,6 @@ impl Companion {
                 pane: PaneId::from_u64(pane),
                 to_chat,
                 end_others,
-                by: BY,
             })
         )
         .map(drop)

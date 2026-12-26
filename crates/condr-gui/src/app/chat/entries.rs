@@ -2,14 +2,15 @@
 //! on a tint, answers unframed, what an ended Turn folds into, the files it changed and how
 //! it ended, and the lines between.
 
-use super::device::{BY, actor};
-use super::rows::{ChangedFile, Fold};
+use super::device::actor;
+use super::rows::Fold;
 use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
 use crate::widgets::format::file_size_text;
 use crate::widgets::git_marks::diff_stat;
 use crate::widgets::problem_box::{Tone, problem_box};
 use crate::widgets::spinner::spinner;
+use condr_client::chat::ChangedFile;
 use condr_core::chat::{
     self, ChatChoice, ChatHistory, ChatImage, Entry, EntryContent, EntryId, MarkerKind, MessageId,
     MessagePart, Origin, Sender, SenderKind, Turn, TurnId, TurnOutcome,
@@ -304,7 +305,6 @@ impl ChatView {
                                             ChatRequest::ResendChatMessage(ChatMessageRef {
                                                 pane,
                                                 id,
-                                                by: BY,
                                             }),
                                             cx,
                                         );
@@ -635,7 +635,7 @@ impl ChatView {
         self.dim_line(cx)
             .debug_selector(|| "chat-running".into())
             .pt_1()
-            .child(if self.waits_for_an_answer() {
+            .child(if self.model.is_held() {
                 Icon::new(Glyph::Clock).size_3p5().into_any_element()
             } else {
                 spinner(cx.theme().warning).size_3p5().into_any_element()

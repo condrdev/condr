@@ -44,6 +44,22 @@ pub struct ChatOpen {
     pub by: Caller,
 }
 
+impl ChatOpen {
+    /// A new conversation, in the Pane's directory or the Workspace's.
+    pub const fn new(place: ChatPlace, agent: AgentKind, by: Caller) -> Self {
+        Self {
+            place,
+            agent,
+            directory: None,
+            conversation: None,
+            here: false,
+            trust_folder: false,
+            name: None,
+            by,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChatPlace {
     NewTab(WorkspaceId),
@@ -75,7 +91,6 @@ pub struct ConversationOpen {
     pub in_terminal: bool,
     /// Go on in `workspace`'s Root Directory, its own folder being gone.
     pub here: bool,
-    pub by: Caller,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -160,7 +175,6 @@ pub enum ChatSent {
 pub struct ChatMessageRef {
     pub pane: PaneId,
     pub id: MessageId,
-    pub by: Caller,
 }
 
 /// A message as it was written.
@@ -249,7 +263,6 @@ pub struct AgentSwitch {
     pub to_chat: bool,
     /// End what else the terminal's shell runs, or what the Chat's Agent left running.
     pub end_others: bool,
-    pub by: Caller,
 }
 
 /// Unknown values decode to `Starting`.

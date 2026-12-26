@@ -43,6 +43,13 @@ pub const MAX_PASTED_TEXT_BYTES: usize = 32 * 1024;
 /// How much of a queued message's text its Clients are shown.
 pub const SHOWN_QUEUED_TEXT_BYTES: usize = 4 * 1024;
 
+/// The commands a Chat carries out itself, whatever its Agent, so that no CLI's own of that
+/// name is offered.
+pub const OWN_COMMANDS: [&str; 3] = [CLEAR_COMMAND, MODEL_COMMAND, EFFORT_COMMAND];
+pub const CLEAR_COMMAND: &str = "clear";
+pub const MODEL_COMMAND: &str = "model";
+pub const EFFORT_COMMAND: &str = "effort";
+
 /// Whether `id` is one a message may name an image by: an uploaded one's UUID, or what an
 /// adapter made for one in the CLI's record.
 pub fn valid_image_id(id: &str) -> bool {

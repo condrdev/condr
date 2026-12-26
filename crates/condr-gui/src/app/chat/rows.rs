@@ -2,13 +2,12 @@
 //! so the list builds what is on screen and nothing else. A Turn under way has a row for each
 //! step, neighbouring thoughts, reads and searches sharing one; an ended one folds them.
 
-use condr_client::chat::ChatModel;
+use condr_client::chat::{ByTurn, ChangedFile, ChatModel, Group, goes_without_saying, is_step};
 use condr_core::chat::{
-    ChatHistory, Entry, EntryContent, EntryId, MarkerKind, MessageId, RequestContent, RequestKind,
-    RequestOutcome, RequestState, Sender, ToolCategory, Turn, TurnId, TurnOutcome,
+    ChatHistory, Entry, EntryContent, EntryId, MessageId, RequestState, ToolCategory, TurnId,
+    TurnOutcome,
 };
-use condr_core::{GitChangeStatus, GitDiffStat};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,14 +81,6 @@ impl Row {
     }
 }
 
-/// One file a Turn changed, every change to it added up.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct ChangedFile {
-    pub(super) path: String,
-    pub(super) status: GitChangeStatus,
-    pub(super) stat: GitDiffStat,
-}
-
 /// What can be opened: an ended Turn's steps, or a step by its first Entry.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Fold {
@@ -135,69 +126,19 @@ pub(super) fn rows(model: &ChatModel, folds: &Folds, sending: &[MessageId]) -> V
         rows.push(Row::HistoryNote);
     }
 
-    let turns: HashMap<&TurnId, &Turn> =
-        model.turns().iter().map(|turn| (&turn.id, turn)).collect();
-    let known: HashSet<&EntryId> = model.entries().iter().map(|entry| &entry.id).collect();
-    let mut children: HashMap<&EntryId, Vec<&Entry>> = HashMap::new();
-    let mut top: Vec<&Entry> = Vec::new();
-    for entry in model.entries() {
-        // One whose subagent's call was let go, or is on an earlier page, stands on its own,
-        // and what a subagent waits for is asked of the person as any other Request.
-        let waits = entry.request().is_some_and(RequestContent::is_waiting);
-        match entry
-            .parent
-            .as_ref()
-            .filter(|parent| known.contains(parent) && !waits)
-        {
-            Some(parent) => children.entry(parent).or_default().push(entry),
-            None => top.push(entry),
-        }
-    }
-
-    // What belongs to no Turn stands inside the one it came during.
-    let mut placed: Vec<(Option<&TurnId>, &Entry)> = Vec::with_capacity(top.len());
-    let nexts: Vec<Option<&TurnId>> = top
-        .iter()
-        .rev()
-        .scan(None, |next, entry| {
-            *next = entry.turn.as_ref().or(*next);
-            Some(*next)
-        })
-        .collect();
-    for (entry, next) in top.iter().zip(nexts.into_iter().rev()) {
-        let before = placed.last().and_then(|(turn, _)| *turn);
-        let turn = entry.turn.as_ref().or(before.filter(|_| before == next));
-        placed.push((turn, entry));
-    }
-
+    let conversation = model.by_turn();
     let mut waiting = Vec::new();
-    for run in placed.chunk_by(|a, b| a.0 == b.0) {
-        let turn = run[0].0.and_then(|id| turns.get(id).copied());
-        let run: Vec<&Entry> = run.iter().map(|(_, entry)| *entry).collect();
-        turn_rows(&mut rows, &mut waiting, &run, turn, &children, folds);
-    }
-    // A Turn that has no Entry yet, or whose only ones are on an earlier page.
-    if let Some(turn) = model.turns().last()
-        && !top
-            .iter()
-            .any(|entry| entry.turn.as_ref() == Some(&turn.id))
-    {
-        turn_rows(&mut rows, &mut waiting, &[], Some(turn), &children, folds);
+    for group in &conversation.groups {
+        turn_rows(&mut rows, &mut waiting, group, &conversation, folds);
     }
     // Requests stand at the end, whatever came after them.
     rows.extend(waiting);
-    // A mode changed since, or a notice, takes nothing from the last Turn.
     if sending.is_empty()
-        && let Some(last) = model.turns().last()
-        && matches!(last.outcome, TurnOutcome::Failed | TurnOutcome::Lost)
-        && let Some(outcome) = rows
-            .iter_mut()
-            .rev()
-            .take_while(|row| !matches!(row, Row::User(_)))
-            .find_map(|row| match row {
-                Row::Outcome { turn, goes_on, .. } if *turn == last.id => Some(goes_on),
-                _ => None,
-            })
+        && let Some(last) = model.goes_on()
+        && let Some(outcome) = rows.iter_mut().rev().find_map(|row| match row {
+            Row::Outcome { turn, goes_on, .. } if *turn == last.id => Some(goes_on),
+            _ => None,
+        })
     {
         *outcome = true;
     }
@@ -208,12 +149,16 @@ pub(super) fn rows(model: &ChatModel, folds: &Folds, sending: &[MessageId]) -> V
 fn turn_rows(
     rows: &mut Vec<Row>,
     waiting: &mut Vec<Row>,
-    entries: &[&Entry],
-    turn: Option<&Turn>,
-    children: &HashMap<&EntryId, Vec<&Entry>>,
+    group: &Group<'_>,
+    conversation: &ByTurn<'_>,
     folds: &Folds,
 ) {
-    let running = turn.is_some_and(|turn| turn.outcome == TurnOutcome::Running);
+    let Group {
+        turn,
+        running,
+        entries,
+        ..
+    } = group;
     let ended = turn.filter(|_| !running);
     let answer = ended.and_then(|_| {
         entries
@@ -233,7 +178,7 @@ fn turn_rows(
                 _ => false,
             }
     };
-    let steps = entries.iter().filter(|entry| is_step(entry)).count();
+    let steps = group.steps();
     // One that was cut short has no answer to go to, so what it did stays in sight.
     let open = ended.is_none_or(|turn| {
         let cut_short = matches!(
@@ -261,7 +206,7 @@ fn turn_rows(
     for entry in entries {
         if folds_away(entry) {
             if !folded && steps > 0 {
-                flush(rows, &mut shown, 0, at_work, answer, children, folds);
+                flush(rows, &mut shown, 0, at_work, answer, conversation, folds);
                 folded = true;
                 if let Some(turn) = ended {
                     rows.push(Row::Fold {
@@ -284,29 +229,24 @@ fn turn_rows(
             });
             continue;
         }
-        // The Turn's outcome says it.
-        if let (EntryContent::Marker(marker), Some(turn)) = (&entry.content, ended)
-            && matches!(
-                (marker.kind, turn.outcome),
-                (MarkerKind::Interrupted, TurnOutcome::Interrupted)
-                    | (MarkerKind::Failed, TurnOutcome::Failed)
-            )
+        if let EntryContent::Marker(marker) = &entry.content
+            && group.outcome_says(marker)
         {
             outcome = Some(entry.id.clone());
             continue;
         }
         shown.push(entry);
     }
-    flush(rows, &mut shown, 0, at_work, answer, children, folds);
+    flush(rows, &mut shown, 0, at_work, answer, conversation, folds);
 
     let Some(turn) = turn else {
         return;
     };
-    if running {
+    if *running {
         rows.push(Row::Running(turn.id.clone()));
         return;
     }
-    let files = changed_files(entries, children);
+    let files = conversation.changed_files(group);
     if !files.is_empty() {
         rows.push(Row::Files {
             turn: turn.id.clone(),
@@ -320,28 +260,6 @@ fn turn_rows(
             marker: outcome,
         });
     }
-}
-
-/// Whether it counts as a step.
-fn is_step(entry: &Entry) -> bool {
-    matches!(
-        entry.content,
-        EntryContent::Thought { .. } | EntryContent::Tool(_)
-    )
-}
-
-/// Whether it is a permission the user gave here, for a step that has a row.
-fn goes_without_saying(request: &RequestContent) -> bool {
-    matches!(request.kind, RequestKind::Permission { call: Some(_), .. })
-        && match &request.state {
-            RequestState::Answered { outcome, by, .. } => {
-                matches!(
-                    outcome,
-                    RequestOutcome::Allowed | RequestOutcome::AlwaysAllowed
-                ) && by.as_ref().is_none_or(Sender::is_user_in_app)
-            }
-            _ => false,
-        }
 }
 
 /// Whether it shares a row with its neighbours of the same sort.
@@ -363,7 +281,7 @@ fn flush(
     depth: u8,
     at_work: Option<&EntryId>,
     answer: Option<&EntryId>,
-    children: &HashMap<&EntryId, Vec<&Entry>>,
+    conversation: &ByTurn<'_>,
     folds: &Folds,
 ) {
     let entries = std::mem::take(shown);
@@ -384,7 +302,7 @@ fn flush(
                     &Fold::Step(id.clone()),
                     at_work.is_some_and(|at_work| run.iter().any(|entry| entry.id == *at_work)),
                 );
-                let own = children.get(&id);
+                let own = conversation.under(&id);
                 let subagent = matches!(
                     &first.content,
                     EntryContent::Tool(tool) if tool.category == ToolCategory::Subagent
@@ -398,11 +316,11 @@ fn flush(
                 if open && let Some(own) = own {
                     flush(
                         rows,
-                        &mut own.clone(),
+                        &mut own.to_vec(),
                         depth.saturating_add(1),
                         None,
                         None,
-                        children,
+                        conversation,
                         folds,
                     );
                 }
@@ -417,43 +335,6 @@ fn flush(
             EntryContent::Unknown { .. } => rows.push(Row::Unknown(id)),
         }
     }
-}
-
-/// The files `entries` and their subagents changed, in the order first touched.
-fn changed_files(
-    entries: &[&Entry],
-    children: &HashMap<&EntryId, Vec<&Entry>>,
-) -> Vec<ChangedFile> {
-    let mut files: Vec<ChangedFile> = Vec::new();
-    let mut open: Vec<&Entry> = entries.iter().rev().copied().collect();
-    while let Some(entry) = open.pop() {
-        if let Some(own) = children.get(&entry.id) {
-            open.extend(own.iter().rev());
-        }
-        let EntryContent::Tool(tool) = &entry.content else {
-            continue;
-        };
-        // One that failed or was refused changed nothing.
-        if entry.status != condr_core::chat::EntryStatus::Completed {
-            continue;
-        }
-        for diff in &tool.diffs {
-            match files.iter_mut().find(|file| file.path == diff.path) {
-                Some(file) => {
-                    file.stat += diff.stat;
-                    if diff.status == GitChangeStatus::Deleted {
-                        file.status = GitChangeStatus::Deleted;
-                    }
-                }
-                None => files.push(ChangedFile {
-                    path: diff.path.clone(),
-                    status: diff.status,
-                    stat: diff.stat,
-                }),
-            }
-        }
-    }
-    files
 }
 
 /// Where `new` differs from `old`: the range of `old` to replace, and with how many rows.

@@ -118,7 +118,6 @@ pub(super) fn conversation(
         workspace,
         in_terminal,
         here,
-        by: _,
     } = request;
     let shown = || {
         let state = state.lock().or_abort();

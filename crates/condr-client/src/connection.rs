@@ -735,6 +735,12 @@ impl<S: ServerStream> ClientConnection<S> {
         self.calls.takes(method)
     }
 
+    /// Whether the Server has Chats (ADR 0115). One that predates them, or was built without
+    /// them, would ignore the word it does not know and do something else.
+    pub fn has_chats(&self) -> bool {
+        self.server_takes("/condr.v1.ChatService/OpenChat")
+    }
+
     /// The Server's machine name, as a Client lists the Device (ADR 0040); empty from
     /// a Server that predates it.
     pub fn server_device_name(&self) -> &str {

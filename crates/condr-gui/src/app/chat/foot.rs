@@ -1,7 +1,7 @@
 //! What stands below the conversation (ADR 0115): a problem of the whole Chat, the messages
 //! that wait in the queue, and the composer, or a question's form in its place.
 
-use super::device::{BY, actor};
+use super::device::actor;
 use super::entries::sender_name;
 use super::view::ChatView;
 use condr_core::chat::{MessageId, PauseReason, QueuedMessage, plain_text};
@@ -169,7 +169,6 @@ impl ChatView {
         let message_ref = ChatMessageRef {
             pane: self.pane,
             id,
-            by: BY,
         };
         let images = message
             .parts

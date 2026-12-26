@@ -4,7 +4,7 @@
 //! is sent answers that. Sending takes only what was sent.
 
 use super::completion::Completion;
-use super::device::{BY, actor};
+use super::device::actor;
 use super::images::{Refused, prepare};
 use super::pickers::Menu;
 use super::view::ChatView;
@@ -423,7 +423,6 @@ impl ChatView {
                 ChatRequest::TakeBackChatMessage(ChatMessageRef {
                     pane: self.pane,
                     id,
-                    by: BY,
                 }),
                 cx,
             );
