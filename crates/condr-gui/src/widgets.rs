@@ -16,6 +16,7 @@ pub(crate) mod icons;
 pub(crate) mod list_row;
 pub(crate) mod pages;
 pub(crate) mod placeholders;
+pub(crate) mod problem_box;
 pub(crate) mod sidebar_list;
 pub(crate) mod slide;
 pub(crate) mod spinner;

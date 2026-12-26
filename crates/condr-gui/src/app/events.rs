@@ -357,20 +357,60 @@ impl Condr {
                 IncomingEffect::default()
             }
             // Its own view draws what changed, and nothing else (ADR 0115).
-            answer @ (Answer::WatchChat { .. }
-            | Answer::GetChatEntries { .. }
-            | Answer::SendChatMessage { .. }
-            | Answer::TakeBackChatMessage { .. }
-            | Answer::SteerChatMessage { .. }
-            | Answer::ResendChatMessage { .. }
-            | Answer::GetChatRequest { .. }
-            | Answer::AnswerChatRequest { .. }
-            | Answer::InterruptChat { .. }
-            | Answer::ContinueChat { .. }
-            | Answer::TrustChatFolder { .. }
-            | Answer::SetChat { .. }
-            | Answer::SearchChatFiles { .. }) => {
-                self.chat_answered(key, answer, cx);
+            Answer::WatchChat {
+                id,
+                request,
+                outcome,
+            } => {
+                self.chat_updated(key, id, request.pane, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::GetChatEntries {
+                request, outcome, ..
+            } => {
+                self.chat_page_answered(key, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::SendChatMessage {
+                request, outcome, ..
+            } => {
+                self.chat_message_answered(key, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::TakeBackChatMessage {
+                request, outcome, ..
+            } => {
+                self.chat_message_taken_back(key, request.pane, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::GetChatRequest {
+                request, outcome, ..
+            } => {
+                self.chat_request_part_answered(key, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::AnswerChatRequest {
+                request, outcome, ..
+            } => {
+                self.chat_request_answered(key, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::SearchChatFiles {
+                request, outcome, ..
+            } => {
+                self.chat_files_answered(key, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::ResendChatMessage { outcome, .. } => {
+                self.chat_done(outcome.map(|_| ()), cx);
+                IncomingEffect::default()
+            }
+            Answer::SteerChatMessage { outcome, .. }
+            | Answer::InterruptChat { outcome, .. }
+            | Answer::ContinueChat { outcome, .. }
+            | Answer::TrustChatFolder { outcome, .. }
+            | Answer::SetChat { outcome, .. } => {
+                self.chat_done(outcome, cx);
                 IncomingEffect::default()
             }
             Answer::SwitchAgent {

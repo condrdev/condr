@@ -4,10 +4,11 @@
 //! here, since its form takes the composer's place.
 
 use super::device::BY;
-use super::entries::{Tone, chevron, problem_box, sender_name};
+use super::entries::{chevron, sender_name};
 use super::rows::Fold;
 use super::texts::markdown_view;
 use super::view::ChatView;
+use crate::widgets::problem_box::{Tone, problem_box};
 use crate::widgets::spinner::spinner;
 use condr_core::chat::{
     AllowRule, EntryId, OptionMeaning, RequestAnswer, RequestContent, RequestKind, RequestOption,

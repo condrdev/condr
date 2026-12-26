@@ -8,6 +8,7 @@ use super::texts::markdown_view;
 use super::view::ChatView;
 use crate::widgets::format::file_size_text;
 use crate::widgets::git_marks::diff_stat;
+use crate::widgets::problem_box::{Tone, problem_box};
 use crate::widgets::spinner::spinner;
 use condr_core::GitDiffStat;
 use condr_core::chat::{
@@ -21,9 +22,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::marker::{Marker, MarkerContent, MarkerVariant};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
@@ -701,62 +700,6 @@ pub(super) fn cut_note(whole: u64, cx: &App) -> AnyElement {
             size = file_size_text(usize::try_from(whole).unwrap_or(usize::MAX))
         ))
         .into_any_element()
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub(in crate::app) enum Tone {
-    Warning,
-    Danger,
-}
-
-/// What went wrong, in a frame of its colour: a title, and below it the words of the CLI or
-/// the system. What can be done comes after. `id` tells it from any other in its Pane.
-pub(in crate::app) fn problem_box(
-    id: &str,
-    title: impl Into<SharedString>,
-    detail: Option<String>,
-    tone: Tone,
-    cx: &App,
-) -> Div {
-    let theme = cx.theme();
-    let (color, icon) = match tone {
-        Tone::Warning => (theme.warning, Glyph::TriangleAlert),
-        Tone::Danger => (theme.danger, Glyph::CircleAlert),
-    };
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .items_start()
-        .gap_2p5()
-        .px_3()
-        .py(rems(0.5625))
-        .border_1()
-        .border_color(color.opacity(0.55))
-        .rounded(theme.radius)
-        .text_size(rems(0.8125))
-        .child(
-            Icon::new(icon)
-                .size_4()
-                .flex_none()
-                .mt(rems(0.125))
-                .text_color(color),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(div().font_medium().child(title.into()))
-                .children(detail.map(|detail| {
-                    div()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_size(rems(0.75))
-                        .text_color(theme.muted_foreground)
-                        .child(SelectableText::new(
-                            SharedString::from(format!("problem-{id}")),
-                            detail,
-                        ))
-                })),
-        )
 }
 
 #[cfg(test)]

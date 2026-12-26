@@ -4,10 +4,10 @@
 //! composer.
 
 use super::device::actor;
-use super::entries::{Tone, problem_box};
 use super::view::{COLUMN, ChatView};
 use crate::app::new_chat::OpensAs;
 use crate::widgets::icons::agent_mark;
+use crate::widgets::problem_box::{Tone, problem_box};
 use condr_core::chat::{ChatPhase, ChatProblem, ChatProblemKind, MessagePart};
 use condr_core::protocol::ChatRequest;
 use gpui_kit::assets::IconName as Glyph;

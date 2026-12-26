@@ -22,15 +22,17 @@ mod view;
 
 use self::composer::Picture;
 pub(super) use self::device::{BY, DeviceChats};
-pub(super) use self::entries::{Tone, problem_box};
 use self::texts::Places;
 use self::view::ChatFacts;
 pub(super) use self::view::ChatView;
 use super::settings::{SettingPlace, SettingsPageId, SettingsTarget};
 use super::*;
 use condr_core::AgentState;
-use condr_core::chat::{EntryId, MessagePart};
-use condr_core::protocol::{Answer, ChatRequest, ChatSend, Failure};
+use condr_core::chat::{ChatUpdate, EntryId, MessagePart};
+use condr_core::protocol::{
+    ChatAnswer, ChatDraft, ChatFileQuery, ChatFiles, ChatPage, ChatPageRequest, ChatRequest,
+    ChatRequestPart, ChatRequestPartQuery, ChatSend, ChatSent, Failure,
+};
 
 /// The Chats this Client has shown, one view for each.
 #[derive(Default)]
@@ -180,139 +182,149 @@ impl Condr {
         }
     }
 
-    /// The answer to a Chat Call, or an update of a Chat's watch. Only that Chat's view is
-    /// drawn again.
-    pub(super) fn chat_answered(
+    // What the Server answers. Only that Chat's view is drawn again.
+
+    /// An update of a Chat's watch, or its end.
+    pub(super) fn chat_updated(
         &mut self,
         key: ConnectionKey,
-        answer: Answer,
+        id: u64,
+        pane: PaneId,
+        outcome: Result<ChatUpdate, Failure>,
         cx: &mut Context<Self>,
     ) {
-        let Some(connection) = self
-            .connections
-            .iter_mut()
-            .find(|connection| connection.key == key)
-        else {
+        let view = self.chat_view(key, pane).cloned();
+        let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        let view = |pane: PaneId| self.chats.views.get(&(key, pane)).cloned();
-        match answer {
-            Answer::WatchChat {
-                id,
-                request,
-                outcome,
-            } => {
-                let pane = request.pane;
-                if !connection.chats.watch_answered(pane, id, &outcome) {
-                    return;
-                }
-                let Some(view) = view(pane) else {
-                    return;
-                };
-                match outcome {
-                    Ok(update) => {
-                        let (taken, changed) = view.update(cx, |view, cx| {
-                            let before = view.asks_without_waiting();
-                            let taken = view.updated(update, cx);
-                            (taken, view.asks_without_waiting() != before)
-                        });
-                        // The header's switch hangs on it, which is not the view's to draw.
-                        if changed {
-                            cx.notify();
-                        }
-                        if taken.is_err() {
-                            connection
-                                .chats
-                                .watch_again(&mut connection.outbox, pane, true);
-                        }
-                    }
-                    Err(failure) => {
-                        view.update(cx, |view, cx| view.watch_ended(failure.message, cx));
-                    }
+        if !connection.chats.watch_answered(pane, id, &outcome) {
+            return;
+        }
+        let Some(view) = view else {
+            return;
+        };
+        let update = match outcome {
+            Ok(update) => update,
+            Err(failure) => {
+                view.update(cx, |view, cx| view.watch_ended(failure.message, cx));
+                return;
+            }
+        };
+        let (taken, changed) = view.update(cx, |view, cx| {
+            let before = view.asks_without_waiting();
+            let taken = view.updated(update, cx);
+            (taken, view.asks_without_waiting() != before)
+        });
+        if taken.is_err() {
+            connection
+                .chats
+                .watch_again(&mut connection.outbox, pane, true);
+        }
+        // The header's switch hangs on it, which is not the view's to draw.
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn chat_page_answered(
+        &mut self,
+        key: ConnectionKey,
+        request: ChatPageRequest,
+        outcome: Result<ChatPage, Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(view) = self.chat_view(key, request.pane) {
+            let page = outcome.map_err(|failure| failure.message);
+            view.update(cx, |view, cx| view.earlier_page(request, page, cx));
+        }
+    }
+
+    pub(super) fn chat_message_answered(
+        &mut self,
+        key: ConnectionKey,
+        message: ChatSend,
+        outcome: Result<ChatSent, Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(connection) = self.connection_mut(key) {
+            connection.chats.sent(message.id);
+        }
+        let refused = outcome.err();
+        if let Some(view) = self.chat_view(key, message.pane) {
+            view.update(cx, |view, cx| match refused {
+                None => view.sent(message.id, cx),
+                Some(_) => view.unsent(message.id, cx),
+            });
+        }
+        self.chat_done(refused.map_or(Ok(()), Err), cx);
+    }
+
+    pub(super) fn chat_message_taken_back(
+        &mut self,
+        key: ConnectionKey,
+        pane: PaneId,
+        outcome: Result<ChatDraft, Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        match outcome {
+            Ok(draft) => {
+                if let Some(view) = self.chat_view(key, pane) {
+                    view.update(cx, |view, cx| view.taken_back(draft.parts, cx));
                 }
             }
-            Answer::GetChatEntries {
-                request, outcome, ..
-            } => {
-                if let Some(view) = view(request.pane) {
-                    let page = outcome.map_err(|failure| failure.message);
-                    view.update(cx, |view, cx| view.earlier_page(request, page, cx));
-                }
-            }
-            Answer::SendChatMessage {
-                request, outcome, ..
-            } => {
-                connection.chats.sent(request.id);
-                let view = view(request.pane);
-                match outcome {
-                    Ok(_) => {
-                        if let Some(view) = view {
-                            view.update(cx, |view, cx| view.sent(request.id, cx));
-                        }
-                    }
-                    Err(failure) => {
-                        if let Some(view) = view {
-                            view.update(cx, |view, cx| view.unsent(request.id, cx));
-                        }
-                        self.report_error(failure.message, cx);
-                    }
-                }
-            }
-            Answer::TakeBackChatMessage {
-                request, outcome, ..
-            } => match outcome {
-                Ok(draft) => {
-                    if let Some(view) = view(request.pane) {
-                        view.update(cx, |view, cx| view.taken_back(draft.parts, cx));
-                    }
-                }
-                Err(failure) => self.report_error(failure.message, cx),
-            },
-            Answer::GetChatRequest {
-                request, outcome, ..
-            } => {
-                let (pane, id) = (request.pane, request.request.clone());
-                let whole = connection
-                    .chats
-                    .request_part(&mut connection.outbox, request, outcome);
-                if let (Some(whole), Some(view)) = (whole, view(pane)) {
-                    view.update(cx, |view, cx| view.request_whole(id, whole, cx));
-                }
-            }
-            Answer::AnswerChatRequest {
-                request,
-                outcome: Err(failure),
-                ..
-            } => {
-                if let Some(view) = view(request.pane) {
-                    view.update(cx, |view, cx| view.not_answered(&request.request, cx));
-                }
-                self.report_error(failure.message, cx);
-            }
-            // One that cannot search lists nothing; what is typed stands as text.
-            Answer::SearchChatFiles {
-                request,
-                outcome: Ok(files),
-                ..
-            } => {
-                if let Some(view) = view(request.pane) {
-                    view.update(cx, |view, cx| view.files_found(&request.query, files, cx));
-                }
-            }
-            Answer::SteerChatMessage { outcome, .. } => self.chat_done(outcome, cx),
-            Answer::ResendChatMessage { outcome, .. } => {
-                self.chat_done(outcome.map(|_| ()), cx);
-            }
-            Answer::InterruptChat { outcome, .. } => self.chat_done(outcome, cx),
-            Answer::ContinueChat { outcome, .. } => self.chat_done(outcome, cx),
-            Answer::TrustChatFolder { outcome, .. } => self.chat_done(outcome, cx),
-            Answer::SetChat { outcome, .. } => self.chat_done(outcome, cx),
-            _ => {}
+            Err(failure) => self.report_error(failure.message, cx),
+        }
+    }
+
+    pub(super) fn chat_request_part_answered(
+        &mut self,
+        key: ConnectionKey,
+        request: ChatRequestPartQuery,
+        outcome: Result<ChatRequestPart, Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        let (pane, id) = (request.pane, request.request.clone());
+        let whole = connection
+            .chats
+            .request_part(&mut connection.outbox, request, outcome);
+        if let (Some(whole), Some(view)) = (whole, self.chat_view(key, pane)) {
+            view.update(cx, |view, cx| view.request_whole(id, whole, cx));
+        }
+    }
+
+    pub(super) fn chat_request_answered(
+        &mut self,
+        key: ConnectionKey,
+        answer: ChatAnswer,
+        outcome: Result<(), Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        if outcome.is_err()
+            && let Some(view) = self.chat_view(key, answer.pane)
+        {
+            view.update(cx, |view, cx| view.not_answered(&answer.request, cx));
+        }
+        self.chat_done(outcome, cx);
+    }
+
+    /// One that cannot search lists nothing; what is typed stands as text.
+    pub(super) fn chat_files_answered(
+        &mut self,
+        key: ConnectionKey,
+        search: ChatFileQuery,
+        outcome: Result<ChatFiles, Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        if let (Ok(files), Some(view)) = (outcome, self.chat_view(key, search.pane)) {
+            view.update(cx, |view, cx| view.files_found(&search.query, files, cx));
         }
     }
 
     /// What was asked shows in the Chat; what was refused, in a toast.
-    fn chat_done(&mut self, outcome: Result<(), Failure>, cx: &mut Context<Self>) {
+    pub(super) fn chat_done(&mut self, outcome: Result<(), Failure>, cx: &mut Context<Self>) {
         if let Err(failure) = outcome {
             self.report_error(failure.message, cx);
         }

@@ -2,11 +2,12 @@
 //! and the menu's item, the wait for a CLI that still holds the conversation, and what to do
 //! about a terminal whose Agent did not start. A Chat says that itself.
 
-use super::chat::{BY, Tone, problem_box};
+use super::chat::BY;
 use super::new_chat::{OpensAs, item_with_reason};
 use super::outbox::Outbox;
 use super::*;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
+use crate::widgets::problem_box::{Tone, notice_frame, problem_box};
 use crate::widgets::spinner::spinner;
 use condr_core::AgentState;
 use condr_core::protocol::{AgentSwitch, AgentSwitchProgress, ChatRequest, Failure, kind};
@@ -365,16 +366,8 @@ impl Condr {
         let theme = cx.theme();
         let card = match &switch.state {
             SwitchState::UnderWay { waiting: false, .. } => return None,
-            SwitchState::UnderWay { .. } => h_flex()
+            SwitchState::UnderWay { .. } => notice_frame(theme.border, cx)
                 .debug_selector(|| "agent-switch-waiting".into())
-                .w_full()
-                .gap_2p5()
-                .px_3()
-                .py(rems(0.5625))
-                .border_1()
-                .border_color(theme.border)
-                .rounded(theme.radius)
-                .text_size(rems(0.8125))
                 .child(spinner(theme.muted_foreground).size_4().flex_none())
                 .child(
                     div()
