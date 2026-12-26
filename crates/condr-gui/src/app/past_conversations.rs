@@ -17,13 +17,13 @@ actions!(
     [SelectPrevious, SelectNext, OpenAsChat, OpenInTerminal]
 );
 
-const CONTEXT: &str = "PastConversations";
+pub(super) const CONTEXT: &str = "PastConversations";
 /// How many come at first, and how many more on scrolling.
 const PAGE: u32 = 50;
 /// How long typing pauses before the Server is asked.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
 
-pub(super) fn key_bindings() -> [KeyBinding; 4] {
+pub(super) fn key_bindings() -> [KeyBinding; 5] {
     // The list's own keys, while the search field has the keyboard.
     let context = Some("PastConversations > Input");
     let in_terminal = if cfg!(target_os = "macos") {
@@ -36,6 +36,8 @@ pub(super) fn key_bindings() -> [KeyBinding; 4] {
         KeyBinding::new("down", SelectNext, context),
         KeyBinding::new("enter", OpenAsChat, context),
         KeyBinding::new(in_terminal, OpenInTerminal, context),
+        // The button's tooltip finds it by the one element's context alone.
+        KeyBinding::new(in_terminal, OpenInTerminal, Some(CONTEXT)),
     ]
 }
 
@@ -542,7 +544,9 @@ impl ListDelegate for Rows {
                     .tooltip_with_action(
                         t!("past_conversations.in_terminal"),
                         &OpenInTerminal,
-                        Some("PastConversations > Input"),
+                        // Never a binding's predicate: GPUI's parser of contexts recurses for
+                        // ever at a `>`.
+                        Some(CONTEXT),
                     )
                     .accessibility_label(t!("past_conversations.in_terminal"))
                     .on_click(move |_, window, cx| {

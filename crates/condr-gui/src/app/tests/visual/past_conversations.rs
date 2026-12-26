@@ -3,10 +3,12 @@
 use super::new_chat::{calls, chat_gui, click, draw, presented, press};
 use super::tasks::answered;
 use super::*;
+use crate::app::past_conversations::{CONTEXT, OpenInTerminal};
 use condr_core::protocol::{
     Answer, ChatRequest, ConversationOpen, ConversationQuery, Conversations, Failure,
     PastConversation, Request,
 };
+use gpui_kit::component::kbd::Kbd;
 use std::sync::mpsc::Receiver;
 
 /// The dialog open on the Workspace shown, from the menu beside `+`.
@@ -227,6 +229,25 @@ fn enter_goes_on_as_a_chat_and_with_the_modifier_in_a_terminal() {
     let opened = opened(&sent);
     assert_eq!(opened.len(), 1, "the button is not the row's click too");
     assert_eq!((&*opened[0].session_id, opened[0].in_terminal), ("1", true));
+}
+
+#[test]
+fn the_terminal_button_names_its_shortcut() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, sent) = chat_gui(&mut cx);
+    open_dialog(window);
+    let question = asked(&sent);
+    answer(window, &view, question, Ok(page(conversations(0..1), None)));
+    let button = window
+        .debug_bounds("past-conversation-terminal-0-0")
+        .unwrap();
+    window.simulate_mouse_move(button.center(), None, Modifiers::default());
+    window.executor().advance_clock(Duration::from_secs(2));
+    draw(window);
+    let shortcut =
+        window.update(|window, _| Kbd::binding_for_action(&OpenInTerminal, Some(CONTEXT), window));
+    assert!(shortcut.is_some());
 }
 
 #[test]
