@@ -479,6 +479,10 @@ class DemoClient(
   init {
     val world = DemoWorld.world(scene)
     devices = world.devices.toMutableList()
+    if (shownChat == DemoChatState.UNREACHED) {
+      val gone = DeviceStatus.Failed("the device's Server is stopping")
+      devices.replaceAll { it.copy(status = gone) }
+    }
     workspaces = world.workspaces.toMutableMap()
   }
 

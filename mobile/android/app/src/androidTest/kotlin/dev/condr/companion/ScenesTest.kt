@@ -339,6 +339,13 @@ class ScenesTest {
   }
 
   @Test
+  fun aChatWhoseComputerIsOutOfReachOffersToTryAgain() =
+    chat("unreached") {
+      shows("Can't reach macmini")
+      compose.onNodeWithText("Try again").assertIsDisplayed()
+    }
+
+  @Test
   fun aNewChatAndPastConversationsAreInTheWorkspacesMenu() {
     open("device").use {
       compose.onNodeWithContentDescription("condr actions").performClick()

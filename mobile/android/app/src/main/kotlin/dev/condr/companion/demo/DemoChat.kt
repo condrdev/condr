@@ -100,7 +100,8 @@ enum class DemoChatState(val id: String) {
   GONE("gone"),
   STUCK("stuck"),
   FAILED_START("failedstart"),
-  UPDATING("updating");
+  UPDATING("updating"),
+  UNREACHED("unreached");
 
   companion object {
     fun named(id: String?): DemoChatState = entries.firstOrNull { it.id == id } ?: ASKS
@@ -988,7 +989,8 @@ internal object DemoTalk {
         State(
           now(trouble(ChatProblem.START_FAILED, "The process ended at once with exit code 1")),
         )
-      DemoChatState.UPDATING -> working().also { it.now = it.now.copy(updating = true) }
+      DemoChatState.UPDATING,
+      DemoChatState.UNREACHED -> working().also { it.now = it.now.copy(updating = true) }
     }
 
   /** One of each block an answer can have. */

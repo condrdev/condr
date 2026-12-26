@@ -85,6 +85,7 @@ import uniffi.condr_mobile.AgentView
 import uniffi.condr_mobile.ChatEnded
 import uniffi.condr_mobile.ChatPhase
 import uniffi.condr_mobile.ChatProblem
+import uniffi.condr_mobile.DeviceStatus
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.PaneView
 import uniffi.condr_mobile.WorkspaceView
@@ -215,6 +216,15 @@ private fun NotLoaded(reason: ChatEnded, device: String, again: () -> Unit) {
   }
 }
 
+/** The connection was lost, and nothing here goes on before the computer is reached again. */
+@Composable
+private fun CannotReach(device: String, reason: String) {
+  val session = LocalStores.current.session
+  FootProblem(stringResource(R.string.cannot_reach, device), reason) {
+    TextButton(onClick = session::resume) { Text(stringResource(R.string.try_again)) }
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.ChatBody(
@@ -229,6 +239,9 @@ private fun ColumnScope.ChatBody(
   val ref = chat.ref
   val agent = pane.agent
   val label = agent?.label.orEmpty()
+  val device = session.device(ref.address)
+  val computer = device?.label.orEmpty()
+  val unreached = (device?.status as? DeviceStatus.Failed)?.reason
   val now = chat.now
   val adding = rememberAdding(chat)
   val focus = remember { FocusRequester() }
@@ -263,6 +276,8 @@ private fun ColumnScope.ChatBody(
       ProblemPage(problem, agent, pane.directory ?: workspace.root, chat) { sheet = agents }
     }
     PageToasts()
+    if (unreached != null)
+      Column(Modifier.padding(horizontal = 12.dp)) { CannotReach(computer, unreached) }
     Spacer(Modifier.navigationBarsPadding())
     return
   }
@@ -297,13 +312,14 @@ private fun ColumnScope.ChatBody(
   PageToasts()
   val squeezed = isSqueezed()
   val problems: @Composable () -> Unit = {
+    if (unreached != null) CannotReach(computer, unreached)
     now?.ended?.let { reason ->
-      NotLoaded(reason, session.device(ref.address)?.label.orEmpty()) {
+      NotLoaded(reason, computer) {
         session.leaveChat(ref)
         session.showChat(ref)
       }
     }
-    if (problem != null)
+    if (problem != null && unreached == null)
       ProblemLine(problem, chat, label, switch) {
         path.add(DeviceRoute.Pane(PaneRef(ref.address, it)))
       }
