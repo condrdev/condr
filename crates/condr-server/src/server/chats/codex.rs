@@ -136,7 +136,7 @@ enum Awaited {
     /// A message for the Turn under way. The adapter's own go again as a Turn of their own.
     Steer {
         message: MessageId,
-        again: Option<String>,
+        again: Option<(EntryId, String)>,
     },
     Settings,
     /// Nothing depends on its answer.
@@ -337,7 +337,7 @@ impl AppServer {
                 let refused = self.transcript.refused(message);
                 match again {
                     // The Turn was over before it came.
-                    Some(text) => self.begin_with(text, out),
+                    Some((request, text)) => self.begin_with(request, text, out),
                     None if refused => {
                         tracing::debug!("Codex took no message into its Turn: {error}");
                         out.event(Event::Undelivered(message));
@@ -497,24 +497,29 @@ impl AppServer {
         }
     }
 
-    /// Begins a Turn with `text`, in a message the adapter makes: it stands for an answer that
-    /// Codex takes only as one.
-    fn begin_with(&mut self, text: String, out: &mut Output) {
+    /// Begins a Turn with `text`, in a message the adapter makes: it stands for the answer to
+    /// `request`, which Codex takes only as one.
+    fn begin_with(&mut self, request: EntryId, text: String, out: &mut Output) {
         let message = MessageId::from_uuid(uuid::Uuid::now_v7());
+        out.event(Event::SentFor { message, request });
         self.transcript.sent(message, false, false);
         let input = vec![json!({ "type": "text", "text": text })];
         self.begin_turn(message, input, false, out);
     }
 
     /// The same, into the Turn under way if there is one.
-    fn say(&mut self, text: String, out: &mut Output) {
+    fn say(&mut self, request: EntryId, text: String, out: &mut Output) {
         if self.transcript.turn().is_none() {
-            return self.begin_with(text, out);
+            return self.begin_with(request, text, out);
         }
         let message = MessageId::from_uuid(uuid::Uuid::now_v7());
+        out.event(Event::SentFor {
+            message,
+            request: request.clone(),
+        });
         self.transcript.sent(message, true, false);
         let input = vec![json!({ "type": "text", "text": text })];
-        self.steer(message, input, Some(text), out);
+        self.steer(message, input, Some((request, text)), out);
     }
 
     fn begin_turn(&mut self, message: MessageId, input: Vec<Value>, chat: bool, out: &mut Output) {
@@ -536,7 +541,7 @@ impl AppServer {
         &mut self,
         message: MessageId,
         input: Vec<Value>,
-        again: Option<String>,
+        again: Option<(EntryId, String)>,
         out: &mut Output,
     ) {
         let params = json!({
@@ -758,19 +763,19 @@ impl AppServer {
                     let params = self.in_use.leave_plan(thread);
                     self.call("thread/settings/update", params, Awaited::Settings, out);
                 }
-                self.begin_with(CARRY_OUT.to_owned(), out);
+                self.begin_with(request.clone(), CARRY_OUT.to_owned(), out);
             } else if let Some(comments) = reason {
-                self.begin_with(comments, out);
+                self.begin_with(request.clone(), comments, out);
             }
         } else if let RequestAnswer::Answers(answers) = answer
             && let Some(reply) = requests::question_reply(&open, answers)
         {
-            self.say(reply, out);
+            self.say(request.clone(), reply, out);
         } else if let RequestAnswer::Deny {
             reason: Some(reason),
         } = answer
         {
-            self.say(reason.clone(), out);
+            self.say(request.clone(), reason.clone(), out);
         }
     }
 }
@@ -892,7 +897,7 @@ impl Adapter for AppServer {
         out.line(&json!({ "id": asked.rpc, "result": result }));
         self.asked.remove(request);
         if let Some(reason) = reason {
-            self.say(reason, out);
+            self.say(request.clone(), reason, out);
         }
     }
 

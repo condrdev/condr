@@ -562,6 +562,29 @@ fn skills_that_changed_are_offered_anew() {
     assert_eq!(offers(&chat), before + 1);
 }
 
+/// The Chat knows by the Request who answered it, and so who says what goes for the answer.
+#[test]
+fn a_message_that_stands_for_an_answer_names_its_request() {
+    let mut chat = Chat::in_turn("t1");
+    chat.item("completed", "t1", asking());
+    let asked = chat.waiting().unwrap().id.clone();
+    chat.answer(answers(&[("0", &["Blue"])]));
+    let mut sent = vec![chat.next()];
+    // Its Turn was over by then, so the same goes again as one of its own.
+    chat.receive(json!({ "id": sent[0]["id"], "error": { "message": "no active turn" } }));
+    sent.push(chat.next());
+    assert_eq!(sent[1]["method"], "turn/start");
+    let sent = sent.iter().map(|line| {
+        let id = line["params"]["clientUserMessageId"].as_str();
+        (id.unwrap().parse().unwrap(), asked.clone())
+    });
+    let named = chat.events.iter().filter_map(|event| match event {
+        Event::SentFor { message, request } => Some((*message, request.clone())),
+        _ => None,
+    });
+    assert!(named.eq(sent));
+}
+
 #[test]
 fn a_plan_is_sent_back_with_comments_or_passed_over() {
     let planned = || {
