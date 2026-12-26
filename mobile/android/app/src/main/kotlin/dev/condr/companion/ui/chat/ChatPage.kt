@@ -70,10 +70,10 @@ import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.connected
 import dev.condr.companion.model.pane
+import dev.condr.companion.ui.HandoverItem
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.PageToasts
 import dev.condr.companion.ui.PaneTitle
-import dev.condr.companion.ui.HandoverItem
 import dev.condr.companion.ui.agents.AgentMarks
 import dev.condr.companion.ui.devices.ClosePaneDialog
 import dev.condr.companion.ui.devices.ClosePaneItem

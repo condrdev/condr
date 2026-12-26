@@ -25,9 +25,9 @@ import dev.condr.companion.R
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.ui.devices.ConfirmDialog
 import kotlinx.coroutines.launch
+import uniffi.condr_mobile.HandoverStep
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.PaneView
-import uniffi.condr_mobile.HandoverStep
 
 /**
  * Moves a Pane's conversation between a terminal and a Chat (ADR 0115): how far that is, with a way

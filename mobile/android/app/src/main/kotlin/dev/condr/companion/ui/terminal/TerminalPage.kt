@@ -82,10 +82,10 @@ import dev.condr.companion.model.Preferences
 import dev.condr.companion.model.connected
 import dev.condr.companion.model.title
 import dev.condr.companion.ui.ErrorToast
+import dev.condr.companion.ui.HandoverItem
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.NoticeToast
 import dev.condr.companion.ui.PaneTitle
-import dev.condr.companion.ui.HandoverItem
 import dev.condr.companion.ui.devices.ClosePaneDialog
 import dev.condr.companion.ui.devices.ClosePaneItem
 import dev.condr.companion.ui.devices.Lost
