@@ -4,7 +4,7 @@
 
 use super::dock::{DraggedPane, PANE_RADIUS};
 use super::handover::handover_button;
-use super::terminal_panel::{INNER_RADIUS, PaneMenu, pane_menu, split_button, zoom_button};
+use super::terminal_panel::{INNER_RADIUS, pane_menu, split_button, zoom_button};
 use super::*;
 use crate::widgets::icons::agent_mark;
 use crate::widgets::viewer_header::pane_header_bar;
@@ -234,10 +234,8 @@ impl Condr {
             .handover_offer(key, pane_id, cx)
             .map(|offer| handover_button(&owner, key, pane_id, &offer, can_mutate));
         let handover = self.render_handover(key, pane_id, &owner, cx);
-        let chat = self.chat_view(key, pane_id).map(Entity::downgrade);
-        let is_live_chat = chat.is_some() && can_mutate;
-        let menu = chat.map_or(PaneMenu::Viewer, PaneMenu::Chat);
-        let menu = pane_menu(&owner, key, pane_id, can_mutate, menu);
+        let is_live_chat = self.chat_view(key, pane_id).is_some() && can_mutate;
+        let menu = pane_menu(&owner, key, pane_id, can_mutate, false);
         let header = header
             .id(SharedString::from(format!(
                 "viewer-pane-header-{key}-{}",

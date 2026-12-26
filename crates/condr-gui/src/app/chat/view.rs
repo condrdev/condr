@@ -534,18 +534,6 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(in crate::app) fn all_expanded(&self) -> bool {
-        self.folds.all
-    }
-
-    /// Expand All Steps, and back.
-    pub(in crate::app) fn expand_all(&mut self, all: bool, cx: &mut Context<Self>) {
-        self.folds.expand_all(all);
-        self.list.pause_following_tail();
-        self.sync_rows();
-        cx.notify();
-    }
-
     /// Goes to the end and stays there as it grows.
     pub(super) fn follow(&mut self, cx: &mut Context<Self>) {
         self.held = false;

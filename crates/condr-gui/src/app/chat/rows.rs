@@ -92,25 +92,15 @@ pub(super) enum Fold {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Folds {
     chosen: HashMap<Fold, bool>,
-    /// Expand All Steps.
-    pub(super) all: bool,
 }
 
 impl Folds {
     fn open(&self, fold: &Fold, default: bool) -> bool {
-        self.chosen
-            .get(fold)
-            .copied()
-            .unwrap_or(self.all || default)
+        self.chosen.get(fold).copied().unwrap_or(default)
     }
 
     pub(super) fn set(&mut self, fold: Fold, open: bool) {
         self.chosen.insert(fold, open);
-    }
-
-    pub(super) fn expand_all(&mut self, all: bool) {
-        self.all = all;
-        self.chosen.clear();
     }
 }
 
@@ -495,8 +485,6 @@ mod tests {
                 "files 1"
             ]
         );
-        folds.expand_all(true);
-        assert_eq!(shape(&sample, &folds)[2], "step e2+e3+e4 0 open");
 
         // The same file twice is one file; an edit that failed changed none.
         sample.tool(ToolCategory::Edit, "a.rs", |tool| {

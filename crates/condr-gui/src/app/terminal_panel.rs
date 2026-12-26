@@ -433,7 +433,7 @@ impl Render for TerminalPanel {
                 )
             });
 
-        let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, PaneMenu::Terminal);
+        let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, true);
         let (offer, handover) = self
             .owner
             .read_with(cx, |app, cx| {
@@ -731,22 +731,14 @@ impl Render for TerminalPanel {
 /// What the card's contents round their corners to, inside its one-pixel border.
 pub(super) const INNER_RADIUS: Pixels = px(7.);
 
-/// What a Pane header's menu begins with: Find for a terminal, nothing for a viewer, and
-/// Expand All Steps for a Chat.
-#[derive(Clone)]
-pub(super) enum PaneMenu {
-    Terminal,
-    Viewer,
-    Chat(WeakEntity<super::chat::ChatView>),
-}
-
-/// A Pane header's menu, a terminal's, a viewer's (ADR 0078) or a Chat's (ADR 0115).
+/// A Pane header's menu, a terminal's, with Find, a viewer's (ADR 0078) or a Chat's
+/// (ADR 0115).
 pub(super) fn pane_menu(
     owner: &WeakEntity<Condr>,
     key: ConnectionKey,
     pane_id: PaneId,
     can_mutate: bool,
-    kind: PaneMenu,
+    is_terminal: bool,
 ) -> impl IntoElement {
     let menu_owner = owner.clone();
     Button::new(format!("terminal-pane-menu-{key}-{}", pane_id.as_u64()))
@@ -779,92 +771,81 @@ pub(super) fn pane_menu(
                 }
                 None => menu,
             };
-            let menu = match &kind {
-                PaneMenu::Terminal => menu
-                    .menu_with_enable(t!("terminal.pane_menu.find"), Box::new(Find), can_mutate)
-                    .separator(),
-                PaneMenu::Viewer => menu,
-                PaneMenu::Chat(view) => {
-                    let all = view
-                        .read_with(cx, |view, _| view.all_expanded())
-                        .unwrap_or_default();
-                    let view = view.clone();
-                    menu.item(
-                        PopupMenuItem::new(t!("chat.expand_all"))
-                            .checked(all)
-                            .on_click(move |_, _, cx| {
-                                let _ = view.update(cx, |view, cx| view.expand_all(!all, cx));
-                            }),
-                    )
-                    .separator()
-                }
+            let menu = if is_terminal {
+                menu.menu_with_enable(t!("terminal.pane_menu.find"), Box::new(Find), can_mutate)
+            } else {
+                menu
             };
-            menu.menu_with_enable(
-                t!("terminal.pane_menu.split_right"),
-                Box::new(SplitRight),
-                can_mutate,
-            )
-            .menu_with_enable(
-                t!("terminal.pane_menu.split_down"),
-                Box::new(SplitDown),
-                can_mutate,
-            )
-            .item(super::new_chat::open_beside_item(
-                &chat_owner,
-                key,
-                pane_id,
-                no_chat,
-                can_mutate,
-            ))
-            .separator()
-            .submenu(
-                t!("terminal.pane_menu.swap"),
-                window,
-                cx,
-                move |menu, _, _| {
-                    menu.menu_with_enable(
-                        t!("terminal.pane_menu.swap_left"),
-                        Box::new(SwapLeft),
-                        can_mutate,
-                    )
-                    .menu_with_enable(
-                        t!("terminal.pane_menu.swap_right"),
-                        Box::new(SwapRight),
-                        can_mutate,
-                    )
-                    .menu_with_enable(
-                        t!("terminal.pane_menu.swap_up"),
-                        Box::new(SwapUp),
-                        can_mutate,
-                    )
-                    .menu_with_enable(
-                        t!("terminal.pane_menu.swap_down"),
-                        Box::new(SwapDown),
-                        can_mutate,
-                    )
-                },
-            )
-            // ADR 0078: out of its Tab, into one of its own.
-            .item(
-                PopupMenuItem::new(t!("terminal.pane_menu.move_to_new_tab"))
-                    .disabled(!can_mutate)
-                    .on_click(move |_, _, cx| {
-                        let _ = move_owner.update(cx, |app, _| {
-                            app.send_layout_to(key, LayoutCommand::MovePaneToNewTab { pane_id });
-                        });
-                    }),
-            )
-            .separator()
-            .menu_with_enable(
-                t!("terminal.pane_menu.toggle_zoom"),
-                Box::new(ToggleZoom),
-                can_mutate,
-            )
-            .menu_with_enable(
-                t!("terminal.pane_menu.close_pane"),
-                Box::new(ClosePane),
-                can_mutate,
-            )
+            menu.separator()
+                .menu_with_enable(
+                    t!("terminal.pane_menu.split_right"),
+                    Box::new(SplitRight),
+                    can_mutate,
+                )
+                .menu_with_enable(
+                    t!("terminal.pane_menu.split_down"),
+                    Box::new(SplitDown),
+                    can_mutate,
+                )
+                .item(super::new_chat::open_beside_item(
+                    &chat_owner,
+                    key,
+                    pane_id,
+                    no_chat,
+                    can_mutate,
+                ))
+                .separator()
+                .submenu(
+                    t!("terminal.pane_menu.swap"),
+                    window,
+                    cx,
+                    move |menu, _, _| {
+                        menu.menu_with_enable(
+                            t!("terminal.pane_menu.swap_left"),
+                            Box::new(SwapLeft),
+                            can_mutate,
+                        )
+                        .menu_with_enable(
+                            t!("terminal.pane_menu.swap_right"),
+                            Box::new(SwapRight),
+                            can_mutate,
+                        )
+                        .menu_with_enable(
+                            t!("terminal.pane_menu.swap_up"),
+                            Box::new(SwapUp),
+                            can_mutate,
+                        )
+                        .menu_with_enable(
+                            t!("terminal.pane_menu.swap_down"),
+                            Box::new(SwapDown),
+                            can_mutate,
+                        )
+                    },
+                )
+                // ADR 0078: out of its Tab, into one of its own.
+                .item(
+                    PopupMenuItem::new(t!("terminal.pane_menu.move_to_new_tab"))
+                        .disabled(!can_mutate)
+                        .on_click(move |_, _, cx| {
+                            let _ = move_owner.update(cx, |app, _| {
+                                app.send_layout_to(
+                                    key,
+                                    LayoutCommand::MovePaneToNewTab { pane_id },
+                                );
+                            });
+                        }),
+                )
+                .separator()
+                .menu_with_enable(
+                    t!("terminal.pane_menu.toggle_zoom"),
+                    Box::new(ToggleZoom),
+                    can_mutate,
+                )
+                .menu_with_enable(
+                    t!("terminal.pane_menu.close_pane"),
+                    Box::new(ClosePane),
+                    can_mutate,
+                )
         })
         .anchor(Anchor::TopRight)
 }

@@ -15,11 +15,6 @@ chat:
     zh-CN: 继续
     zh-TW: 繼續
     ja: 続ける
-  expand_all:
-    en: Expand All Steps
-    zh-CN: 展开所有步骤
-    zh-TW: 展開所有步驟
-    ja: すべての手順を展開
   cut:
     en: "The rest is not shown (%{size} in all)"
     zh-CN: "其余部分没有显示（共 %{size}）"

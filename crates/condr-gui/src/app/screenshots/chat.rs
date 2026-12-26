@@ -769,14 +769,10 @@ pub(super) fn chats(
         this.toggle_sidebar(window, cx)
     });
 
-    // A finished Turn, its steps folded, then all of them open.
+    // A finished Turn, its steps folded.
     stage.show(cx, &done(false));
     stage.shot(cx, "43-chat-done");
     stage.light(cx, "43-chat-done-light");
-    stage.chat(cx, |chat, cx| chat.expand_all(true, cx));
-    settle(cx, window);
-    stage.shot(cx, "43b-chat-expanded");
-    stage.light(cx, "43b-chat-expanded-light");
     stage.show(cx, &done(true));
     in_chinese(cx, window, view, |cx| stage.shot(cx, "43c-chat-done-zh"));
 
