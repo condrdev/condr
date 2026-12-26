@@ -175,9 +175,11 @@ condr workspace close <id>
 # --agent 在新 Workspace 的第一个 Pane 启动对应 Agent（以分支名命名），--prompt 指定首条提示
 # （`-` 从标准输入读取），在仓库 condr.toml 的 setup 完成后启动。--trust 确认并运行该 setup；
 # 不加 --trust 时，未确认的 setup 会被跳过。
+# 使用 --chat 且 Agent 尚未信任该文件夹时，会在 .warnings 中说明；对话将保持等待，--prompt 的内容排队，
+# 直到运行 `condr agent trust`。传入 --trust-folder 表示直接同意
 # 返回 .workspace、.tab、.root_pane、.setup（无 setup 时为 null，否则为 running、succeeded、
 # failed … 或 skipped: …）与 .agent
-condr worktree create <分支> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--chat] [--prompt <文本|->]] [--focus]
+condr worktree create <分支> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--chat [--trust-folder]] [--prompt <文本|->]] [--focus]
 
 # 列出仓库的 linked worktree、打开它们的 Workspace，以及上次获取时的本地与远程分支
 condr worktree list [--parent <id>]
@@ -301,13 +303,14 @@ condr agent wait <目标> [--until <状态>] [--timeout <毫秒>]
 
 ```bash
 # 以对话方式启动 Agent，取代 Pane 中空闲的 Shell
-# --trust-folder 表示同意运行该文件夹自带的 Hook 与 MCP 服务器
+# --trust-folder 表示同意运行该文件夹自带的 Hook 与 MCP 服务器；不加时，若 Agent 尚未信任该文件夹，
+# 对话会在 Pane 中等待，命令返回 folder_not_trusted
 condr agent start <名称> --kind <种类> --pane <id> --chat [--trust-folder]
 
 # 在会话原来的文件夹中继续以前的会话，默认在终端中，加 --chat 则在对话中；--here 改用 Pane 的目录
 condr agent start <名称> --kind <种类> --pane <id> --resume <会话 id> [--here] [--chat]
 
-# 发送消息；Agent 工作时排队，加 --steer 则加入当前这一轮
+# 发送消息；Agent 工作时排队，加 --steer 则在 Agent 能够接收时加入当前这一轮
 # 返回 .status（delivered 或 queued）与 .message_id。--wait 等待该消息对应的一轮结束，另返回
 # .outcome（completed、interrupted、failed、lost、unknown、blocked 或 timeout）、.answer 与 .requests
 condr agent prompt <目标> <内容> [--steer] [--wait] [--timeout <毫秒>]
@@ -496,15 +499,14 @@ condr device list
 | `pane_not_terminal` | 对对话或查看器 Pane 使用了 `pane read` 或 `pane send-*`；对话请使用 `agent read` 与 `agent prompt` |
 | `agent_not_chat` | 该命令仅适用于对话中的 Agent |
 | `chat_unsupported` | 该 Agent 不支持以对话方式运行 |
-| `folder_not_trusted` | Agent 尚未信任该文件夹；传入 `--trust-folder` 表示同意，对话已打开时可运行 `condr agent trust` |
+| `folder_not_trusted` | Agent 尚未信任该文件夹，对话正在 Pane 中等待；运行 `condr agent trust` 表示同意，或在启动时传入 `--trust-folder` |
 | `folder_missing` | `--resume` 指定的会话所在的文件夹已不存在；传入 `--here` 可在 Pane 的目录中继续 |
 | `conversation_not_found` | Agent 没有 `--resume` 所指定 ID 的会话 |
 | `conversation_open` | 该会话已在其他 Pane 中打开，`message` 会说明位置 |
 | `queue_full` | 该对话已有 100 条排队的消息 |
-| `cannot_steer` | 在 Agent 空闲时使用了 `--steer`，或该 Agent 不支持在一轮中途接收消息，或消息是命令 |
 | `waits_for_itself` | Agent 对自己所在的对话使用了 `--wait` |
 | `nothing_to_continue` | `agent continue` 没有找到被打断的一轮或暂停的队列 |
-| `request_closed` | 该请求已被回答或撤回 |
+| `request_closed` | 该请求已被回答或撤回，或对话并未询问文件夹信任时使用了 `agent trust` |
 | `agent_timeout` | 在 `agent start`、`agent prompt` 或 `agent wait` 指定的超时时间内未等到目标状态 |
 | `not_authorized` | 本机设备密钥不在目标设备的配对名单中，或配对已撤销 |
 | `local_only` | 对 `agent hooks` 或 `agent skill` 传入了 `--device`；这两组命令仅可在目标本机运行 |

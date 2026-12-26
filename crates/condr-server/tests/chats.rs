@@ -55,6 +55,11 @@ fn on_acp(chat: &ChatSpec) -> bool {
     matches!(chat.protocol, ChatProtocol::Acp(_))
 }
 
+/// Whether its CLI asks for a folder's consent.
+fn asks(agent: AgentKind) -> bool {
+    !matches!(agent, AgentKind::OpenCode | AgentKind::Omp)
+}
+
 /// Runs `test` with a Server for each Agent.
 fn with_each(test: impl Fn(Server)) {
     with_those(|_| true, test);
@@ -738,13 +743,6 @@ fn nothing_starts_in_an_untrusted_folder_before_the_person_says_so() {
         trust_folder: false,
         ..server.opening(ChatPlace::NewTab(workspace))
     };
-    let by_command = ChatOpen {
-        by: Caller::app(Origin::Cli),
-        ..open.clone()
-    };
-    let refused = call!(client, OpenChat(by_command)).unwrap_err();
-    assert!(refused.is(kind::FOLDER_NOT_TRUSTED));
-
     let pane = call!(client, OpenChat(open)).unwrap().pane;
     let mut view = View::open(&server, pane);
     view.until("it asks", |model| {
@@ -765,6 +763,49 @@ fn nothing_starts_in_an_untrusted_folder_before_the_person_says_so() {
         (&kept["theme"], &kept["projects"]["/x"]["mine"]),
         (&json!("dark"), &json!(1))
     );
+}
+
+/// The worktree is there by then, so what was asked for is reported and its prompt waits.
+#[test]
+fn a_worktrees_chat_keeps_its_prompt_while_its_folder_waits_to_be_trusted() {
+    with_each(|server| {
+        if !asks(server.agent) {
+            return;
+        }
+        let git = |args: &[&str]| {
+            let mut git = Command::new("git");
+            git.args([
+                "-c",
+                "user.name=Condr Tests",
+                "-c",
+                "user.email=condr@example.invalid",
+            ]);
+            let output = git.args(args).current_dir(&server.work).output().unwrap();
+            assert!(output.status.success(), "git {args:?}: {output:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "initial"]);
+        let mut client = server.connect();
+        let parent = server.workspace(&mut client, &server.work).as_u64();
+        let run = |args: &[&str]| printed(server.condr(None, args).output().unwrap()).unwrap();
+        let (parent, kind) = (parent.to_string(), server.agent.id());
+        let mut create = vec!["worktree", "create", "dev", "--parent", &parent];
+        create.extend(["--agent", kind, "--chat", "--prompt", "scenario short"]);
+        let created = run(&create);
+        assert!(created["workspace"]["workspace_id"].is_u64());
+        assert_eq!(created["agent"]["agent_status"], "blocked");
+        let pane = created["agent"]["pane_id"].as_u64().unwrap();
+        let trust = format!("condr agent trust {pane}");
+        let warning = created["warnings"][0].as_str().unwrap();
+        assert!(warning.contains(&trust), "{warning}");
+        assert!(server.given().is_empty());
+
+        run(&["agent", "trust", "dev"]);
+        let id = created["message_id"].as_str().unwrap().parse().unwrap();
+        let waited = wait(&mut client, PaneId::from_u64(pane), id);
+        assert!(matches!(waited, ChatWaited::Ended { .. }), "{waited:?}");
+    });
 }
 
 /// Codex's own process says whether it trusts the folder, so it runs before anyone was asked.
@@ -1517,7 +1558,7 @@ fn the_condr_command_drives_a_chat_from_its_start_to_its_answers() {
             run(None, &[&args, more].concat())
         };
         // The folder's consent is asked for once, and the refused start can be repeated.
-        let asks = !matches!(server.agent, AgentKind::OpenCode | AgentKind::Omp);
+        let asks = asks(server.agent);
         if asks {
             assert_eq!(start("lead", first, &[]).unwrap_err(), "folder_not_trusted");
         }

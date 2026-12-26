@@ -1926,11 +1926,14 @@ impl Chat {
         Ok(())
     }
 
-    /// Someone trusts the folder.
-    pub(super) fn trust(&mut self, by: Sender) {
+    /// Someone trusts the folder, which the Chat has to ask for.
+    pub(super) fn trust(&mut self, by: Sender) -> Result<(), Failure> {
         let asked = ChatProblemKind::FolderNotTrusted;
         if self.problem.as_ref().is_none_or(|p| p.kind != asked) {
-            return;
+            return Err(Failure::new(
+                kind::REQUEST_CLOSED,
+                "the Chat does not ask whether to trust its folder, or no longer",
+            ));
         }
         self.loud = true;
         match &mut self.process {
@@ -1943,6 +1946,7 @@ impl Chat {
             Process::None => self.start(true, Some(by)),
             Process::Starting | Process::Ending => {}
         }
+        Ok(())
     }
 
     /// Changes what the Agent uses, for this Chat alone.

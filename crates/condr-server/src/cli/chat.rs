@@ -105,8 +105,7 @@ pub(super) fn start(
     takes_chats(client)?;
     let by = caller(device);
     let target = start.pane.as_u64().to_string();
-    // Codex says that it lacks the consent only once it runs, so its Chat may be here from
-    // the start that was refused for that.
+    // The Chat may be here from the start that was refused for that.
     let refused = start.trust_folder
         && find_agent(client, &target)?.is_some_and(|agent| {
             agent.chat.is_some()

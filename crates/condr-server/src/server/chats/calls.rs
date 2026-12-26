@@ -105,10 +105,7 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
         ChatCall::TrustChatFolder(actor, respond) => {
             let mut state = locked();
             let sender = state.chat_sender(actor.by);
-            respond.answer(state.in_chat(actor.pane, |chat| {
-                chat.trust(sender);
-                Ok(())
-            }))
+            respond.answer(state.in_chat(actor.pane, |chat| chat.trust(sender)))
         }
         ChatCall::SetChat(request, respond) => respond.answer(locked().set_chat(request)),
         ChatCall::SwitchAgent(request, watch) => switch::serve(requester, request, watch),

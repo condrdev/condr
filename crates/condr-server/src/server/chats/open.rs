@@ -64,14 +64,15 @@ pub(super) fn chat(
         name,
         by,
     } = request;
-    let protocol = {
+    {
         let mut state = state.lock().or_abort();
         if let Some(name) = &name {
             state.agent_name_free(name)?;
         }
-        state.chats.protocol(agent)
-    };
-    let protocol = protocol.ok_or_else(|| no_chat(agent))?;
+        if state.chats.protocol(agent).is_none() {
+            return Err(no_chat(agent));
+        }
+    }
     launch::installation(state, agent)?;
     let mut directory = match directory {
         Some(directory) => directory,
@@ -85,16 +86,6 @@ pub(super) fn chat(
     }
     if !directory.is_dir() {
         return Err(missing(&directory));
-    }
-    // An app asks in the Pane; a command has to be told now.
-    let asks = by.origin == Origin::Cli && !trust_folder;
-    if asks && !matches!(protocol.trusted(&directory), Ok(Some(true) | None)) {
-        let message = format!(
-            "{} was never told to trust {}, whose hooks and MCP servers would run",
-            agent.label(),
-            directory.display()
-        );
-        return Err(Failure::new(kind::FOLDER_NOT_TRUSTED, message));
     }
     let place = match place {
         ChatPlace::NewTab(workspace) => Place::Tab(workspace),

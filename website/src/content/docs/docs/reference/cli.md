@@ -176,9 +176,11 @@ condr workspace close <id>
 # --agent starts that Agent in the new Workspace's first Pane (named after the branch), with --prompt as
 # its first prompt (`-` reads stdin), after the condr.toml setup finishes. --trust approves and runs the
 # setup; without --trust, an unapproved setup is skipped.
+# With --chat, a folder the Agent does not trust yet is reported in .warnings; the Chat then waits with
+# --prompt queued until `condr agent trust`, unless --trust-folder consents
 # Returns .workspace, .tab, .root_pane, .setup (null without setup; otherwise running, succeeded,
 # failed … or skipped: …) and .agent
-condr worktree create <branch> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--chat] [--prompt <text|->]] [--focus]
+condr worktree create <branch> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--chat [--trust-folder]] [--prompt <text|->]] [--focus]
 
 # List the repository's linked worktrees, Workspaces open on them, and local and remote branches from last fetch
 condr worktree list [--parent <id>]
@@ -303,13 +305,15 @@ Commands for an Agent in a [Chat](/docs/using/chats/). `agent prompt`, `agent wa
 
 ```bash
 # Start an Agent as a Chat, which takes the place of the idle shell in the Pane
-# --trust-folder consents to the hooks and MCP servers the folder brings
+# --trust-folder consents to the hooks and MCP servers the folder brings; without it, a Chat in a folder
+# the Agent does not trust yet waits in the Pane and the command returns folder_not_trusted
 condr agent start <name> --kind <kind> --pane <id> --chat [--trust-folder]
 
 # Continue a past conversation in its own folder, in a terminal or with --chat; --here uses the Pane's directory
 condr agent start <name> --kind <kind> --pane <id> --resume <session id> [--here] [--chat]
 
 # Send a message; it is queued while the Agent works, or joins the current turn with --steer
+# if the Agent can take it then
 # Returns .status (delivered or queued) and .message_id. --wait waits for that message's own turn and adds
 # .outcome (completed, interrupted, failed, lost, unknown, blocked or timeout), .answer and .requests
 condr agent prompt <target> <text> [--steer] [--wait] [--timeout <ms>]
@@ -499,15 +503,14 @@ Scripts can branch on `error.code`. Error codes from the Server match the `Failu
 | `pane_not_terminal` | `pane read` or `pane send-*` was used on a Chat or a viewer Pane; use `agent read` and `agent prompt` for a Chat |
 | `agent_not_chat` | The command works only for an Agent in a Chat |
 | `chat_unsupported` | The Agent cannot run in a Chat |
-| `folder_not_trusted` | The Agent does not trust the folder yet; pass `--trust-folder` to consent, or run `condr agent trust` for a Chat that is already open |
+| `folder_not_trusted` | The Agent does not trust the folder yet. The Chat waits in its Pane; run `condr agent trust` to consent, or pass `--trust-folder` when starting it |
 | `folder_missing` | The folder of the conversation passed to `--resume` no longer exists; pass `--here` to continue in the Pane's directory |
 | `conversation_not_found` | The Agent has no conversation with the ID passed to `--resume` |
 | `conversation_open` | The conversation is already open in another Pane; `message` says which |
 | `queue_full` | The Chat already holds 100 queued messages |
-| `cannot_steer` | `--steer` was used while the Agent is idle, for an Agent that cannot take a message mid-turn, or for a command |
 | `waits_for_itself` | An Agent used `--wait` on its own Chat |
 | `nothing_to_continue` | `agent continue` found no turn that was cut off and no paused queue |
-| `request_closed` | The request was answered already or withdrawn |
+| `request_closed` | The request was answered already or withdrawn, or `agent trust` was used on a Chat that does not ask about its folder |
 | `agent_timeout` | Target state was not reached within the timeout for `agent start`, `agent prompt` or `agent wait` |
 | `not_authorized` | Local Device key is not in the target Device's paired list, or pairing was revoked |
 | `local_only` | `--device` was passed to `agent hooks` or `agent skill`; those commands run only locally on the target machine |

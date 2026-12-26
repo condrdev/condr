@@ -1500,9 +1500,12 @@ fn a_folder_its_own_process_asks_about_waits_for_the_word() {
     assert_eq!(rig.state().0, AgentState::Blocked);
     let refused = rig.chat.go_on(Origin::Desktop);
     assert_eq!(kind_of(refused), kind::FOLDER_NOT_TRUSTED);
-    rig.chat.trust(agent("dev-1"));
+    rig.chat.trust(agent("dev-1")).unwrap();
     rig.settle();
     assert_eq!(rig.told.last().unwrap()["type"], "trust");
+    // It asks no longer.
+    let late = rig.chat.trust(agent("dev-2"));
+    assert_eq!(kind_of(late), kind::REQUEST_CLOSED);
     assert_eq!(rig.said(), ["FolderTrusted  dev-1"]);
     rig.say(json!({"type": "ready"}));
     assert_eq!(rig.given(), ["one"]);

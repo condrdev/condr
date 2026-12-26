@@ -5,6 +5,7 @@ use super::workspace::{caller_workspace, tab_info, workspace_info};
 use super::*;
 use condr_core::WorktreeSetup;
 use condr_core::protocol::WorktreeTeardown;
+use condr_core::protocol::kind::{CHAT_UNSUPPORTED, FOLDER_NOT_TRUSTED};
 use std::io::Read as _;
 
 #[derive(Subcommand)]
@@ -119,7 +120,7 @@ fn worktree(
                     let kind = super::agent::agent_kind(&kind)?;
                     if chat && kind.chat().is_none() {
                         return Err(CliError::new(
-                            condr_core::protocol::kind::CHAT_UNSUPPORTED,
+                            CHAT_UNSUPPORTED,
                             format!("{} has no Chat", kind.label()),
                         ));
                     }
@@ -188,6 +189,7 @@ fn worktree(
                 "warnings": warnings,
             });
             if let (Some((kind, args)), Some(pane)) = (agent, pane) {
+                let target = pane.as_u64().to_string();
                 let started = super::agent::agent(
                     client,
                     device,
@@ -202,14 +204,23 @@ fn worktree(
                         timeout: 30_000,
                         args,
                     },
-                )?;
-                output["agent"] = started["agent"].clone();
+                );
+                output["agent"] = match started {
+                    // The Chat asks in its Pane, and takes the prompt meanwhile.
+                    Err(error) if error.code == FOLDER_NOT_TRUSTED => {
+                        warnings.push(error.message);
+                        output["warnings"] = json!(warnings);
+                        super::chat::find_agent(client, &target)?.map(super::agent::agent_info)
+                    }
+                    started => started?.get("agent").cloned(),
+                }
+                .into();
                 if let Some(text) = prompt {
                     let sent = super::agent::agent(
                         client,
                         device,
                         super::AgentCommand::Prompt {
-                            target: pane.as_u64().to_string(),
+                            target,
                             text,
                             steer: false,
                             wait: false,
