@@ -41,7 +41,7 @@ class SessionTest {
   /** The Pane whose terminal the library was last told is on screen; none for a Chat. */
   private var watched: ULong? = null
   private var refusal: MobileException? = null
-  private var whileSwitching: () -> Unit = {}
+  private var duringHandover: () -> Unit = {}
 
   private val client =
     object : FakeClient() {
@@ -65,13 +65,13 @@ class SessionTest {
         }
       }
 
-      override fun switchAgent(
+      override fun handOver(
         address: String,
         pane: ULong,
         toChat: Boolean,
         endOthers: Boolean,
       ) {
-        whileSwitching()
+        duringHandover()
         throw MobileException.Interrupted("dropped")
       }
     }
@@ -139,15 +139,15 @@ class SessionTest {
   }
 
   @Test
-  fun aSwitchThatEndsIsReportedUnlessItWasGivenUpHere() = runTest {
+  fun aHandoverThatEndsIsReportedUnlessItWasGivenUpHere() = runTest {
     suspend fun failure() = runCatching {
-      session.switchAgent(chat, toChat = false, endOthers = false)
+      session.handOver(chat, toChat = false, endOthers = false)
     }
       .exceptionOrNull()
     assertTrue(failure() is MobileException.Interrupted)
-    whileSwitching = { session.cancelSwitch(chat) }
+    duringHandover = { session.cancelHandover(chat) }
     assertNull(failure())
-    whileSwitching = {}
+    duringHandover = {}
     assertTrue(failure() is MobileException.Interrupted)
   }
 

@@ -257,10 +257,10 @@ nonisolated final class FakeClient: CompanionProtocol {
     ) throws -> UInt64 {
         throw MobileError.ChatsUnsupported(message: "none")
     }
-    func switchAgent(address: String, pane: UInt64, toChat: Bool, endOthers: Bool) throws {
-        try ask("switch \(pane) \(toChat ? "chat" : "terminal")\(endOthers ? " alone" : "")")
+    func handOver(address: String, pane: UInt64, toChat: Bool, endOthers: Bool) throws {
+        try ask("hand over \(pane) \(toChat ? "chat" : "terminal")\(endOthers ? " alone" : "")")
     }
-    func cancelSwitch(address: String, pane: UInt64) {}
+    func cancelHandover(address: String, pane: UInt64) {}
     func worktreeRemoval(address: String, workspace: UInt64) throws -> WorktreeRemoval {
         WorktreeRemoval(
             folder: "~/web", branch: nil, unmerged: nil, changes: [], changeCount: 0,

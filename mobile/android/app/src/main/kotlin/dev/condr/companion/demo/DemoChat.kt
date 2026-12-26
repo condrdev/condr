@@ -263,7 +263,7 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
   }
 
   override fun interrupt() = change {
-    now = now.copy(turn = null, working = false, steers = false, switches = true)
+    now = now.copy(turn = null, working = false, steers = false, handsOver = true)
     requests = emptyList()
     next = emptyList()
     add(ChatRowContent.Outcome(TurnOutcome.INTERRUPTED, null, false, false))
@@ -368,7 +368,7 @@ internal object DemoTalk {
 
     /** What it was doing is done. */
     fun finish() {
-      now = now.copy(turn = null, working = false, steers = false, switches = true)
+      now = now.copy(turn = null, working = false, steers = false, handsOver = true)
       add(took)
       add(result)
       add(changes)
@@ -391,7 +391,7 @@ internal object DemoTalk {
       context = if (empty) null else ChatContext(44_000u, 200_000u),
       working = false,
       steers = false,
-      switches = !empty,
+      handsOver = !empty,
       takesImages = true,
     )
 
@@ -835,7 +835,7 @@ internal object DemoTalk {
         todo = todo,
         working = true,
         steers = true,
-        switches = false,
+        handsOver = false,
       )
     state.steps = past.take(4) + running
     return state
@@ -851,7 +851,7 @@ internal object DemoTalk {
 
   private fun ended(vararg rows: ChatRowContent): State {
     val state = working()
-    state.now = state.now.copy(turn = null, working = false, steers = false, switches = true)
+    state.now = state.now.copy(turn = null, working = false, steers = false, handsOver = true)
     rows.forEach(state::add)
     return state
   }
@@ -881,7 +881,7 @@ internal object DemoTalk {
         when (kind) {
           ChatProblem.HELD_ELSEWHERE,
           ChatProblem.CONVERSATION_GONE,
-          ChatProblem.SWITCH_FAILED -> false
+          ChatProblem.HANDOVER_FAILED -> false
           else -> true
         },
     )
@@ -984,7 +984,7 @@ internal object DemoTalk {
       DemoChatState.HELD -> troubled(trouble(ChatProblem.HELD_ELSEWHERE, pane = 1u))
       DemoChatState.GONE -> troubled(trouble(ChatProblem.CONVERSATION_GONE))
       DemoChatState.STUCK ->
-        troubled(trouble(ChatProblem.SWITCH_FAILED, "The terminal kept the conversation open"))
+        troubled(trouble(ChatProblem.HANDOVER_FAILED, "The terminal kept the conversation open"))
       DemoChatState.FAILED_START ->
         State(
           now(trouble(ChatProblem.START_FAILED, "The process ended at once with exit code 1")),

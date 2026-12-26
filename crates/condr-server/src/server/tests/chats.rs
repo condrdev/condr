@@ -12,9 +12,9 @@ use condr_core::chat::{
     RequestContent, RequestKind, SenderKind, TurnId, TurnOutcome,
 };
 use condr_core::protocol::{
-    AgentRequest, AgentStart, AgentSwitch, AgentSwitchProgress, Answer, Call, Caller, ChatActor,
-    ChatAnswer, ChatMessageRef, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery,
-    ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch, ConversationQuery, Failure,
+    AgentRequest, AgentStart, Answer, Call, Caller, ChatActor, ChatAnswer, ChatMessageRef,
+    ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery, ChatRequestQuery, ChatSend,
+    ChatWait, ChatWaited, ChatWatch, ConversationQuery, Failure, Handover, HandoverProgress,
     PastConversation, Request, TaskCreate, TaskRequest, TaskResponse, TaskStart, TaskStarted,
     TeamRunRequest, decode_chat_request, kind,
 };
@@ -959,31 +959,31 @@ fn what_an_agent_left_running_ends_with_its_chat_once_someone_said_so() {
     let id = chats.say(pane, "serve");
     assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
     let process = chats.process();
-    let mut switch = AgentSwitch {
+    let mut handover = Handover {
         pane,
         to_chat: false,
         end_others: false,
     };
-    let refused = call!(chats.client, SwitchAgent(switch)).unwrap_err();
+    let refused = call!(chats.client, HandOver(handover)).unwrap_err();
     assert!(refused.is(kind::OTHER_PROCESSES), "{refused:?}");
     assert_eq!(refused.details["processes"], "npm run dev");
     assert!(!is_gone(process));
-    switch.end_others = true;
-    let step = call!(chats.client, SwitchAgent(switch));
-    assert_eq!(step, Ok(AgentSwitchProgress::Ending));
+    handover.end_others = true;
+    let step = call!(chats.client, HandOver(handover));
+    assert_eq!(step, Ok(HandoverProgress::Ending));
     until(|| is_gone(process) && !chats.is_chat(pane));
 }
 
 /// Its Chat goes on, and no terminal has the conversation as well.
 #[test]
-fn a_switch_whose_old_process_does_not_end_switches_nothing() {
+fn a_handover_whose_old_process_does_not_end_changes_nothing() {
     let mut chats = Chats::new("chat-stays");
     let pane = chats.open();
     let id = chats.say(pane, "hello");
     assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
     let state = Arc::clone(&chats.fixture.handle.state);
     state.lock().unwrap().chat_never_ends(pane);
-    let switch = AgentSwitch {
+    let handover = Handover {
         pane,
         to_chat: false,
         end_others: false,
@@ -994,7 +994,7 @@ fn a_switch_whose_old_process_does_not_end_switches_nothing() {
         id: 9,
         server_id: overview.server_id,
         session_id: overview.session_id,
-        request: ChatRequest::SwitchAgent(switch).into(),
+        request: ChatRequest::HandOver(handover).into(),
     };
     condr_core::protocol::write_message(&mut stream, &ClientMessage::Call(call)).unwrap();
     let failure = loop {

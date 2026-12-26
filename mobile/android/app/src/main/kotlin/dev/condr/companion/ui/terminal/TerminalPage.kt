@@ -85,12 +85,12 @@ import dev.condr.companion.ui.ErrorToast
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.NoticeToast
 import dev.condr.companion.ui.PaneTitle
-import dev.condr.companion.ui.SwitchItem
+import dev.condr.companion.ui.HandoverItem
 import dev.condr.companion.ui.devices.ClosePaneDialog
 import dev.condr.companion.ui.devices.ClosePaneItem
 import dev.condr.companion.ui.devices.Lost
 import dev.condr.companion.ui.devices.runsAgent
-import dev.condr.companion.ui.rememberSwitching
+import dev.condr.companion.ui.rememberHandover
 import dev.condr.companion.ui.theme.DarkSystemBars
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -172,7 +172,7 @@ fun TerminalPage(ref: PaneRef) {
   // The page is dark whatever the theme.
   DarkSystemBars()
 
-  val switch = rememberSwitching(ref, pane)
+  val handOver = rememberHandover(ref, pane)
   if (closing) ClosePaneDialog(ref, pane) { closing = false }
 
   val screen = session.screen
@@ -223,9 +223,9 @@ fun TerminalPage(ref: PaneRef) {
               },
             )
             if (pane.becomesChat)
-              SwitchItem(toChat = true) {
+              HandoverItem(toChat = true) {
                 menu = false
-                switch()
+                handOver()
               }
             ClosePaneItem(chat = false) {
               menu = false

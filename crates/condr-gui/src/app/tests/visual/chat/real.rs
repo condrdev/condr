@@ -243,7 +243,7 @@ fn a_conversation_from_the_first_word_to_a_restart() {
     });
 }
 
-/// ADR 0115, "Switching", with the header's button against a real Server: the terminal has
+/// ADR 0115, "Handing over", with the header's button against a real Server: the terminal has
 /// the conversation the Chat had, and the next Chat what was said in the terminal.
 #[test]
 fn a_chat_goes_to_a_terminal_and_back() {
@@ -263,12 +263,12 @@ fn a_chat_goes_to_a_terminal_and_back() {
         say(window, &chat, "Tell me, scenario answer");
         ended(window, &chat, &[TurnOutcome::Completed]);
 
-        let button = leaked_selector(format!("pane-switch-{}", pane.as_u64()));
+        let button = leaked_selector(format!("pane-handover-{}", pane.as_u64()));
         let over = |window: &mut VisualTestContext| {
             window.read(|app| {
                 let this = view.read(app);
                 assert_eq!(this.last_error, None);
-                this.switch_offer(1, pane, app)
+                this.handover_offer(1, pane, app)
                     .is_some_and(|offer| offer.is_open())
             })
         };

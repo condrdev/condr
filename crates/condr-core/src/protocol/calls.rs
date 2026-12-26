@@ -28,11 +28,11 @@ pub use admin::{
 };
 pub use agent::{AgentHooks, AgentPrompt, AgentSkill, AgentStart, AgentWait};
 pub use chat::{
-    AgentSwitch, AgentSwitchProgress, Caller, ChatActor, ChatAnswer, ChatChange, ChatDraft,
-    ChatFile, ChatFileQuery, ChatMessageRef, ChatOpen, ChatOpened, ChatPage, ChatPageRequest,
-    ChatPlace, ChatRead, ChatRequestPart, ChatRequestPartQuery, ChatRequestQuery, ChatSend,
-    ChatSent, ChatTurns, ChatWait, ChatWaited, ChatWatch, ConversationOpen, ConversationQuery,
-    Conversations, PastConversation,
+    Caller, ChatActor, ChatAnswer, ChatChange, ChatDraft, ChatFile, ChatFileQuery, ChatMessageRef,
+    ChatOpen, ChatOpened, ChatPage, ChatPageRequest, ChatPlace, ChatRead, ChatRequestPart,
+    ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatSent, ChatTurns, ChatWait, ChatWaited,
+    ChatWatch, ConversationOpen, ConversationQuery, Conversations, Handover, HandoverProgress,
+    PastConversation,
 };
 pub use files::{
     BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest, RefreshWorkspace,
@@ -252,9 +252,9 @@ pub mod kind {
     /// The terminal's shell runs something else, or the Chat's Agent left something running,
     /// which the detail `processes` lists.
     pub const OTHER_PROCESSES: &str = "other_processes";
-    /// The new side did not start, and the Pane stays on it. Any other failure of a switch
+    /// The new side did not start, and the Pane stays on it. Any other failure of a handover
     /// leaves the Pane with the side it had.
-    pub const SWITCH_FAILED: &str = "switch_failed";
+    pub const HANDOVER_FAILED: &str = "handover_failed";
 
     // A Task's (ADR 0068), which the CLI documents as `.error.code`; a Start's say which
     // step failed in the detail `step`: `workspace`, `task_file` or `agent`.

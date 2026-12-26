@@ -4,15 +4,15 @@ nothing of the user's read or written.
 
     python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy] [scenario…]   # write the recordings again
     python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy] [scenario…]   # does today's CLI still behave?
-    python3 script/chat-e2e/chat_e2e.py switch [claude|codex|opencode|grok|omp|agy]               # from a terminal to a Chat and back
+    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy]               # from a terminal to a Chat and back
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
 crates/condr-server/tests/chat_recordings/, whose README.md says how to read them. Anything
 that is gone or in another order fails; anything new is only listed.
 
-`switch` runs the list of docs/agents/adding-an-agent.md, for Claude Code and Codex unless
+`handover` runs the list of docs/agents/adding-an-agent.md, for Claude Code and Codex unless
 others are named, with a Server of its own, which `cargo test` builds: the test
-`switch::a_real_cli_passes_the_list` drives it, and here is checked that the model was told
+`handover::a_real_cli_passes_the_list` drives it, and here is checked that the model was told
 each time what had been said on the other side.
 """
 import base64
@@ -42,7 +42,7 @@ import fake_model
 RECORDINGS = Path(__file__).resolve().parents[2] / "crates/condr-server/tests/chat_recordings"
 # What a CLI needs of this machine's environment. Everything else, sign-ins above all, stays out.
 KEPT = ("PATH", "SHELL", "LANG", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
-# Each CLI starts it, so that a switch has something of the CLI's to end.
+# Each CLI starts it, so that a handover has something of the CLI's to end.
 MCP = """import json, sys
 for line in sys.stdin:
     request = json.loads(line)
@@ -1343,8 +1343,8 @@ def save(cli, log, record):
     return True
 
 
-def switch(name, model):
-    """The list a CLI passes before its spec says `switches`, as a person meets it: hooks installed, a real terminal."""
+def handover(name, model):
+    """The list a CLI passes before its spec says `hands_over`, as a person meets it: hooks installed, a real terminal."""
     cli = CLIS[name](model, "short")
     try:
         (cli.home / "beside.py").write_text(MCP)
@@ -1359,7 +1359,7 @@ def switch(name, model):
         (cli.root / "about.json").write_text(json.dumps(about))
         model.requests.clear()
         test = ["cargo", "test", "-p", "condr-server", "--features", "fake-agent", "--test", "chats", "--"]
-        test += ["switch::a_real_cli_passes_the_list", "--exact", "--ignored", "--nocapture"]
+        test += ["handover::a_real_cli_passes_the_list", "--exact", "--ignored", "--nocapture"]
         subprocess.run(test, env=os.environ | {"CONDR_REAL_CLI": str(cli.root / "about.json")}, check=True)
         # Each Turn's request holds the whole conversation, whichever side the Turns before were on.
         turns, used = [f"turn {count} scenario short" for count in range(1, 7)], []
@@ -1380,11 +1380,11 @@ def switch(name, model):
 
 def main():
     mode, *rest = sys.argv[1:] or [""]
-    if mode not in ("record", "check", "switch"):
+    if mode not in ("record", "check", "handover"):
         sys.exit(__doc__)
-    if mode == "switch":
+    if mode == "handover":
         model = fake_model.serve()
-        failed = [name for name in rest or ["claude", "codex"] if not switch(name, model)]
+        failed = [name for name in rest or ["claude", "codex"] if not handover(name, model)]
         sys.exit(f"failed: {', '.join(failed)}" if failed else 0)
     names = [name for name in rest if name in SCENARIOS] or list(SCENARIOS)
     chosen = [scenario for scenario in rest if scenario not in SCENARIOS]

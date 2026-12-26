@@ -142,14 +142,14 @@ open class FakeClient(private val onPush: (Boolean) -> Unit = {}) : CompanionInt
     here: Boolean,
   ): ULong = throw MobileException.ChatsUnsupported("none")
 
-  override fun switchAgent(
+  override fun handOver(
     address: String,
     pane: ULong,
     toChat: Boolean,
     endOthers: Boolean,
   ): Unit = throw MobileException.ChatsUnsupported("none")
 
-  override fun cancelSwitch(address: String, pane: ULong) {}
+  override fun cancelHandover(address: String, pane: ULong) {}
 
   override fun removeWorktree(
     address: String,

@@ -1,13 +1,13 @@
 ---
 title: Chats
-description: Using an Agent through a conversation interface instead of its terminal, answering its requests, queuing messages, switching to the terminal and back, and past conversations
+description: Using an Agent through a conversation interface instead of its terminal, answering its requests, queuing messages, continuing in the terminal and back, and past conversations
 ---
 
 A Chat shows an Agent as a conversation instead of a terminal: messages, answers, commands with their output, and diffs, drawn by Condr. It starts the same official CLI through the structured protocol that CLI provides, so the conversation loop, tools, sign-in, models and conversation history stay with the CLI. The terminal remains the default, and a conversation can move from one to the other.
 
 ## Supported Agents
 
-| Agent | Oldest version | Switching to and from a terminal |
+| Agent | Oldest version | Continuing in a terminal and back |
 | :--- | :--- | :--- |
 | Claude Code | 2.1.296 | Yes |
 | Codex | 0.165 | Yes |
@@ -61,15 +61,15 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 
 Model, effort and mode are below the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
 
-## Switching between a Chat and a terminal
+## Continuing in a terminal or a Chat
 
 For the Agents that support it, the button in the Pane's header continues the same conversation in a terminal, or a terminal's conversation in a Chat. The Pane keeps its place, name and pin.
 
-- Switching is available while the Agent is idle and no request holds it up. A question or a plan that Codex leaves at the end of a turn does not prevent it.
+- It is available while the Agent is idle and no request holds it up. A question or a plan that Codex leaves at the end of a turn does not prevent it.
 - A Chat with queued messages stays a Chat until they are sent or taken back, since a terminal has no queue.
 - When the Agent of a Chat left a command running after its turn, Condr lists it and asks before ending it.
 - From a terminal, the Agent must have reported its session ID, which requires its [Hooks](/docs/using/agents/#state-sources-and-hooks). The terminal and its scrollback are closed; when other programs run in it, Condr lists them and asks first.
-- When the other side does not start, the Pane gives the reason and offers to switch back. The conversation is not affected.
+- When the other side does not start, the Pane gives the reason and offers to go back. The conversation is not affected.
 
 A conversation is open in at most one Pane per Device. Opening one that is already open goes to its Pane.
 

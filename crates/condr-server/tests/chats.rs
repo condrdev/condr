@@ -37,8 +37,8 @@ macro_rules! call {
 
 // Its terminals run `sh`, and the stand-in in one was only tried on Unix.
 #[cfg(unix)]
-#[path = "chats/switch.rs"]
-mod switch;
+#[path = "chats/handover.rs"]
+mod handover;
 
 struct Server {
     /// Whom its Chats are with.

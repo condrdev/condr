@@ -200,7 +200,7 @@ impl ChatView {
                         }),
                     ),
                 ),
-                ChatProblemKind::StartFailed | ChatProblemKind::SwitchFailed => (
+                ChatProblemKind::StartFailed | ChatProblemKind::HandoverFailed => (
                     t!("chat.problem.start_failed", agent = agent),
                     detail,
                     Tone::Danger,
@@ -217,19 +217,17 @@ impl ChatView {
             .model
             .problem()
             .filter(|problem| {
-                self.watch_failed.is_none() && problem.kind == ChatProblemKind::SwitchFailed
+                self.watch_failed.is_none() && problem.kind == ChatProblemKind::HandoverFailed
             })
             .map(|_| {
-                button(
-                    "chat-switch-back",
-                    t!("agent_switch.back_to_terminal").into(),
+                button("chat-handover-back", t!("handover.back_to_terminal").into()).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        let (key, pane) = (this.key, this.pane);
+                        let _ = this.owner.update(cx, |app, cx| {
+                            app.hand_over(key, pane, OpensAs::Terminal, cx);
+                        });
+                    }),
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let (key, pane) = (this.key, this.pane);
-                    let _ = this.owner.update(cx, |app, cx| {
-                        app.switch_agent(key, pane, OpensAs::Terminal, cx);
-                    });
-                }))
             });
         Some(
             problem_box("chat", title, detail, tone, cx)

@@ -317,7 +317,7 @@ nonisolated extension DemoChat {
             updating: false, ended: nil, empty: empty, earlier: .nothing, phase: phase, turn: nil,
             todo: [], subagents: [], mode: "edits", model: "large", effort: "high",
             context: empty ? nil : ChatContext(used: 44_000, total: 200_000), working: false,
-            steers: false, switches: !empty, takesImages: true)
+            steers: false, handsOver: !empty, takesImages: true)
     }
 
     private static let offer = ChatOffer(
@@ -603,7 +603,7 @@ nonisolated extension DemoChat {
         (state.now.turn, state.now.working) = (turn(doing), true)
         state.now.todo = todo
         state.now.steers = true
-        state.now.switches = false
+        state.now.handsOver = false
         state.steps = Array(past.prefix(4)) + [running]
         return state
     }
@@ -620,7 +620,7 @@ nonisolated extension DemoChat {
         var state = working()
         (state.now.turn, state.now.working) = (nil, false)
         state.now.steers = false
-        state.now.switches = true
+        state.now.handsOver = true
         for row in rows { state.add(row) }
         return state
     }
@@ -630,7 +630,7 @@ nonisolated extension DemoChat {
         pane: UInt64? = nil
     ) -> ChatPhase {
         let fills = [.folderNotTrusted, .notInstalled, .notSignedIn, .tooOld].contains(kind)
-        let stuck = [.heldElsewhere, .conversationGone, .switchFailed].contains(kind)
+        let stuck = [.heldElsewhere, .conversationGone, .handoverFailed].contains(kind)
         return .problem(
             kind: kind, message: message, needed: needed, found: found, pane: pane,
             fillsPage: fills, canWrite: !stuck)

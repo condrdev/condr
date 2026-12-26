@@ -378,7 +378,7 @@ pub struct ChatNow {
     /// Whether a message can join the Turn under way: not while a Request holds it.
     pub steers: bool,
     /// Whether the conversation can go to a terminal now.
-    pub switches: bool,
+    pub hands_over: bool,
     /// Whether the model takes images.
     pub takes_images: bool,
 }
@@ -432,7 +432,7 @@ pub enum ChatProblem {
     StartFailed,
     HeldElsewhere,
     ConversationGone,
-    SwitchFailed,
+    HandoverFailed,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -1038,7 +1038,7 @@ impl From<&chat::ChatPhase> for ChatPhase {
                     chat::ChatProblemKind::StartFailed => ChatProblem::StartFailed,
                     chat::ChatProblemKind::HeldElsewhere => ChatProblem::HeldElsewhere,
                     chat::ChatProblemKind::ConversationGone => ChatProblem::ConversationGone,
-                    chat::ChatProblemKind::SwitchFailed => ChatProblem::SwitchFailed,
+                    chat::ChatProblemKind::HandoverFailed => ChatProblem::HandoverFailed,
                 },
                 message: problem.message.clone(),
                 needed: problem.needed.clone(),

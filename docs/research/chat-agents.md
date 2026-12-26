@@ -1,12 +1,12 @@
 # 各 Agent 的 Chat 用什么测过
 
-日期：2026-12-26。ADR 0115 规定，一个 Agent 的 Chat 要先让真的 CLI 配假模型通过一份清单，才对用户开放；与终端互相切换另有一份。两份清单在 [adding-an-agent.md](../agents/adding-an-agent.md)，这里记结果。
+日期：2026-12-26。ADR 0115 规定，一个 Agent 的 Chat 要先让真的 CLI 配假模型通过一份清单，才对用户开放；与终端互相交接会话另有一份。两份清单在 [adding-an-agent.md](../agents/adding-an-agent.md)，这里记结果。
 
 依据的写法：`[实测]` 真的 CLI 跑出来的；`[文档]` 厂商文档写的；`[推断]` 自己推出来的。没有标的都是实测。
 
 ## 结论
 
-| Agent | 协议 | 测过的版本 | 最低版本 | 开放清单 | 切换清单 |
+| Agent | 协议 | 测过的版本 | 最低版本 | 开放清单 | 交接清单 |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | `stream-json` | 2.1.296、2.1.358 | 2.1.296 | 通过 | macOS 通过 |
 | Codex | `app-server` | 0.165.0、0.177.4 | 0.165 | 通过 | macOS 通过 |
@@ -21,14 +21,14 @@ Copilot、Kimi Code、Qwen Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax 在�
 
 - 没有登录任何账号，没有花钱。CLI 用自己的临时主目录，除了 `127.0.0.1` 上的假模型，别的网络都不通。
 - 六个都在 macOS（arm64）上跑过。OpenCode、Grok Build 1.0.116、Oh My Pi 和 Antigravity CLI 还在 Linux（Ubuntu 24.04 容器，arm64，完全断网）上用 `check` 跑过全部剧本，都通过。Windows 上还没有跑过，由 `.github/workflows/chat.yml` 跑。
-- `script/chat-e2e/chat_e2e.py record` 按剧本对话，存成 `crates/condr-server/tests/chat_recordings/` 里的录制；`check` 拿今天的 CLI 和录制比；`switch` 用真的 Server 在一个 Pane 里来回切换。
+- `script/chat-e2e/chat_e2e.py record` 按剧本对话，存成 `crates/condr-server/tests/chat_recordings/` 里的录制；`check` 拿今天的 CLI 和录制比；`handover` 用真的 Server 在一个 Pane 里来回交接。
 - 开放清单里“Server 重启后接着聊”分两半：剧本 `resume` 是真的 CLI 换一个进程接着聊；真的 Server 重启用的是替身 `fake-agent`，它放的是上面的录制。
 - 假模型怎么接：OpenCode、Oh My Pi 在配置里加一个 provider，Grok Build 在 `config.toml` 里加 `[model.<名字>]`，三个都说 Anthropic Messages。Antigravity CLI 用 Gemini API：`settings.json` 写 `"modelProvider": "gemini"`，环境变量给 `GEMINI_API_KEY` 和 `GOOGLE_GEMINI_BASE_URL` `[文档]`。ADR 0115 原来猜它接不了假模型，猜错了。
 
 ## 最低版本为什么是这些
 
-- **Claude Code**：2.1.296 起握手的回答里才有 `claude_code_version`，更早的认不出版本；2.1.285 的记录里也没有权限请求的回答，重新载入后就看不到了。用 2.1.296 重录全部剧本再跑适配器的测试，差别只在措辞、模型名、时间和编号，切换清单也通过。那时 npm 的 `stable` 是 2.1.352。
-- **Codex**：0.165 起有 `--no-daemon`。用 0.165.0 重录后同样只差措辞、顺序和默认的推理强度，切换清单通过；有两个剧本录不出来：它只在 Plan 模式里提问，`by-itself` 会停不下来。
+- **Claude Code**：2.1.296 起握手的回答里才有 `claude_code_version`，更早的认不出版本；2.1.285 的记录里也没有权限请求的回答，重新载入后就看不到了。用 2.1.296 重录全部剧本再跑适配器的测试，差别只在措辞、模型名、时间和编号，交接清单也通过。那时 npm 的 `stable` 是 2.1.352。
+- **Codex**：0.165 起有 `--no-daemon`。用 0.165.0 重录后同样只差措辞、顺序和默认的推理强度，交接清单通过；有两个剧本录不出来：它只在 Plan 模式里提问，`by-itself` 会停不下来。
 - **OpenCode**：npm 上的 `opencode-ai` 还是 1.19.6，它从不把 subagent 的权限请求发出来，那一轮就永远停在那里。2.4.0 过不了 `check`。2.x 不在 npm 上，要用官网的安装脚本。所以从 npm 装的人会看到“版本太旧”。
 - **Grok Build**：1.0.116 和 1.0.120 都过了，更早的没试。
 - **Oh My Pi**：19.0.0 过不了 `check`。
@@ -63,16 +63,16 @@ Copilot、Kimi Code、Qwen Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax 在�
 - **文件夹没了的对话**：只有 Antigravity 能换一个文件夹接着聊。OpenCode、Grok Build 和 Oh My Pi 的 `session/load` 都会拒绝，Chat 里能看到原因；Grok Build 按文件夹存对话，所以它说的是“找不到”。
 - **待办**：OpenCode 2.x 没有这个工具。Antigravity 的 `update_steps` 目前只显示成普通的工具调用，没有画成待办列表。
 
-## 切换
+## 交接
 
-`chat_e2e.py switch` 走完整份清单：终端里一轮、Chat 里一轮、换模型、回终端，两个方向各失败一次再回来，一共六轮，每一轮都检查模型收到了前面的全部内容，每次切换都检查旧的进程和它起的 MCP 服务器都没了。
+`chat_e2e.py handover` 走完整份清单：终端里一轮、Chat 里一轮、换模型、回终端，两个方向各失败一次再回来，一共六轮，每一轮都检查模型收到了前面的全部内容，每次交接都检查旧的进程和它起的 MCP 服务器都没了。
 
-- **Grok Build、Antigravity**：全部通过，在 Chat 里选的模型也带到了终端。2026-12-26 起 `switches` 是 `true`；ADR 0115 还要求在 Windows 上过一遍，放在合并前的手动检查里，不通过就再关掉。
+- **Grok Build、Antigravity**：全部通过，在 Chat 里选的模型也带到了终端。2026-12-26 起 `hands_over` 是 `true`；ADR 0115 还要求在 Windows 上过一遍，放在合并前的手动检查里，不通过就再关掉。
 - **OpenCode**：有两处不通过。Condr 的插件写在 `tui.json` 里，2.x 的终端改用 `cli.json`，不加载它，所以不报会话 ID，从终端切不过来。另外 2.x 的终端都连到一个后台服务（`opencode serve --service`），对话和 MCP 服务器都在那里跑，终端退出后它还在；加 `--standalone` 启动就没有。对话本身两边都看得到，也记得住。
 - **Oh My Pi**：终端把 MCP 服务器放在一个后台进程（`__omp_worker_daemon`）里跑，终端退出后还要留一分钟左右。其余都通过。
 
 ## 没有验证的
 
-- Windows 上真的 CLI，Linux 上真的 Claude Code 和 Codex，Linux 上 Condr 的 Server 配真的 CLI（包括切换），`.github/workflows/chat.yml` 里新加的安装步骤。
+- Windows 上真的 CLI，Linux 上真的 Claude Code 和 Codex，Linux 上 Condr 的 Server 配真的 CLI（包括交接），`.github/workflows/chat.yml` 里新加的安装步骤。
 - 用真账号、真模型。
 - OpenCode、Grok Build、Oh My Pi 更早的版本里，哪一个是第一个能用的。

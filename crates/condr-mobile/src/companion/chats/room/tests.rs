@@ -469,7 +469,7 @@ fn a_request_waits_until_its_answer_and_then_is_a_step() {
     waiting.offer = Some(Box::new(Offer {
         abilities: ChatAbilities {
             steer: true,
-            switch: true,
+            hand_over: true,
             ..ChatAbilities::default()
         },
         ..Offer::default()
@@ -485,7 +485,7 @@ fn a_request_waits_until_its_answer_and_then_is_a_step() {
     );
     assert_eq!(app.order, ["entry:ask"]);
     let now = taken.now.unwrap();
-    assert!(!now.steers && !now.switches);
+    assert!(!now.steers && !now.hands_over);
 
     let whole = content.model.entry(&EntryId::new("may-i")).unwrap();
     let whole = whole.request().unwrap().clone();

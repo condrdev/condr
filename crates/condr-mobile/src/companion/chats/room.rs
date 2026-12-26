@@ -327,7 +327,7 @@ impl Content {
             }),
             working: state.working,
             steers: self.model.steers() && !held,
-            switches: offer.abilities.switch && state.turn.is_none() && !held && !state.empty,
+            hands_over: offer.abilities.hand_over && state.turn.is_none() && !held && !state.empty,
             takes_images: self.model.takes_images(),
         }
     }

@@ -26,7 +26,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         protocol: ChatProtocol::Acp(&ACP),
         args: &["acp"],
         oldest: [2, 6, 7],
-        switches: false,
+        hands_over: false,
     }),
     support: AgentSupport::Full(HookSpec {
         // OpenCode's TUI owns the selected conversation; backend events may belong to

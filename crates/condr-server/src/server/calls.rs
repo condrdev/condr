@@ -70,7 +70,7 @@ pub(super) fn cancel(requester: &Requester, id: u64) -> bool {
     if let Some(watch) = state.take_chat_watch(requester.client_id, id) {
         return watch.end();
     }
-    if let Some(watch) = state.cancel_switch(requester.client_id, id) {
+    if let Some(watch) = state.cancel_handover(requester.client_id, id) {
         return watch.end();
     }
     match state.take_task_watch(requester.client_id, id) {

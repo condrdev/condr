@@ -136,7 +136,7 @@ enum Awaited {
 struct Live {
     spec: AcpSpec,
     oldest: [u32; 3],
-    switches: bool,
+    hands_over: bool,
     start: Start,
     last_id: u64,
     awaited: HashMap<u64, Awaited>,
@@ -169,7 +169,7 @@ impl Live {
         Self {
             spec,
             oldest: chat.oldest,
-            switches: chat.switches,
+            hands_over: chat.hands_over,
             transcript: Transcript::new(spec, &start.directory),
             start,
             last_id: 0,
@@ -336,7 +336,7 @@ impl Live {
         if !self.opened {
             return;
         }
-        let offer = self.in_use.offer(self.switches);
+        let offer = self.in_use.offer(self.hands_over);
         if self.offered.as_ref() != Some(&offer) {
             self.offered = Some(offer.clone());
             out.event(Event::Offer(offer));

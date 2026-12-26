@@ -73,12 +73,12 @@ import dev.condr.companion.model.pane
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.PageToasts
 import dev.condr.companion.ui.PaneTitle
-import dev.condr.companion.ui.SwitchItem
+import dev.condr.companion.ui.HandoverItem
 import dev.condr.companion.ui.agents.AgentMarks
 import dev.condr.companion.ui.devices.ClosePaneDialog
 import dev.condr.companion.ui.devices.ClosePaneItem
 import dev.condr.companion.ui.devices.runsAgent
-import dev.condr.companion.ui.rememberSwitching
+import dev.condr.companion.ui.rememberHandover
 import dev.condr.companion.ui.theme.phrased
 import kotlinx.coroutines.launch
 import uniffi.condr_mobile.AgentView
@@ -140,7 +140,7 @@ fun ChatPage(ref: PaneRef) {
   }
   HoldChat(ref)
   val chat = session.chat?.takeIf { it.ref == ref }
-  val switch = rememberSwitching(ref, pane)
+  val handOver = rememberHandover(ref, pane)
   var closing by remember { mutableStateOf(false) }
   if (closing) ClosePaneDialog(ref, pane) { closing = false }
   val squeezed = isSqueezed()
@@ -163,10 +163,10 @@ fun ChatPage(ref: PaneRef) {
             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
           }
           DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (chat?.now?.switches == true)
-              SwitchItem(toChat = false) {
+            if (chat?.now?.handsOver == true)
+              HandoverItem(toChat = false) {
                 menu = false
-                switch()
+                handOver()
               }
             ClosePaneItem(chat = true) {
               menu = false
@@ -189,7 +189,7 @@ fun ChatPage(ref: PaneRef) {
     ) {
       val problem = session.chatProblem
       when {
-        chat != null -> ChatBody(chat, pane, workspace, switch)
+        chat != null -> ChatBody(chat, pane, workspace, handOver)
         problem != null -> {
           Column(Modifier.padding(horizontal = 12.dp)) {
             NotLoaded(problem, device.label) { session.showChat(ref) }
@@ -231,7 +231,7 @@ private fun ColumnScope.ChatBody(
   chat: OpenChat,
   pane: PaneView,
   workspace: WorkspaceView,
-  switch: () -> Unit,
+  handOver: () -> Unit,
 ) {
   val stores = LocalStores.current
   val session = stores.session
@@ -320,7 +320,7 @@ private fun ColumnScope.ChatBody(
       }
     }
     if (problem != null && unreached == null)
-      ProblemLine(problem, chat, label, switch) {
+      ProblemLine(problem, chat, label, handOver) {
         path.add(DeviceRoute.Pane(PaneRef(ref.address, it)))
       }
   }

@@ -40,7 +40,7 @@ Condr has two parts:
 - **Agent driven** — Agents can drive Condr in turn: create panes on their own, hand out tasks across panes, and talk to other agents. Set up a Team, and its lead agent brings in agents from other vendors and passes work between them.
 - **Worktrees** — Give each agent a git worktree of its own. Condr copies your ignored files, runs your setup before the agent starts, and cleans up when you remove it.
 - **Real terminals** — Real terminals built on Ghostty's terminal core keep the whole native shell ecosystem, and paste a screenshot across devices in one step.
-- **Chat** — Open an agent as a Chat on desktop or phone, with your own account and settings: read answers, tool calls and diffs, answer permission requests with buttons, attach files, and queue messages. Search and continue past conversations, or switch between Chat and terminal with agents that support it.
+- **Chat** — Open an agent as a Chat on desktop or phone, with your own account and settings: read answers, tool calls and diffs, answer permission requests with buttons, attach files, and queue messages. Search and continue past conversations, or continue the same one in a Chat or a terminal with agents that support it.
 - **Smooth** — Native from end to end, written in Rust with no Electron. Small and responsive, even while agents are busy.
 - **Mobile app** — Manage your agents from your phone wherever you are: open any pane to read or reply, even away from your computer.
 

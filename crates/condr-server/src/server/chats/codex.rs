@@ -146,7 +146,7 @@ enum Awaited {
 /// One `codex app-server`, with one thread.
 struct AppServer {
     oldest: [u32; 3],
-    switches: bool,
+    hands_over: bool,
     start: Start,
     /// The names Codex may know the folder's trust by, in the order it looks; the last is the
     /// one it records.
@@ -183,7 +183,7 @@ impl AppServer {
         }
         Self {
             oldest: chat.oldest,
-            switches: chat.switches,
+            hands_over: chat.hands_over,
             trust_names: trust_names(&start.directory),
             start,
             last_id: 0,
@@ -480,7 +480,7 @@ impl AppServer {
 
     fn offer(&mut self, out: &mut Output) {
         if self.thread.is_some()
-            && let Some(offer) = self.in_use.offer(self.steers, self.switches)
+            && let Some(offer) = self.in_use.offer(self.steers, self.hands_over)
         {
             out.event(Event::Offer(offer));
         }

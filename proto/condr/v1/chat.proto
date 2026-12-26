@@ -51,9 +51,9 @@ service ChatService {
   rpc SetChat(ChatChange) returns (Empty);
   // Moves the Pane's conversation between a terminal and a Chat. DONE comes in the final
   // Reply. Cancelled, it stops where that still leaves the Pane as it was, and otherwise
-  // goes on without telling. It fails with `switch_failed` when the new side did not start,
+  // goes on without telling. It fails with `handover_failed` when the new side did not start,
   // which the Pane then is, and with any other kind when it stays as it was.
-  rpc SwitchAgent(AgentSwitch) returns (stream AgentSwitchProgress);
+  rpc HandOver(Handover) returns (stream HandoverProgress);
   // The Workspace's files and folders whose path fits `query`, best first.
   rpc SearchChatFiles(ChatFileQuery) returns (ChatFiles);
 }
@@ -270,7 +270,7 @@ enum ChatProblemKind {
   CHAT_PROBLEM_KIND_START_FAILED = 5;
   CHAT_PROBLEM_KIND_HELD_ELSEWHERE = 6;
   CHAT_PROBLEM_KIND_CONVERSATION_GONE = 7;
-  CHAT_PROBLEM_KIND_SWITCH_FAILED = 8;
+  CHAT_PROBLEM_KIND_HANDOVER_FAILED = 8;
 }
 
 message ChatProblem {
@@ -329,7 +329,7 @@ message ChatQueuedMessage {
 message ChatOffer {
   bool steer = 1;
   bool compact = 2;
-  bool switch = 3;
+  bool hand_over = 3;
   repeated ChatChoice modes = 4;
   repeated ChatModel models = 5;
   repeated ChatCommand commands = 6;
@@ -774,25 +774,25 @@ message ChatChange {
   ChatOrigin origin = 7;
 }
 
-message AgentSwitch {
+message Handover {
   uint64 pane_id = 1;
   bool to_chat = 2;
   // End what else the terminal's shell runs, or what the Chat's Agent left running.
   bool end_others = 3;
 }
 
-message AgentSwitchProgress {
-  AgentSwitchStep step = 1;
+message HandoverProgress {
+  HandoverStep step = 1;
 }
 
 // Unknown decodes to STARTING.
-enum AgentSwitchStep {
-  AGENT_SWITCH_STEP_UNSPECIFIED = 0;
-  AGENT_SWITCH_STEP_ENDING = 1;
+enum HandoverStep {
+  HANDOVER_STEP_UNSPECIFIED = 0;
+  HANDOVER_STEP_ENDING = 1;
   // The old side's CLI still holds the conversation.
-  AGENT_SWITCH_STEP_WAITING = 2;
-  AGENT_SWITCH_STEP_STARTING = 3;
-  AGENT_SWITCH_STEP_DONE = 4;
+  HANDOVER_STEP_WAITING = 2;
+  HANDOVER_STEP_STARTING = 3;
+  HANDOVER_STEP_DONE = 4;
 }
 
 message ChatFileQuery {

@@ -4,7 +4,7 @@
 use super::super::*;
 use super::adapter::Settings;
 use super::chat::{Chat, REQUESTS_BYTES};
-use super::{conversations, files, images, open, requests, stopping, switch};
+use super::{conversations, files, handover, images, open, requests, stopping};
 use condr_core::PaneId;
 use condr_core::protocol::{
     ChatAnswer, ChatCall, ChatChange, ChatDraft, ChatMessageRef, ChatPage, ChatPageRequest,
@@ -108,7 +108,7 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
             respond.answer(state.in_chat(actor.pane, |chat| chat.trust(sender)))
         }
         ChatCall::SetChat(request, respond) => respond.answer(locked().set_chat(request)),
-        ChatCall::SwitchAgent(request, watch) => switch::serve(requester, request, watch),
+        ChatCall::HandOver(request, watch) => handover::serve(requester, request, watch),
         ChatCall::SearchChatFiles(request, respond) => {
             let state = Arc::clone(state);
             requester.off_loop_call(Shutdown::Abandons, respond, move || {

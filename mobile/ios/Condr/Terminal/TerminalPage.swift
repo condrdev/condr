@@ -53,8 +53,8 @@ struct TerminalPage: View {
             }
             .overlay(alignment: .bottomTrailing) { newest }
             .overlay { veil(device) }
-            .overlay { SwitchVeil(ref: ref, step: pane.switching) }
-            .overlay(alignment: .bottom) { SwitchFailure(ref: ref) }
+            .overlay { HandoverVeil(ref: ref, step: pane.handover) }
+            .overlay(alignment: .bottom) { HandoverFailure(ref: ref) }
             .onChange(of: pane.agent != nil) { _, runs in if runs { session.readStop(ref) } }
             .safeAreaBar(edge: .bottom) { inputBar(pane) }
             .simultaneousGesture(pinch)
@@ -109,7 +109,7 @@ struct TerminalPage: View {
                     }
                 }
                 if pane.becomesChat {
-                    Button("Switch to Chat", systemImage: "bubble") {
+                    Button("Continue in Chat", systemImage: "bubble") {
                         session.change(ref, toChat: true)
                     }
                 }
@@ -120,7 +120,7 @@ struct TerminalPage: View {
                 Image(systemName: "ellipsis")
             }
             .asksToClose(ref, pane, asking: $closing)
-            .asksToSwitch(ref)
+            .asksToHandOver(ref)
         }
     }
 

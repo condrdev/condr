@@ -2,32 +2,32 @@
 
 use super::*;
 
-/// Runs `test` with a Server for each Agent that switches.
+/// Runs `test` with a Server for each Agent that is handed over.
 fn with_each(test: impl Fn(Server)) {
-    with_those(|chat| chat.switches, test);
+    with_those(|chat| chat.hands_over, test);
 }
 
-/// A switch as its Client hears of it, on a connection of its own.
-struct Switch {
+/// A handover as its Client hears of it, on a connection of its own.
+struct HandingOver {
     stream: EndpointStream,
     request: Request,
 }
 
-impl Switch {
+impl HandingOver {
     fn begin(server: &Server, pane: PaneId, to_chat: bool, end_others: bool) -> Self {
-        let switch = AgentSwitch {
+        let handover = Handover {
             pane,
             to_chat,
             end_others,
         };
-        let request: Request = ChatRequest::SwitchAgent(switch).into();
+        let request: Request = ChatRequest::HandOver(handover).into();
         let stream = watch(server, &request);
         Self { stream, request }
     }
 
     /// The next step, and whether another follows; `Err` without a reason once it was
     /// cancelled.
-    fn next(&mut self) -> Result<(AgentSwitchProgress, bool), Option<Failure>> {
+    fn next(&mut self) -> Result<(HandoverProgress, bool), Option<Failure>> {
         loop {
             let ServerMessage::Reply(reply) = read_message(&mut self.stream).unwrap() else {
                 continue;
@@ -38,7 +38,7 @@ impl Switch {
                 return Err(None);
             }
             let answer = self.request.clone().answer(reply.id, reply.outcome);
-            let Answer::SwitchAgent { outcome, .. } = answer else {
+            let Answer::HandOver { outcome, .. } = answer else {
                 panic!("a step");
             };
             return outcome.map(|step| (step, more)).map_err(Some);
@@ -46,7 +46,7 @@ impl Switch {
     }
 
     /// The steps up to one that says it is over, or why it went no further.
-    fn over(mut self) -> (Vec<AgentSwitchProgress>, Result<(), Option<Failure>>) {
+    fn over(mut self) -> (Vec<HandoverProgress>, Result<(), Option<Failure>>) {
         let mut steps = Vec::new();
         loop {
             match self.next() {
@@ -62,18 +62,18 @@ impl Switch {
     }
 }
 
-use AgentSwitchProgress::{Done, Ending, Starting, Waiting};
+use HandoverProgress::{Done, Ending, Starting, Waiting};
 
 /// Goes over to the other side, which must work.
-fn switch(server: &Server, pane: PaneId, to_chat: bool) -> Vec<AgentSwitchProgress> {
-    let (steps, over) = Switch::begin(server, pane, to_chat, false).over();
+fn hand_over(server: &Server, pane: PaneId, to_chat: bool) -> Vec<HandoverProgress> {
+    let (steps, over) = HandingOver::begin(server, pane, to_chat, false).over();
     assert_eq!(over, Ok(()), "after {steps:?}");
     steps
 }
 
 /// Why it does not, with nothing having ended.
 fn refused(server: &Server, pane: PaneId, to_chat: bool, why: &str) -> Failure {
-    let (steps, over) = Switch::begin(server, pane, to_chat, false).over();
+    let (steps, over) = HandingOver::begin(server, pane, to_chat, false).over();
     assert_eq!(steps, []);
     let failure = over.unwrap_err().expect("a reason");
     assert!(failure.is(why), "{failure:?}");
@@ -205,8 +205,8 @@ fn place(server: &Server, pane: PaneId) -> Value {
 
 #[test]
 fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
-    let switches = |agent: &AgentKind| agent.chat().is_some_and(|chat| chat.switches);
-    for agent_kind in AgentKind::ALL.into_iter().filter(switches) {
+    let hands_over = |agent: &AgentKind| agent.chat().is_some_and(|chat| chat.hands_over);
+    for agent_kind in AgentKind::ALL.into_iter().filter(hands_over) {
         eprintln!("with {}", agent_kind.label());
         // Each CLI has started a process of its own, in a session of its own.
         let server = Server::with(agent_kind, |command| {
@@ -231,7 +231,7 @@ fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
 
         let terminal = server.processes();
         assert_eq!(terminal.len(), 2);
-        let steps = switch(&server, pane, true);
+        let steps = hand_over(&server, pane, true);
         assert_eq!(steps, [Ending, Starting, Done]);
         terminal.into_iter().for_each(has_gone);
         is_as_before(&mut client, true);
@@ -244,12 +244,12 @@ fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
 
         let chat = server.processes();
         assert_eq!(chat.len(), 2);
-        assert_eq!(switch(&server, pane, false), [Ending, Starting, Done]);
+        assert_eq!(hand_over(&server, pane, false), [Ending, Starting, Done]);
         chat.into_iter().for_each(has_gone);
         is_as_before(&mut client, false);
         server.prompt(pane, "scenario short");
 
-        switch(&server, pane, true);
+        hand_over(&server, pane, true);
         is_as_before(&mut client, true);
         let mut view = View::open(&server, pane);
         let model = view.until_turns(3);
@@ -288,7 +288,7 @@ fn a_teams_message_reaches_a_member_that_became_a_chat() {
     idle(&mut client);
     server.prompt(pane, "scenario short");
 
-    switch(&server, pane, true);
+    hand_over(&server, pane, true);
     let send = ["team", "send", "leader", "scenario answer", "--workspace"];
     server.run(&[&send[..], &[&workspace]].concat());
     let mut view = View::open(&server, pane);
@@ -351,7 +351,7 @@ fn what_else_the_shell_runs_ends_with_it_once_someone_said_so() {
         "agent", "start", "worker", "--kind", "claude", "--pane", &shown,
     ]);
     server.prompt(pane, "scenario short");
-    let (steps, over) = Switch::begin(&server, pane, true, true).over();
+    let (steps, over) = HandingOver::begin(&server, pane, true, true).over();
     assert_eq!((steps, over), (vec![Ending, Starting, Done], Ok(())));
     has_gone(beside);
 }
@@ -410,9 +410,9 @@ fn a_side_that_does_not_start_says_why_and_can_be_tried_again_or_left() {
         let mut client = server.connect();
         let pane = server.terminal(&mut client, "worker");
         let fails = |to_chat| {
-            let (steps, over) = Switch::begin(&server, pane, to_chat, false).over();
+            let (steps, over) = HandingOver::begin(&server, pane, to_chat, false).over();
             let failure = over.unwrap_err().expect("a reason");
-            assert!(failure.is(kind::SWITCH_FAILED), "{failure:?}");
+            assert!(failure.is(kind::HANDOVER_FAILED), "{failure:?}");
             assert!(!failure.message.is_empty());
             steps
         };
@@ -422,11 +422,11 @@ fn a_side_that_does_not_start_says_why_and_can_be_tried_again_or_left() {
         let mut view = View::open(&server, pane);
         view.until("it says so", |model| {
             matches!(&model.state().phase, ChatPhase::Problem(problem)
-                if problem.kind == ChatProblemKind::SwitchFailed && !problem.message.is_empty())
+                if problem.kind == ChatProblemKind::HandoverFailed && !problem.message.is_empty())
         });
         cli.mend();
         assert_eq!(
-            switch(&server, pane, false),
+            hand_over(&server, pane, false),
             [Ending, Starting, Done],
             "back"
         );
@@ -444,7 +444,7 @@ fn a_side_that_does_not_start_says_why_and_can_be_tried_again_or_left() {
         assert_eq!(fails(false), [Starting], "tried again in vain");
         cli.mend();
         assert_eq!(
-            switch(&server, pane, true),
+            hand_over(&server, pane, true),
             [Ending, Starting, Done],
             "back"
         );
@@ -453,13 +453,13 @@ fn a_side_that_does_not_start_says_why_and_can_be_tried_again_or_left() {
         fails(false);
         cli.mend();
         assert_eq!(
-            switch(&server, pane, false),
+            hand_over(&server, pane, false),
             [Starting, Done],
             "tried again"
         );
         assert_eq!(agent(&mut client, pane).name.as_deref(), Some("worker"));
         server.prompt(pane, "scenario short");
-        switch(&server, pane, true);
+        hand_over(&server, pane, true);
         View::open(&server, pane).until_turns(4);
     });
 }
@@ -467,7 +467,7 @@ fn a_side_that_does_not_start_says_why_and_can_be_tried_again_or_left() {
 /// Codex's shared server, which a `codex` a person typed uses, has the conversation for a
 /// while after its terminal has gone.
 #[test]
-fn a_switch_waits_for_codexs_shared_server_and_can_be_cancelled_meanwhile() {
+fn a_handover_waits_for_codexs_shared_server_and_can_be_cancelled_meanwhile() {
     let mut server = Server::with(AgentKind::Codex, |command| {
         command.env("CONDR_FAKE_AGENT", "daemon");
     });
@@ -478,7 +478,7 @@ fn a_switch_waits_for_codexs_shared_server_and_can_be_cancelled_meanwhile() {
     server.prompt(pane, "scenario short");
     let before = agent(&mut client, pane);
 
-    let mut cancelled = Switch::begin(&server, pane, true, false);
+    let mut cancelled = HandingOver::begin(&server, pane, true, false);
     assert_eq!(cancelled.next(), Ok((Ending, true)));
     assert_eq!(cancelled.next(), Ok((Waiting, true)));
     // The Pane is between its sides.
@@ -494,7 +494,7 @@ fn a_switch_waits_for_codexs_shared_server_and_can_be_cancelled_meanwhile() {
     server.prompt(pane, "scenario short");
 
     // A Server that ends halfway goes on with the side it had.
-    let mut halfway = Switch::begin(&server, pane, true, false);
+    let mut halfway = HandingOver::begin(&server, pane, true, false);
     while halfway.next() != Ok((Waiting, true)) {}
     drop(client);
     server.crash();
@@ -503,7 +503,7 @@ fn a_switch_waits_for_codexs_shared_server_and_can_be_cancelled_meanwhile() {
     idle(&mut client);
     server.prompt(pane, "scenario short");
 
-    switch(&server, pane, true);
+    hand_over(&server, pane, true);
     View::open(&server, pane).until_turns(3);
 
     // Other terminals may use it, so it ends by itself alone.
@@ -524,15 +524,15 @@ fn what_a_chat_knew_is_kept_over_a_restart_while_its_conversation_is_in_a_termin
     with_each(|mut server| {
         let mut client = server.connect();
         let pane = server.terminal(&mut client, "worker");
-        switch(&server, pane, true);
+        hand_over(&server, pane, true);
         ask(&mut client, pane, "scenario answer");
-        switch(&server, pane, false);
+        hand_over(&server, pane, false);
         drop(client);
         server.stop();
         server.start();
         let mut client = server.connect();
         idle(&mut client);
-        switch(&server, pane, true);
+        hand_over(&server, pane, true);
         let mut view = View::open(&server, pane);
         let model = view.until_turns(2);
         let senders: Vec<_> = model.turns().iter().map(|turn| &turn.sender).collect();
@@ -550,7 +550,7 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal() {
     with_each(|server| {
         let mut client = server.connect();
         let pane = server.terminal(&mut client, "worker");
-        switch(&server, pane, true);
+        hand_over(&server, pane, true);
         let (mode, expected) = match server.agent {
             AgentKind::Claude => (Some("acceptEdits"), ["--permission-mode", "acceptEdits"]),
             AgentKind::Codex => (Some("read-only"), ["-s", "read-only"]),
@@ -568,7 +568,7 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal() {
             by: me(),
         };
         call!(client, SetChat(change)).unwrap();
-        switch(&server, pane, false);
+        hand_over(&server, pane, false);
         let log = server.log();
         let last = log.iter().rfind(|line| line["args"].is_array()).unwrap();
         let args: Vec<_> = last["args"].as_array().unwrap().iter().collect();
@@ -577,10 +577,10 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal() {
     });
 }
 
-/// The list a CLI passes before its spec says `switches`, with the installed one and a model
-/// that `script/chat-e2e/chat_e2e.py switch` plays, which also made its home: no account.
+/// The list a CLI passes before its spec says `hands_over`, with the installed one and a model
+/// that `script/chat-e2e/chat_e2e.py handover` plays, which also made its home: no account.
 #[test]
-#[ignore = "script/chat-e2e/chat_e2e.py switch runs it"]
+#[ignore = "script/chat-e2e/chat_e2e.py handover runs it"]
 fn a_real_cli_passes_the_list() {
     let about = std::env::var("CONDR_REAL_CLI").expect("the script names a file");
     let about: Value = serde_json::from_slice(&std::fs::read(about).unwrap()).unwrap();
@@ -636,16 +636,16 @@ fn a_real_cli_passes_the_list() {
     let goes_over = |to_chat: bool| {
         let old = server.below();
         assert!(old.len() >= if to_chat { 3 } else { 2 }, "{old:?}");
-        assert_eq!(switch(&server, pane, to_chat), [Ending, Starting, Done]);
+        assert_eq!(hand_over(&server, pane, to_chat), [Ending, Starting, Done]);
         old.into_iter().for_each(has_gone);
     };
     let does_not_start = |to_chat: bool| {
         let old = server.below();
         let cli = Broken::new(&server);
-        let (_, over) = Switch::begin(&server, pane, to_chat, false).over();
+        let (_, over) = HandingOver::begin(&server, pane, to_chat, false).over();
         cli.mend();
         let failure = over.unwrap_err().expect("a reason");
-        assert!(failure.is(kind::SWITCH_FAILED), "{failure:?}");
+        assert!(failure.is(kind::HANDOVER_FAILED), "{failure:?}");
         old.into_iter().for_each(has_gone);
     };
 
@@ -679,14 +679,14 @@ fn a_real_cli_passes_the_list() {
     goes_over(false);
     server.prompt(pane, "turn 3 scenario short");
     does_not_start(true);
-    switch(&server, pane, false);
+    hand_over(&server, pane, false);
     server.prompt(pane, "turn 4 scenario short");
 
     goes_over(true);
     let answered = ask(&mut client, pane, "turn 5 scenario short");
     assert_eq!(answered.0, TurnOutcome::Completed);
     does_not_start(false);
-    switch(&server, pane, true);
+    hand_over(&server, pane, true);
     let answered = ask(&mut client, pane, "turn 6 scenario short");
     assert_eq!(answered.0, TurnOutcome::Completed);
     let said = conversation(View::open(&server, pane).until_turns(6));

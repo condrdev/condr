@@ -95,8 +95,8 @@ pub(super) struct ServerConnection {
     pub(super) agents: super::agents::DeviceAgents,
     /// The new Workspaces that wait for a Chat (ADR 0115).
     pub(super) new_chats: super::new_chat::DeviceNewChats,
-    /// The Panes this Client switches between a terminal and a Chat (ADR 0115).
-    pub(super) switches: super::agent_switch::DeviceSwitches,
+    /// The Panes this Client hands over between a terminal and a Chat (ADR 0115).
+    pub(super) handovers: super::handover::DeviceHandovers,
     /// What this Client asked about the Device's Tasks and Agents, and what came back
     /// beyond the Session model (ADR 0068).
     pub(super) device_tasks: super::tasks::DeviceTasks,
@@ -257,7 +257,7 @@ impl ServerConnection {
             targeted: HashMap::new(),
             agents: Default::default(),
             new_chats: Default::default(),
-            switches: Default::default(),
+            handovers: Default::default(),
             device_tasks: Default::default(),
             tasks_watch: None,
             device_teams: Default::default(),
@@ -296,7 +296,7 @@ impl ServerConnection {
         self.device_teams.connection_closed();
         self.agents.connection_closed();
         self.new_chats.connection_closed();
-        self.switches.connection_closed();
+        self.handovers.connection_closed();
         self.chats.connection_closed();
         // An answer lost with the connection never comes.
         self.admin.abandon_requests();

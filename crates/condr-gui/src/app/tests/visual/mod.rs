@@ -1,4 +1,3 @@
-mod agent_switch;
 mod agents;
 mod back_forward;
 mod changes;
@@ -11,6 +10,7 @@ mod experts;
 mod files;
 mod first_run;
 mod git_graph;
+mod handover;
 mod layout;
 mod new_chat;
 mod pane_drop;

@@ -71,8 +71,8 @@ wire_enum!(encode_pause, decode_pause, PauseReason, ChatPauseReason, else Interr
 wire_enum!(encode_problem_kind, decode_problem_kind, ChatProblemKind, ChatProblemKind,
     else StartFailed,
     FolderNotTrusted, NotInstalled, NotSignedIn, TooOld, StartFailed, HeldElsewhere,
-    ConversationGone, SwitchFailed);
-wire_enum!(encode_switch_step, decode_switch_step, domain::AgentSwitchProgress, AgentSwitchStep,
+    ConversationGone, HandoverFailed);
+wire_enum!(encode_handover_step, decode_handover_step, domain::HandoverProgress, HandoverStep,
     else Starting,
     Ending, Waiting, Starting, Done);
 
@@ -684,7 +684,7 @@ fn encode_offer(offer: &ChatOffer) -> super::ChatOffer {
     super::ChatOffer {
         steer: offer.abilities.steer,
         compact: offer.abilities.compact,
-        switch: offer.abilities.switch,
+        hand_over: offer.abilities.hand_over,
         modes: offer.modes.iter().map(encode_choice).collect(),
         models: offer
             .models
@@ -714,7 +714,7 @@ fn decode_offer(offer: super::ChatOffer) -> WireResult<ChatOffer> {
         abilities: ChatAbilities {
             steer: offer.steer,
             compact: offer.compact,
-            switch: offer.switch,
+            hand_over: offer.hand_over,
         },
         modes: every(offer.modes, "modes", decode_choice)?,
         models: every(offer.models, "models", |model| {
@@ -1298,24 +1298,24 @@ payload!(domain::ChatChange => ChatChange,
     },
 );
 
-payload!(domain::AgentSwitch => AgentSwitch,
-    |switch| AgentSwitch {
-        pane_id: switch.pane.as_u64(),
-        to_chat: switch.to_chat,
-        end_others: switch.end_others,
+payload!(domain::Handover => Handover,
+    |handover| Handover {
+        pane_id: handover.pane.as_u64(),
+        to_chat: handover.to_chat,
+        end_others: handover.end_others,
     },
-    |switch| Self {
-        pane: pane(switch.pane_id),
-        to_chat: switch.to_chat,
-        end_others: switch.end_others,
+    |handover| Self {
+        pane: pane(handover.pane_id),
+        to_chat: handover.to_chat,
+        end_others: handover.end_others,
     },
 );
 
-payload!(domain::AgentSwitchProgress => AgentSwitchProgress,
-    |progress| AgentSwitchProgress {
-        step: encode_switch_step(*progress),
+payload!(domain::HandoverProgress => HandoverProgress,
+    |progress| HandoverProgress {
+        step: encode_handover_step(*progress),
     },
-    |progress| decode_switch_step(progress.step)?,
+    |progress| decode_handover_step(progress.step)?,
 );
 
 payload!(domain::ChatFileQuery => ChatFileQuery,
@@ -1595,7 +1595,7 @@ mod tests {
                 abilities: ChatAbilities {
                     steer: true,
                     compact: false,
-                    switch: false,
+                    hand_over: false,
                 },
                 modes: vec![ChatChoice {
                     id: "plan".into(),
@@ -1695,7 +1695,7 @@ mod tests {
             next: Some("50".into()),
             failures: vec![(crate::AgentKind::Claude, "unreadable".into())],
         });
-        round_trip(domain::AgentSwitchProgress::Waiting);
+        round_trip(domain::HandoverProgress::Waiting);
         round_trip(vec![domain::ChatFile {
             path: "src".into(),
             folder: true,
@@ -1811,7 +1811,7 @@ mod tests {
             effort: Some("high".into()),
             by,
         });
-        round_trip(domain::AgentSwitch {
+        round_trip(domain::Handover {
             pane,
             to_chat: true,
             end_others: true,

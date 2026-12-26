@@ -25,7 +25,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         protocol: ChatProtocol::Acp(&ACP),
         args: &["--no-auto-update", "agent", "stdio"],
         oldest: [1, 0, 116],
-        switches: true,
+        hands_over: true,
     }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {

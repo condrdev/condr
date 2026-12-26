@@ -1,5 +1,4 @@
 mod actions;
-mod agent_switch;
 mod agents;
 mod back_forward;
 mod chat;
@@ -16,6 +15,7 @@ mod experts;
 mod first_run;
 mod git_graph;
 mod gui_state;
+mod handover;
 mod ime;
 mod keymap;
 mod left_sidebar;

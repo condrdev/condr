@@ -53,7 +53,7 @@ pub enum MobileError {
     Interrupted(String),
     /// The Device's Condr has no Chats (ADR 0115).
     ChatsUnsupported(String),
-    /// Its message is what else runs in the Pane, as the Server lists it, which switching would
+    /// Its message is what else runs in the Pane, as the Server lists it, which a handover would
     /// end.
     OtherProcesses(String),
     /// A past conversation's folder is gone: it can go on in another.

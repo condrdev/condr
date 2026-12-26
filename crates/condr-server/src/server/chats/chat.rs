@@ -1360,7 +1360,7 @@ impl Chat {
     }
 
     /// The process that was to go on with a terminal's conversation did not start. Says why.
-    pub(super) fn switch_failed(&mut self) -> String {
+    pub(super) fn handover_failed(&mut self) -> String {
         let Some(problem) = self.problem.take() else {
             return String::new();
         };
@@ -1371,14 +1371,14 @@ impl Chat {
     }
 
     /// What keeps the Chat from going on. While none of its processes has begun since the
-    /// switch from a terminal, that is still what failed, and the way back stays; whether to
+    /// handover from a terminal, that is still what failed, and the way back stays; whether to
     /// trust the folder is asked all the same.
     fn stands(&mut self, problem: ChatProblem) {
         self.loud = true;
         self.problem = Some(match problem.kind {
             ChatProblemKind::FolderNotTrusted => problem,
             _ if self.arriving => {
-                ChatProblem::new(ChatProblemKind::SwitchFailed, problem_line(&problem))
+                ChatProblem::new(ChatProblemKind::HandoverFailed, problem_line(&problem))
             }
             _ => problem,
         });
@@ -2604,7 +2604,7 @@ fn problem_line(problem: &ChatProblem) -> String {
         ChatProblemKind::TooOld => "too old",
         ChatProblemKind::HeldElsewhere => "open elsewhere",
         ChatProblemKind::ConversationGone => "the conversation is gone",
-        ChatProblemKind::StartFailed | ChatProblemKind::SwitchFailed => "did not start",
+        ChatProblemKind::StartFailed | ChatProblemKind::HandoverFailed => "did not start",
     }
     .into()
 }

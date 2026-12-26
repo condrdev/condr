@@ -120,7 +120,7 @@ class ChatRowsTest {
         context = null,
         working = false,
         steers = false,
-        switches = false,
+        handsOver = false,
         takesImages = true,
       )
   }

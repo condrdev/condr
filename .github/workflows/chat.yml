@@ -85,17 +85,17 @@ jobs:
             echo "::warning title=Chat on ${{ runner.os }}::$versions: $(tail -n 1 failed.txt)"
           }
       # A Server of this checkout moves a conversation from a terminal to a Chat and back. Its
-      # test is not for Windows yet, and the others do not switch yet.
+      # test is not for Windows yet, and the others are not handed over yet.
       - if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         uses: ./.github/actions/zig
       - if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Switch between a terminal and a Chat
+      - name: Hand over between a terminal and a Chat
         if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         run: |
-          python script/chat-e2e/chat_e2e.py switch 2> failed.txt || {
+          python script/chat-e2e/chat_e2e.py handover 2> failed.txt || {
             cat failed.txt
-            echo "::warning title=Switching on ${{ runner.os }}::$(claude --version), $(codex --version): $(tail -n 1 failed.txt)"
+            echo "::warning title=Handover on ${{ runner.os }}::$(claude --version), $(codex --version): $(tail -n 1 failed.txt)"
           }

@@ -315,7 +315,7 @@ impl Condr {
             return;
         };
         if let Some(connection) = self.connection_mut(key) {
-            connection.switches.agent_runs(pane_id);
+            connection.handovers.agent_runs(pane_id);
         }
         if change.started {
             self.open_sidebar_workspace_of(key, pane_id, cx);

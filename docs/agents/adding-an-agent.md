@@ -26,7 +26,7 @@ Never guess a state from the screen (ADR 0014). If the hooks cannot tell the mai
 
 ## Its Chat
 
-An Agent's `chat` says how Condr starts it for a Chat (ADR 0115): the protocol, the arguments, the oldest version tested, and whether a conversation switches between a Chat and a terminal. Claude Code and Codex have adapters of their own; every other Agent goes through the Agent Client Protocol, `crates/condr-server/src/server/chats/acp.rs`, which names no Agent. What one does beside the specification is data in its `AcpSpec`; write a field for a difference you saw in a recording, never for one you expect.
+An Agent's `chat` says how Condr starts it for a Chat (ADR 0115): the protocol, the arguments, the oldest version tested, and whether a conversation is handed over between a Chat and a terminal. Claude Code and Codex have adapters of their own; every other Agent goes through the Agent Client Protocol, `crates/condr-server/src/server/chats/acp.rs`, which names no Agent. What one does beside the specification is data in its `AcpSpec`; write a field for a difference you saw in a recording, never for one you expect.
 
 It opens to people once the real CLI passes **the opening list**, with a fake model and without an account:
 
@@ -43,14 +43,14 @@ To get there:
 - `cargo test -p condr-server --features fake-agent --test chats` then runs a real Server's tests on it, the list among them.
 - Say in the spec which version was tested, as `oldest`. Try older ones when people have them, and name the first that passes.
 
-An Agent whose Chat may say `switches` also passes **the switching list**, on one Unix and on Windows:
+An Agent whose Chat may say `hands_over` also passes **the handover list**, on one Unix and on Windows:
 
 1. a Turn in the terminal is remembered in the Chat
 2. a Turn there and back in the terminal leaves both
-3. after each switch the old process and its children are gone
-4. a switch that fails halfway leaves the conversation intact
+3. after each handover the old process and its children are gone
+4. a handover that fails halfway leaves the conversation intact
 
-Set `switches: true` in your checkout and run `chat_e2e.py switch <cli>`: with the CLI's hooks installed and a server of its own for it to start, a real Condr Server goes back and forth in one Pane. It runs on macOS and Linux; on Windows go through the list by hand. An Agent that fails has a Chat without the switch.
+Set `hands_over: true` in your checkout and run `chat_e2e.py handover <cli>`: with the CLI's hooks installed and a server of its own for it to start, a real Condr Server goes back and forth in one Pane. It runs on macOS and Linux; on Windows go through the list by hand. An Agent that fails has a Chat without the switch.
 
 Record what was tested, and what was found, in [chat-agents.md](../research/chat-agents.md), and add the Agent to the table on the website's Chats page, `website/src/content/docs/docs/using/chats.md` and its `zh-cn` twin.
 

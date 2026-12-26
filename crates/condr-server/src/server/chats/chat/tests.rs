@@ -1181,8 +1181,8 @@ fn a_chat_is_named_by_the_message_that_waits() {
 }
 
 #[test]
-fn a_switch_that_failed_stays_one_until_a_process_begins() {
-    use ChatProblemKind::{FolderNotTrusted, NotSignedIn, StartFailed, SwitchFailed};
+fn a_handover_that_failed_stays_one_until_a_process_begins() {
+    use ChatProblemKind::{FolderNotTrusted, HandoverFailed, NotSignedIn, StartFailed};
     let mut rig = Rig::new(Some("s1"));
     let fails = |rig: &mut Rig, kind| {
         rig.chat.wake();
@@ -1194,10 +1194,10 @@ fn a_switch_that_failed_stays_one_until_a_process_begins() {
     };
     let problem = |rig: &Rig| rig.chat.problem().unwrap().clone();
     fails(&mut rig, StartFailed);
-    assert_eq!(rig.chat.switch_failed(), "did not start");
+    assert_eq!(rig.chat.handover_failed(), "did not start");
     rig.chat.go_on(Origin::Desktop).unwrap();
     fails(&mut rig, NotSignedIn);
-    assert_eq!(problem(&rig).kind, SwitchFailed);
+    assert_eq!(problem(&rig).kind, HandoverFailed);
     assert_eq!(problem(&rig).message, "not signed in");
     rig.chat.go_on(Origin::Desktop).unwrap();
     fails(&mut rig, FolderNotTrusted);

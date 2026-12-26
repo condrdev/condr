@@ -251,10 +251,10 @@ class ScenesTest {
   }
 
   @Test
-  fun aSwitchThatFailedOffersTheWayBackAndNoComposer() {
+  fun aHandoverThatFailedOffersTheWayBackAndNoComposer() {
     chat("stuck") {
       shows("The terminal kept the conversation open")
-      compose.onNodeWithText("Switch back to terminal").assertIsDisplayed()
+      compose.onNodeWithText("Go back to terminal").assertIsDisplayed()
       compose.onNodeWithTag("message").assertDoesNotExist()
     }
   }

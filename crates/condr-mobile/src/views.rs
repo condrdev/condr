@@ -106,12 +106,12 @@ pub struct PaneView {
     #[uniffi(default = None)]
     pub directory: Option<String>,
     /// Its terminal's conversation can go on in a Chat now; the other way round is
-    /// [`crate::ChatNow::switches`].
+    /// [`crate::ChatNow::hands_over`].
     #[uniffi(default = false)]
     pub becomes_chat: bool,
     /// It moves between a terminal and a Chat.
     #[uniffi(default = None)]
-    pub switching: Option<crate::SwitchStep>,
+    pub handover: Option<crate::HandoverStep>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

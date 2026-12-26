@@ -8,15 +8,15 @@ use condr_core::chat::{
     Sender, ToolCategory, Turn, TurnId, TurnOutcome, UserMessage,
 };
 use condr_core::protocol::{
-    AgentSwitchProgress, ChatCall, ChatPage, ChatPlace, ChatRequestPart, ChatWatch, Conversations,
-    Failure, LayoutApplied, LayoutCall, LayoutCommand, LayoutResult, PastConversation,
+    ChatCall, ChatPage, ChatPlace, ChatRequestPart, ChatWatch, Conversations, Failure,
+    HandoverProgress, LayoutApplied, LayoutCall, LayoutCommand, LayoutResult, PastConversation,
     SessionEvent, StreamError, StreamTarget, Watch, encode_chat_request, kind,
 };
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatInterface, PaneId};
 use condr_mobile::{
     Change, Chat, ChatAnswer, ChatEarlier, ChatImage, ChatNow, ChatPart, ChatRequest,
-    ChatRowContent, ChatSent, Companion, DeviceStatus, Event, Listener, MobileError, NewWorkspace,
-    SavedDevice, SwitchStep, generate_seed,
+    ChatRowContent, ChatSent, Companion, DeviceStatus, Event, HandoverStep, Listener, MobileError,
+    NewWorkspace, SavedDevice, generate_seed,
 };
 use scripted::{Connection, Device, PATIENCE, Said};
 use std::collections::HashMap;
@@ -528,7 +528,7 @@ fn a_server_without_chats_is_never_asked_for_one() {
             .past_conversations(address(), None, String::new(), None)
             .err(),
         app.companion
-            .switch_agent(address(), device.terminal.as_u64(), true, false)
+            .hand_over(address(), device.terminal.as_u64(), true, false)
             .err(),
     ];
     for refused in refused {
@@ -715,19 +715,18 @@ fn a_terminal_becomes_a_chat_step_by_step_until_it_is_done_or_stopped() {
         panic!("Claude Code has Chats");
     };
     assert!(!shell.chat);
-    assert_eq!(shell.becomes_chat, protocol.switches);
+    assert_eq!(shell.becomes_chat, protocol.hands_over);
 
-    let switch = |app: &App, end_others| {
+    let hand_over = |app: &App, end_others| {
         let (companion, address) = (Arc::clone(&app.companion), app.address.clone());
-        let done =
-            aside(move || companion.switch_agent(address, terminal.as_u64(), true, end_others));
-        let ChatCall::SwitchAgent(asked, steps) = connection.call() else {
-            panic!("the switch is asked for");
+        let done = aside(move || companion.hand_over(address, terminal.as_u64(), true, end_others));
+        let ChatCall::HandOver(asked, steps) = connection.call() else {
+            panic!("the handover is asked for");
         };
         assert_eq!((asked.to_chat, asked.end_others), (true, end_others));
         (done, steps)
     };
-    let (done, steps) = switch(&app, false);
+    let (done, steps) = hand_over(&app, false);
     steps.fail(
         Failure::new(kind::OTHER_PROCESSES, "others run").with_detail("processes", "npm, node"),
     );
@@ -735,27 +734,27 @@ fn a_terminal_becomes_a_chat_step_by_step_until_it_is_done_or_stopped() {
         matches!(result(&done), Err(MobileError::OtherProcesses(others)) if others == "npm, node")
     );
 
-    let (done, mut steps) = switch(&app, true);
+    let (done, mut steps) = hand_over(&app, true);
     for (told, shown) in [
-        (AgentSwitchProgress::Ending, SwitchStep::Ending),
-        (AgentSwitchProgress::Waiting, SwitchStep::Waiting),
+        (HandoverProgress::Ending, HandoverStep::Ending),
+        (HandoverProgress::Waiting, HandoverStep::Waiting),
     ] {
         steps.send(told);
-        app.until("the step", |app| pane(app).1.switching == Some(shown));
+        app.until("the step", |app| pane(app).1.handover == Some(shown));
     }
-    steps.done(AgentSwitchProgress::Done);
+    steps.done(HandoverProgress::Done);
     result(&done).unwrap();
-    assert_eq!(pane(&app).1.switching, None);
+    assert_eq!(pane(&app).1.handover, None);
     assert_eq!(app.companion.take_events(), []);
 
-    let (done, mut steps) = switch(&app, false);
-    steps.send(AgentSwitchProgress::Waiting);
-    app.until("the wait", |app| pane(app).1.switching.is_some());
+    let (done, mut steps) = hand_over(&app, false);
+    steps.send(HandoverProgress::Waiting);
+    app.until("the wait", |app| pane(app).1.handover.is_some());
     app.companion
-        .cancel_switch(app.address.clone(), terminal.as_u64());
+        .cancel_handover(app.address.clone(), terminal.as_u64());
     assert!(matches!(connection.next(), Said::Cancel(_)));
     assert!(matches!(result(&done), Err(MobileError::Interrupted(_))));
-    assert_eq!(pane(&app).1.switching, None);
+    assert_eq!(pane(&app).1.handover, None);
 }
 
 #[test]

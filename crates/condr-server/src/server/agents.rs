@@ -227,7 +227,7 @@ fn as_typed(resume: &condr_core::AgentResume) -> String {
 }
 
 /// After a resume was typed, from the Pane's probe: one whose Agent has not appeared by
-/// its deadline is reported. A terminal may have another later, as when a switch to it is
+/// its deadline is reported. A terminal may have another later, as when a handover to it is
 /// tried again (ADR 0115).
 pub(super) fn watch_resume(state: &Arc<Mutex<RuntimeState>>, pane_id: PaneId, instance_id: u64) {
     let mut state = state.lock().or_abort();
@@ -452,7 +452,7 @@ impl RuntimeState {
                 name,
                 kind,
                 instance,
-                // Until the switch is over, which has limits of its own.
+                // Until the handover is over, which has limits of its own.
                 deadline: None,
                 pending: true,
                 observed: false,
@@ -462,7 +462,7 @@ impl RuntimeState {
     }
 
     /// Whoever waits for the Pane's Agent waits for it on its new side.
-    pub(super) fn agent_switched(&mut self, pane_id: PaneId) {
+    pub(super) fn handed_over(&mut self, pane_id: PaneId) {
         let Ok(instance) = self.agent_terminal_instance(pane_id) else {
             return;
         };
@@ -475,8 +475,8 @@ impl RuntimeState {
         }
     }
 
-    /// The Pane's switch came to its end: its Agent is there, or has let go of its name.
-    pub(super) fn agent_switch_over(&mut self, pane_id: PaneId) {
+    /// The Pane's handover came to its end: its Agent is there, or has let go of its name.
+    pub(super) fn handover_ended(&mut self, pane_id: PaneId) {
         let lives = self.agent_lives(pane_id);
         if let Some(managed) = self.agent_control.names.get_mut(&pane_id)
             && managed.pending
@@ -703,7 +703,7 @@ impl RuntimeState {
         self.terminals
             .running(pane_id)
             .map(|(instance, _)| instance)
-            .or_else(|| self.switching_terminal(pane_id))
+            .or_else(|| self.handover_terminal(pane_id))
             .filter(|_| self.session.pane(pane_id).is_some())
             .ok_or_else(|| {
                 Failure::new(
@@ -722,7 +722,7 @@ impl RuntimeState {
             .get(&pane_id)
             .copied()
             .or_else(|| managed.map(|agent| agent.kind))
-            .or_else(|| self.switching_agent(pane_id))?;
+            .or_else(|| self.handover_agent(pane_id))?;
         let agent = self
             .agents
             .get(&pane_id)
@@ -740,7 +740,7 @@ impl RuntimeState {
             agent,
             launch_pending: managed.is_some_and(|agent| agent.pending)
                 || self.chats.is_starting(pane_id)
-                || self.switching_agent(pane_id).is_some(),
+                || self.handover_agent(pane_id).is_some(),
             chat: self.chats.listed(pane_id),
         })
     }

@@ -246,7 +246,7 @@ fun ProblemLine(
   phase: ChatPhase.Problem,
   chat: OpenChat,
   agent: String,
-  switchBack: () -> Unit,
+  goBack: () -> Unit,
   goTo: (pane: ULong) -> Unit,
 ) {
   val pane = phase.pane
@@ -255,14 +255,14 @@ fun ProblemLine(
       ChatProblem.HELD_ELSEWHERE ->
         stringResource(if (pane != null) R.string.held_by_pane else R.string.held)
       ChatProblem.CONVERSATION_GONE -> stringResource(R.string.conversation_gone)
-      ChatProblem.SWITCH_FAILED -> stringResource(R.string.switch_failed)
+      ChatProblem.HANDOVER_FAILED -> stringResource(R.string.handover_failed)
       else -> stringResource(R.string.start_failed, agent)
     }
   val under: (@Composable () -> Unit)? =
-    if (phase.kind != ChatProblem.SWITCH_FAILED) null
+    if (phase.kind != ChatProblem.HANDOVER_FAILED) null
     else {
       {
-        TextButton(onClick = switchBack) { Text(stringResource(R.string.switch_back)) }
+        TextButton(onClick = goBack) { Text(stringResource(R.string.handover_back)) }
         TextButton(onClick = chat::goOn) { Text(stringResource(R.string.retry)) }
       }
     }

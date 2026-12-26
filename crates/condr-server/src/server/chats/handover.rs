@@ -7,7 +7,7 @@ use super::adapter::{Protocol, RecordRead};
 use super::chat::Chat;
 use super::{ChatProcess, open, stopping};
 use condr_core::chat::{ChatPhase, ChatProblemKind};
-use condr_core::protocol::{AgentSwitch, AgentSwitchProgress, Failure, Watch, kind};
+use condr_core::protocol::{Failure, Handover, HandoverProgress, Watch, kind};
 use condr_core::{
     AgentKind, AgentResume, AgentState, ChatContent, PaneContent, TerminalLaunchProbe,
 };
@@ -22,10 +22,10 @@ const QUIET: Duration = Duration::from_secs(3);
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// A Pane between its two sides.
-pub(super) struct Switching {
+pub(super) struct UnderWay {
     client: u64,
     /// `None` once its Client cancelled or left.
-    watch: Option<Watch<AgentSwitchProgress>>,
+    watch: Option<Watch<HandoverProgress>>,
     /// Whom the Pane is with, also while neither side has it.
     agent: Option<AgentKind>,
     /// The instance of the terminal that has ended for it.
@@ -52,7 +52,7 @@ impl Parked {
     }
 }
 
-/// Why a switch went no further.
+/// Why a handover went no further.
 enum Stopped {
     Cancelled,
     Failed(Failure),
@@ -91,15 +91,15 @@ fn rejected(why: impl Into<String>) -> Failure {
 }
 
 fn failed(why: impl Into<String>) -> Stopped {
-    Failure::new(kind::SWITCH_FAILED, why).into()
+    Failure::new(kind::HANDOVER_FAILED, why).into()
 }
 
-fn switches(agent: AgentKind) -> Result<(), Failure> {
+fn hands_over(agent: AgentKind) -> Result<(), Failure> {
     match agent.chat() {
         None => Err(open::no_chat(agent)),
-        Some(chat) if !chat.switches => Err(Failure::new(
+        Some(chat) if !chat.hands_over => Err(Failure::new(
             kind::CHAT_UNSUPPORTED,
-            format!("{} does not switch to or from a Chat", agent.label()),
+            format!("{} is not handed over to or from a Chat", agent.label()),
         )),
         Some(_) => Ok(()),
     }
@@ -108,8 +108,8 @@ fn switches(agent: AgentKind) -> Result<(), Failure> {
 /// Says whether the connection must close.
 pub(super) fn serve(
     requester: &Requester,
-    request: AgentSwitch,
-    watch: Watch<AgentSwitchProgress>,
+    request: Handover,
+    watch: Watch<HandoverProgress>,
 ) -> bool {
     let Some(operation) = requester.lifecycle.begin_operation() else {
         return watch.fail(stopping());
@@ -117,10 +117,10 @@ pub(super) fn serve(
     let pane = request.pane;
     {
         let mut state = requester.state.lock().or_abort();
-        if state.chats.switching.contains_key(&pane) {
-            return watch.fail(busy("the Pane switches already"));
+        if state.chats.handovers.contains_key(&pane) {
+            return watch.fail(busy("the Pane's conversation is on its way already"));
         }
-        let switching = Switching {
+        let under_way = UnderWay {
             client: requester.client_id,
             watch: Some(watch),
             agent: None,
@@ -128,9 +128,9 @@ pub(super) fn serve(
             cancelled: false,
             committed: false,
         };
-        state.chats.switching.insert(pane, switching);
+        state.chats.handovers.insert(pane, under_way);
     }
-    let switch = Switch {
+    let handing = HandingOver {
         state: Arc::clone(&requester.state),
         lifecycle: Arc::clone(&requester.lifecycle),
         pane,
@@ -139,32 +139,32 @@ pub(super) fn serve(
         let _operation = operation;
         let run = || {
             if request.to_chat {
-                switch.to_chat(request.end_others)
+                handing.to_chat(request.end_others)
             } else {
-                switch.to_terminal(request.end_others)
+                handing.to_terminal(request.end_others)
             }
         };
         let over = answer_or_fail(run, |_| Err(Failure::internal().into()));
-        switch.over(over);
+        handing.over(over);
     });
     false
 }
 
-struct Switch {
+struct HandingOver {
     state: Arc<Mutex<RuntimeState>>,
     lifecycle: Arc<ServerLifecycle>,
     pane: PaneId,
 }
 
-impl Switch {
+impl HandingOver {
     fn locked(&self) -> std::sync::MutexGuard<'_, RuntimeState> {
         self.state.lock().or_abort()
     }
 
-    fn tell(&self, step: AgentSwitchProgress) {
+    fn tell(&self, step: HandoverProgress) {
         let mut state = self.locked();
-        let switching = state.chats.switching.get_mut(&self.pane);
-        if let Some(watch) = switching.and_then(|switching| switching.watch.as_mut()) {
+        let under_way = state.chats.handovers.get_mut(&self.pane);
+        if let Some(watch) = under_way.and_then(|under_way| under_way.watch.as_mut()) {
             let _ = watch.send(step);
         }
     }
@@ -174,21 +174,21 @@ impl Switch {
         if self.lifecycle.is_stopping() {
             return Err(stopping().into());
         }
-        self.locked().switch_goes_on(self.pane)
+        self.locked().handover_goes_on(self.pane)
     }
 
     fn over(&self, over: Result<(), Stopped>) {
         let mut state = self.locked();
-        let switching = state.chats.switching.remove(&self.pane);
-        state.agent_switch_over(self.pane);
-        let watch = switching.and_then(|switching| switching.watch);
+        let under_way = state.chats.handovers.remove(&self.pane);
+        state.handover_ended(self.pane);
+        let watch = under_way.and_then(|under_way| under_way.watch);
         if let Err(Stopped::Failed(failure)) = &over {
             let pane = self.pane.as_u64();
-            tracing::info!("Pane {pane} did not switch: {}", failure.message);
+            tracing::info!("Pane {pane} was not handed over: {}", failure.message);
         }
         if let Some(watch) = watch {
             let _ = match over {
-                Ok(()) => watch.done(AgentSwitchProgress::Done),
+                Ok(()) => watch.done(HandoverProgress::Done),
                 Err(Stopped::Cancelled) => watch.end(),
                 Err(Stopped::Failed(failure)) => watch.fail(failure),
             };
@@ -251,33 +251,33 @@ impl Switch {
             if (&now.resume, instance(&now)) != (&leaving.resume, instance(&leaving)) {
                 return Err(busy("the terminal has another conversation now").into());
             }
-            state.switch_goes_on(self.pane)?;
+            state.handover_goes_on(self.pane)?;
             let instance = instance(&now);
-            state.switch_begins(self.pane, agent, instance);
+            state.handover_begins(self.pane, agent, instance);
             instance.and_then(|instance| state.terminals.take_running(self.pane, instance))
         };
-        self.tell(AgentSwitchProgress::Ending);
+        self.tell(HandoverProgress::Ending);
         let ended = match terminal {
             Some(mut terminal) => terminal.end_whole().map_err(|error| {
                 rejected(format!("something in the terminal does not end: {error}")).into()
             }),
             None => Ok(()),
         };
-        let switched = ended
+        let handed = ended
             .and_then(|()| self.wait_for_the_conversation(&leaving))
             .and_then(|()| {
                 self.commit(|state| {
-                    state.switch_goes_on(self.pane)?;
+                    state.handover_goes_on(self.pane)?;
                     Ok(state.put_chat(self.pane, &leaving.resume, directory.clone())?)
                 })
             });
-        if let Err(stopped) = switched {
+        if let Err(stopped) = handed {
             self.go_back(leaving, directory);
             return Err(stopped);
         }
         // After the Layout's event, so that no Client hears of an Agent in a Pane it lacks.
         self.locked().with_chat(self.pane, Chat::wake);
-        self.tell(AgentSwitchProgress::Starting);
+        self.tell(HandoverProgress::Starting);
         self.chat_starts()
     }
 
@@ -287,7 +287,7 @@ impl Switch {
         let mut told = false;
         while leaving.protocol.still_held(&leaving.resume.session_id) {
             if !std::mem::replace(&mut told, true) {
-                self.tell(AgentSwitchProgress::Waiting);
+                self.tell(HandoverProgress::Waiting);
             }
             let again = Instant::now() + ASK_AGAIN;
             while Instant::now() < again {
@@ -338,7 +338,7 @@ impl Switch {
                         return Ok(());
                     }
                     ChatPhase::Problem(_) => {
-                        let why = state.with_chat(self.pane, Chat::switch_failed);
+                        let why = state.with_chat(self.pane, Chat::handover_failed);
                         return Err(failed(why.unwrap_or_default()));
                     }
                     ChatPhase::Ready | ChatPhase::Stopped => return Ok(()),
@@ -350,34 +350,34 @@ impl Switch {
 
     fn to_terminal(&self, end_others: bool) -> Result<(), Stopped> {
         if self.locked().resume_again(self.pane)? {
-            self.tell(AgentSwitchProgress::Starting);
+            self.tell(HandoverProgress::Starting);
             return self.agent_appears();
         }
         let agent = self.locked().chat_in(self.pane)?.agent();
         launch::installation(&self.state, agent).map_err(Failure::from)?;
         let (resuming, process) = {
             let mut state = self.locked();
-            state.switch_goes_on(self.pane)?;
+            state.handover_goes_on(self.pane)?;
             state.chat_leaves(self.pane, end_others)?
         };
-        self.tell(AgentSwitchProgress::Ending);
+        self.tell(HandoverProgress::Ending);
         let ended = match process {
             Some(process) => process.end().map_err(|error| {
                 rejected(format!("the Chat's process does not end: {error}")).into()
             }),
             None => Ok(()),
         };
-        let switched = ended.and_then(|()| self.goes_on()).and_then(|()| {
+        let handed = ended.and_then(|()| self.goes_on()).and_then(|()| {
             self.commit(|state| {
-                state.switch_goes_on(self.pane)?;
+                state.handover_goes_on(self.pane)?;
                 Ok(state.put_terminal(self.pane, resuming)?)
             })
         });
-        if let Err(stopped) = switched {
+        if let Err(stopped) = handed {
             self.locked().release_chats(&[self.pane]);
             return Err(stopped);
         }
-        self.tell(AgentSwitchProgress::Starting);
+        self.tell(HandoverProgress::Starting);
         self.agent_appears()
     }
 
@@ -417,58 +417,58 @@ impl Switch {
 }
 
 impl RuntimeState {
-    /// The Agent of a Pane that switches, whether or not a side has it now.
-    pub(in crate::server) fn switching_agent(&self, pane: PaneId) -> Option<AgentKind> {
-        self.chats.switching.get(&pane)?.agent
+    /// The Agent of a Pane that is handed over, whether or not a side has it now.
+    pub(in crate::server) fn handover_agent(&self, pane: PaneId) -> Option<AgentKind> {
+        self.chats.handovers.get(&pane)?.agent
     }
 
-    /// What was the instance of the terminal that has ended for the Pane's switch.
-    pub(in crate::server) fn switching_terminal(&self, pane: PaneId) -> Option<u64> {
-        self.chats.switching.get(&pane)?.terminal
+    /// What was the instance of the terminal that has ended for the Pane's handover.
+    pub(in crate::server) fn handover_terminal(&self, pane: PaneId) -> Option<u64> {
+        self.chats.handovers.get(&pane)?.terminal
     }
 
-    fn switch_begins(&mut self, pane: PaneId, agent: AgentKind, terminal: Option<u64>) {
-        if let Some(switching) = self.chats.switching.get_mut(&pane) {
-            switching.agent = Some(agent);
-            switching.terminal = terminal;
+    fn handover_begins(&mut self, pane: PaneId, agent: AgentKind, terminal: Option<u64>) {
+        if let Some(under_way) = self.chats.handovers.get_mut(&pane) {
+            under_way.agent = Some(agent);
+            under_way.terminal = terminal;
         }
     }
 
     /// Whether the Pane still has its old side, which must take nothing on any more.
     pub(super) fn leaves_soon(&self, pane: PaneId) -> bool {
-        let switching = self.chats.switching.get(&pane);
-        switching.is_some_and(|switching| !switching.committed)
+        let under_way = self.chats.handovers.get(&pane);
+        under_way.is_some_and(|under_way| !under_way.committed)
     }
 
-    fn switch_goes_on(&self, pane: PaneId) -> Result<(), Stopped> {
-        match self.chats.switching.get(&pane) {
-            Some(switching) if switching.cancelled => Err(Stopped::Cancelled),
+    fn handover_goes_on(&self, pane: PaneId) -> Result<(), Stopped> {
+        match self.chats.handovers.get(&pane) {
+            Some(under_way) if under_way.cancelled => Err(Stopped::Cancelled),
             _ if self.session.pane(pane).is_none() => Err(open::no_pane(pane).into()),
             _ => Ok(()),
         }
     }
 
-    /// The Client of the watch `id` cancelled its switch: `Some` with one to end now, since
+    /// The Client of the watch `id` cancelled its handover: `Some` with one to end now, since
     /// the Pane has its new side; one that can still go back ends once it has.
-    pub(in crate::server) fn cancel_switch(
+    pub(in crate::server) fn cancel_handover(
         &mut self,
         client: u64,
         id: u64,
-    ) -> Option<Watch<AgentSwitchProgress>> {
-        let mut switches = self.chats.switching.values_mut();
-        let switching = switches.find(|switching| {
-            let watch = switching.watch.as_ref();
-            switching.client == client && watch.is_some_and(|watch| watch.id() == Some(id))
+    ) -> Option<Watch<HandoverProgress>> {
+        let mut handovers = self.chats.handovers.values_mut();
+        let under_way = handovers.find(|under_way| {
+            let watch = under_way.watch.as_ref();
+            under_way.client == client && watch.is_some_and(|watch| watch.id() == Some(id))
         })?;
-        switching.cancelled = !switching.committed;
-        switching.watch.take_if(|_| switching.committed)
+        under_way.cancelled = !under_way.committed;
+        under_way.watch.take_if(|_| under_way.committed)
     }
 
-    /// The connection closed: its switches go on, and nobody hears.
-    pub(super) fn forget_switches_of(&mut self, client: u64) {
-        for switching in self.chats.switching.values_mut() {
-            if switching.client == client
-                && let Some(watch) = switching.watch.take()
+    /// The connection closed: its handovers go on, and nobody hears.
+    pub(super) fn forget_handovers_of(&mut self, client: u64) {
+        for under_way in self.chats.handovers.values_mut() {
+            if under_way.client == client
+                && let Some(watch) = under_way.watch.take()
             {
                 watch.forget();
             }
@@ -487,7 +487,7 @@ impl RuntimeState {
             let info = self.agent_info(pane);
             let info = info.ok_or_else(|| busy("the terminal has just ended"))?;
             let agent = info.agent.kind;
-            switches(agent)?;
+            hands_over(agent)?;
             match info.agent.state {
                 AgentState::Unknown => {
                     return Err(busy(format!(
@@ -512,7 +512,7 @@ impl RuntimeState {
             let resume = self
                 .kept_conversation(pane)
                 .ok_or_else(|| Failure::new(kind::AGENT_NOT_FOUND, "no Agent runs in the Pane"))?;
-            switches(resume.kind)?;
+            hands_over(resume.kind)?;
             (resume.kind, resume.session_id)
         };
         self.not_open(agent, &session, Some(pane))?;
@@ -595,8 +595,8 @@ impl RuntimeState {
         effect.removed_terminals.extend(terminal);
         self.forget_agent_control(pane);
         self.install_chat(pane, name);
-        self.agent_switched(pane);
-        self.switch_committed(pane);
+        self.handed_over(pane);
+        self.handover_committed(pane);
         Ok(effect)
     }
 
@@ -623,10 +623,10 @@ impl RuntimeState {
         self.forget_agent(pane);
         if self.chats.contains(pane) {
             self.park_chat(pane, name.clone());
-            self.switch_committed(pane);
+            self.handover_committed(pane);
         }
         self.agent_goes_on(pane, resume.kind, name);
-        self.agent_switched(pane);
+        self.handed_over(pane);
         self.queue_resume(pane, resume, settings);
         Ok(effect)
     }
@@ -639,10 +639,10 @@ impl RuntimeState {
         })
     }
 
-    fn switch_committed(&mut self, pane: PaneId) {
-        if let Some(switching) = self.chats.switching.get_mut(&pane) {
-            switching.committed = true;
-            switching.terminal = None;
+    fn handover_committed(&mut self, pane: PaneId) {
+        if let Some(under_way) = self.chats.handovers.get_mut(&pane) {
+            under_way.committed = true;
+            under_way.terminal = None;
         }
     }
 
@@ -655,7 +655,7 @@ impl RuntimeState {
     ) -> Result<(Resuming, Option<Arc<ChatProcess>>), Failure> {
         let chat = self.chat_in(pane)?;
         let agent = chat.agent();
-        switches(agent)?;
+        hands_over(agent)?;
         let session_id = chat.leaves(end_others)?.to_owned();
         self.not_open(agent, &session_id, Some(pane))?;
         let protocol = self.chats.protocol(agent);
@@ -668,7 +668,7 @@ impl RuntimeState {
             directory: chat.directory().to_owned(),
             settings: protocol.in_terminal(&chat.settings()),
         };
-        self.switch_begins(pane, agent, None);
+        self.handover_begins(pane, agent, None);
         let process = self.with_slot(pane, |slot| {
             slot.chat.hold();
             slot.process.clone()
@@ -695,8 +695,8 @@ impl RuntimeState {
             _ => Vec::new(),
         };
         let name = self.name_to_keep(pane);
-        self.switch_begins(pane, resume.kind, None);
-        self.switch_committed(pane);
+        self.handover_begins(pane, resume.kind, None);
+        self.handover_committed(pane);
         self.agent_goes_on(pane, resume.kind, name);
         self.record_agent_resume(pane, Some(resume.clone()));
         self.queue_resume(pane, resume, settings);

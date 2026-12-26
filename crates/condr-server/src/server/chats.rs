@@ -19,6 +19,7 @@ mod entries;
 pub(super) mod fake;
 mod files;
 mod forms;
+mod handover;
 pub(super) mod images;
 mod json_file;
 #[cfg(test)]
@@ -29,7 +30,6 @@ mod process;
 mod requests;
 mod start;
 pub(crate) mod stored;
-mod switch;
 mod talk;
 mod watch;
 
@@ -65,9 +65,9 @@ pub(super) struct Chats {
     /// Those an earlier Server left of Chats that are gone.
     left_behind: Vec<Arc<ChatProcess>>,
     watches: watch::Watches,
-    switching: HashMap<PaneId, switch::Switching>,
+    handovers: HashMap<PaneId, handover::UnderWay>,
     /// The Chats whose conversations are in terminals now, in the same Panes.
-    parked: HashMap<PaneId, switch::Parked>,
+    parked: HashMap<PaneId, handover::Parked>,
     /// How long the machine was awake since the Server started.
     awake: Duration,
     ticked: Option<Instant>,
@@ -123,7 +123,7 @@ impl Chats {
             processes: Vec::new(),
             left_behind: Vec::new(),
             watches: watch::Watches::default(),
-            switching: HashMap::new(),
+            handovers: HashMap::new(),
             parked: HashMap::new(),
             awake: Duration::ZERO,
             ticked: None,
@@ -510,7 +510,7 @@ impl RuntimeState {
             };
             let mut chat = Chat::new(&content, PathBuf::new(), self.chats.now());
             chat.restore(None, stored.messages, stored.answers, false);
-            let parked = switch::Parked::new(chat, None);
+            let parked = handover::Parked::new(chat, None);
             self.chats.parked.insert(pane, parked);
         }
     }
@@ -776,7 +776,7 @@ impl RuntimeState {
     fn chat_that_stays(&self, pane: PaneId) -> Result<&Chat, Failure> {
         let chat = self.chat_in(pane)?;
         if self.leaves_soon(pane) {
-            let why = "the Pane is switching to a terminal";
+            let why = "the Pane's conversation is going to a terminal";
             return Err(Failure::new(kind::AGENT_BUSY, why));
         }
         Ok(chat)
@@ -798,7 +798,7 @@ impl RuntimeState {
         slot.chat.ended(slot.chat.generation());
         slot.chat.free();
         self.chats.keep_row(pane, &slot);
-        let parked = switch::Parked::new(slot.chat, name);
+        let parked = handover::Parked::new(slot.chat, name);
         self.chats.parked.insert(pane, parked);
     }
 
@@ -994,7 +994,7 @@ impl Chats {
 
     /// What a Chat left behind is of no use any more: its Pane closed, or has another
     /// conversation.
-    fn forget_parked(&self, pane: PaneId, parked: &switch::Parked) {
+    fn forget_parked(&self, pane: PaneId, parked: &handover::Parked) {
         self.forget_rows(pane);
         let images: Vec<String> = parked.chat.needed_images().map(str::to_owned).collect();
         let directory = self.images.clone();

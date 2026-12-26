@@ -272,10 +272,10 @@ final class LiveChatUITests: XCTestCase {
         // Not offered while the Agent is at work.
         for _ in 0..<20 {
             tap(app.navigationBars.buttons["More"].firstMatch)
-            if app.buttons["Switch to \(side)"].waitForExistence(timeout: 2) { break }
+            if app.buttons["Continue in \(side)"].waitForExistence(timeout: 2) { break }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         }
-        app.buttons["Switch to \(side)"].tap()
+        app.buttons["Continue in \(side)"].tap()
     }
 
     @MainActor func testAConversationGoesToAChatAndBack() throws {

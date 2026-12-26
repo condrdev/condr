@@ -258,7 +258,7 @@ pub struct ChatChange {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct AgentSwitch {
+pub struct Handover {
     pub pane: PaneId,
     pub to_chat: bool,
     /// End what else the terminal's shell runs, or what the Chat's Agent left running.
@@ -267,7 +267,7 @@ pub struct AgentSwitch {
 
 /// Unknown values decode to `Starting`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AgentSwitchProgress {
+pub enum HandoverProgress {
     Ending,
     /// The old side's CLI still holds the conversation.
     Waiting,

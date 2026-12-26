@@ -95,8 +95,8 @@ pub enum ChatProblemKind {
     HeldElsewhere,
     /// The CLI no longer has the conversation.
     ConversationGone,
-    /// A switch to the Chat stopped halfway.
-    SwitchFailed,
+    /// A handover to the Chat stopped halfway.
+    HandoverFailed,
 }
 
 impl ChatProblemKind {
@@ -114,7 +114,7 @@ impl ChatProblemKind {
     pub const fn can_write(self) -> bool {
         !matches!(
             self,
-            Self::HeldElsewhere | Self::ConversationGone | Self::SwitchFailed
+            Self::HeldElsewhere | Self::ConversationGone | Self::HandoverFailed
         )
     }
 }
@@ -180,7 +180,7 @@ pub struct ChatAbilities {
     /// The conversation can be compacted on request.
     pub compact: bool,
     /// The conversation can go on in a terminal.
-    pub switch: bool,
+    pub hand_over: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

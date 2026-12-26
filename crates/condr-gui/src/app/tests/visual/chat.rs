@@ -533,7 +533,7 @@ fn the_queue_stays_in_sight_where_nothing_can_be_written() {
     for kind in [
         ChatProblemKind::HeldElsewhere,
         ChatProblemKind::ConversationGone,
-        ChatProblemKind::SwitchFailed,
+        ChatProblemKind::HandoverFailed,
     ] {
         let mut sample = Sample::new();
         sample.turn(TurnOutcome::Interrupted, 5);

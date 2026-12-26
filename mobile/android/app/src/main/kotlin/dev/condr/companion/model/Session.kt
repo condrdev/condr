@@ -95,7 +95,7 @@ class Session(
   /** What is being written in each Chat opened so far, on its way once its page is gone too. */
   private val writings = HashMap<PaneRef, Writing>()
 
-  /** The Panes whose switch was given up here. */
+  /** The Panes whose handover was given up here. */
   private val givenUp = HashSet<PaneRef>()
 
   /** Every Agent's last seen status, to notice the changes worth a banner. */
@@ -349,18 +349,18 @@ class Session(
    * Moves the Pane's conversation into a Chat or into a terminal; returns once it is there, or was
    * given up here.
    */
-  suspend fun switchAgent(ref: PaneRef, toChat: Boolean, endOthers: Boolean) {
+  suspend fun handOver(ref: PaneRef, toChat: Boolean, endOthers: Boolean) {
     givenUp.remove(ref)
     try {
-      ask { switchAgent(ref.address, ref.pane, toChat, endOthers) }
+      ask { handOver(ref.address, ref.pane, toChat, endOthers) }
     } catch (failure: MobileException.Interrupted) {
       if (!givenUp.remove(ref)) throw failure
     }
   }
 
-  fun cancelSwitch(ref: PaneRef) {
+  fun cancelHandover(ref: PaneRef) {
     givenUp.add(ref)
-    client.cancelSwitch(ref.address, ref.pane)
+    client.cancelHandover(ref.address, ref.pane)
     refresh()
   }
 

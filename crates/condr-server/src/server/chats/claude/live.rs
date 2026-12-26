@@ -23,7 +23,7 @@ const FAST: &str = "fast";
 
 pub(super) struct Live {
     oldest: [u32; 3],
-    switches: bool,
+    hands_over: bool,
     start: Start,
     content: Content,
     /// The handshake is over.
@@ -94,7 +94,7 @@ impl Live {
         };
         Self {
             oldest: chat.oldest,
-            switches: chat.switches,
+            hands_over: chat.hands_over,
             content: Content::new(&start.directory, id.clone(), tasks),
             ready: false,
             problem: None,
@@ -345,7 +345,7 @@ impl Live {
             abilities: ChatAbilities {
                 steer: true,
                 compact: true,
-                switch: self.switches,
+                hand_over: self.hands_over,
             },
             modes: modes
                 .into_iter()

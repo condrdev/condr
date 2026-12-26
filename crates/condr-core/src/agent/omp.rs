@@ -26,7 +26,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         protocol: ChatProtocol::Acp(&ACP),
         args: &["acp"],
         oldest: [19, 8, 14],
-        switches: false,
+        hands_over: false,
     }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Script {

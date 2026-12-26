@@ -61,7 +61,7 @@ impl Sample {
                 abilities: ChatAbilities {
                     steer: true,
                     compact: true,
-                    switch: true,
+                    hand_over: true,
                 },
                 modes: vec![
                     choice("default", "Ask before edits"),

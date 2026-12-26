@@ -1,25 +1,25 @@
 _version: 2
-agent_switch:
+handover:
   to_chat:
-    en: Switch to Chat
-    zh-CN: 切换到对话
-    zh-TW: 切換到聊天
-    ja: チャットに切り替え
+    en: Continue in Chat
+    zh-CN: 使用对话继续会话
+    zh-TW: 使用聊天繼續對話
+    ja: チャットで会話を続ける
   to_terminal:
-    en: Switch to Terminal
-    zh-CN: 切换到终端
-    zh-TW: 切換到終端機
-    ja: ターミナルに切り替え
+    en: Continue in Terminal
+    zh-CN: 使用终端继续会话
+    zh-TW: 使用終端機繼續對話
+    ja: ターミナルで会話を続ける
   back_to_chat:
-    en: Switch Back to Chat
-    zh-CN: 换回对话
-    zh-TW: 切換回聊天
-    ja: チャットに戻す
+    en: Go Back to Chat
+    zh-CN: 回到对话
+    zh-TW: 回到聊天
+    ja: チャットに戻る
   back_to_terminal:
-    en: Switch Back to Terminal
-    zh-CN: 换回终端
-    zh-TW: 切換回終端機
-    ja: ターミナルに戻す
+    en: Go Back to Terminal
+    zh-CN: 回到终端
+    zh-TW: 回到終端機
+    ja: ターミナルに戻る
   busy:
     en: "%{agent} is at work"
     zh-CN: "%{agent} 正在工作"
@@ -47,15 +47,15 @@ agent_switch:
     ja: "%{agent}が会話を手放すのを待っています（最長90秒）"
   confirm:
     to_chat:
-      en: Switch to a chat?
-      zh-CN: 切换到对话？
-      zh-TW: 切換到聊天？
-      ja: チャットに切り替えますか？
+      en: Continue in a chat?
+      zh-CN: 使用对话继续会话？
+      zh-TW: 使用聊天繼續對話？
+      ja: チャットで会話を続けますか？
     to_terminal:
-      en: Switch to a terminal?
-      zh-CN: 切换到终端？
-      zh-TW: 切換到終端機？
-      ja: ターミナルに切り替えますか？
+      en: Continue in a terminal?
+      zh-CN: 使用终端继续会话？
+      zh-TW: 使用終端機繼續對話？
+      ja: ターミナルで会話を続けますか？
     terminal_ends:
       en: "This terminal will close with its scrollback, and what else runs in it will end: %{processes}."
       zh-CN: "这个终端会关闭，滚动历史不会保留，其中还在运行的 %{processes} 也会结束。"
@@ -67,7 +67,7 @@ agent_switch:
       zh-TW: "Agent 留在背景執行的 %{processes} 會結束。"
       ja: "Agentが実行したままの%{processes}は終了します。"
     ok:
-      en: Switch
-      zh-CN: 切换
-      zh-TW: 切換
-      ja: 切り替える
+      en: Continue
+      zh-CN: 继续
+      zh-TW: 繼續
+      ja: 続ける

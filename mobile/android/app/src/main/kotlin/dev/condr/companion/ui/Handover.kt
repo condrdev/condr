@@ -27,7 +27,7 @@ import dev.condr.companion.ui.devices.ConfirmDialog
 import kotlinx.coroutines.launch
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.PaneView
-import uniffi.condr_mobile.SwitchStep
+import uniffi.condr_mobile.HandoverStep
 
 /**
  * Moves a Pane's conversation between a terminal and a Chat (ADR 0115): how far that is, with a way
@@ -35,7 +35,7 @@ import uniffi.condr_mobile.SwitchStep
  * it.
  */
 @Composable
-fun rememberSwitching(ref: PaneRef, pane: PaneView): () -> Unit {
+fun rememberHandover(ref: PaneRef, pane: PaneView): () -> Unit {
   val stores = LocalStores.current
   val session = stores.session
   val scope = rememberCoroutineScope()
@@ -43,10 +43,10 @@ fun rememberSwitching(ref: PaneRef, pane: PaneView): () -> Unit {
   /** What else runs in the Pane, as the Server lists it. */
   var others by remember { mutableStateOf<String?>(null) }
 
-  fun switch(endOthers: Boolean) {
+  fun handOver(endOthers: Boolean) {
     scope.launch {
       try {
-        session.switchAgent(ref, toChat, endOthers)
+        session.handOver(ref, toChat, endOthers)
       } catch (failure: MobileException.OtherProcesses) {
         others = failure.message
       } catch (failure: MobileException) {
@@ -58,20 +58,20 @@ fun rememberSwitching(ref: PaneRef, pane: PaneView): () -> Unit {
     ConfirmDialog(
       title =
         stringResource(
-          if (toChat) R.string.switch_to_chat_title else R.string.switch_to_terminal_title,
+          if (toChat) R.string.handover_to_chat_title else R.string.handover_to_terminal_title,
         ),
       text =
         stringResource(
-          if (toChat) R.string.switch_ends_terminal else R.string.switch_ends_chat,
+          if (toChat) R.string.handover_ends_terminal else R.string.handover_ends_chat,
           running,
         ),
-      confirm = stringResource(R.string.switch_now),
+      confirm = stringResource(R.string.handover_now),
       dismiss = { others = null },
     ) {
-      switch(endOthers = true)
+      handOver(endOthers = true)
     }
   }
-  pane.switching?.let { step ->
+  pane.handover?.let { step ->
     val agent = pane.agent?.label.orEmpty()
     AlertDialog(
       onDismissRequest = {},
@@ -85,9 +85,9 @@ fun rememberSwitching(ref: PaneRef, pane: PaneView): () -> Unit {
           Text(
             stringResource(
               when (step) {
-                SwitchStep.ENDING -> R.string.switch_ending
-                SwitchStep.WAITING -> R.string.switch_waiting
-                SwitchStep.STARTING -> R.string.switch_starting
+                HandoverStep.ENDING -> R.string.handover_ending
+                HandoverStep.WAITING -> R.string.handover_waiting
+                HandoverStep.STARTING -> R.string.handover_starting
               },
               agent,
             ),
@@ -95,25 +95,25 @@ fun rememberSwitching(ref: PaneRef, pane: PaneView): () -> Unit {
         }
       },
       confirmButton = {
-        TextButton(onClick = { session.cancelSwitch(ref) }) {
+        TextButton(onClick = { session.cancelHandover(ref) }) {
           Text(stringResource(R.string.cancel))
         }
       },
     )
   }
-  return { switch(endOthers = false) }
+  return { handOver(endOthers = false) }
 }
 
 @Composable
-fun SwitchItem(toChat: Boolean, switch: () -> Unit) {
+fun HandoverItem(toChat: Boolean, handOver: () -> Unit) {
   DropdownMenuItem(
     text = {
-      Text(stringResource(if (toChat) R.string.switch_to_chat else R.string.switch_to_terminal))
+      Text(stringResource(if (toChat) R.string.handover_to_chat else R.string.handover_to_terminal))
     },
     leadingIcon = {
       Icon(painterResource(if (toChat) R.drawable.ic_chat else R.drawable.ic_terminal), null)
     },
-    onClick = switch,
+    onClick = handOver,
   )
 }
 

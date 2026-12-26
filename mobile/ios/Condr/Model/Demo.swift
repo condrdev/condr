@@ -658,10 +658,10 @@ nonisolated final class DemoClient: CompanionProtocol {
         if let pane = conversation.pane { return pane }
         throw MobileError.Refused(message: Self.refusal)
     }
-    func switchAgent(address: String, pane: UInt64, toChat: Bool, endOthers: Bool) throws {
+    func handOver(address: String, pane: UInt64, toChat: Bool, endOthers: Bool) throws {
         throw MobileError.Refused(message: Self.refusal)
     }
-    func cancelSwitch(address: String, pane: UInt64) {}
+    func cancelHandover(address: String, pane: UInt64) {}
 
     func removeWorktree(
         address: String, workspace: UInt64, shown: WorktreeRemoval, deleteBranch: Bool,

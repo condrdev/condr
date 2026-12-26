@@ -10,22 +10,22 @@ use condr_core::chat::{
     MessageId, Origin, RequestAnswer, plain_text,
 };
 use condr_core::protocol::{
-    AgentSwitch, AgentSwitchProgress, Caller, ChatActor, ChatChange, ChatFileQuery, ChatMessageRef,
-    ChatOpen, ChatPlace, ChatRequest as Ask, ChatSend, ChatWatch, ConversationOpen,
-    ConversationQuery, Failure,
+    Caller, ChatActor, ChatChange, ChatFileQuery, ChatMessageRef, ChatOpen, ChatPlace,
+    ChatRequest as Ask, ChatSend, ChatWatch, ConversationOpen, ConversationQuery, Failure,
+    Handover, HandoverProgress,
 };
 use condr_core::{AgentKind, WorkspaceId, absolute_path};
 
+mod handover;
 mod markdown;
 mod past;
 mod room;
 mod rows;
-mod switch;
 mod views;
 
+pub use handover::HandoverStep;
 pub use markdown::*;
 pub use past::{PastConversation, PastConversationFailure, PastConversations};
-pub use switch::SwitchStep;
 pub use views::*;
 
 use room::Received;

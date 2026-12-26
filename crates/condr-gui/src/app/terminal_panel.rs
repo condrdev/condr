@@ -1,6 +1,6 @@
 //! A terminal Pane as a GPUI Dock panel.
 
-use super::agent_switch::{switch_button, switch_item};
+use super::handover::{handover_button, handover_item};
 use super::*;
 use crate::terminal_element::TerminalScrollbar;
 use condr_core::{TerminalProgress, TerminalProgressState, TerminalScroll};
@@ -434,12 +434,12 @@ impl Render for TerminalPanel {
             });
 
         let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, PaneMenu::Terminal);
-        let (offer, switch) = self
+        let (offer, handover) = self
             .owner
             .read_with(cx, |app, cx| {
                 (
-                    app.switch_offer(key, pane_id, cx),
-                    app.render_switch(key, pane_id, &self.owner, cx),
+                    app.handover_offer(key, pane_id, cx),
+                    app.render_handover(key, pane_id, &self.owner, cx),
                 )
             })
             .unwrap_or_default();
@@ -454,7 +454,7 @@ impl Render for TerminalPanel {
                 .children(
                     offer
                         .as_ref()
-                        .map(|offer| switch_button(&self.owner, key, pane_id, offer, can_mutate)),
+                        .map(|offer| handover_button(&self.owner, key, pane_id, offer, can_mutate)),
                 )
                 .child(split_button(
                     &self.owner,
@@ -717,7 +717,7 @@ impl Render for TerminalPanel {
             )
             .child(body)
             .relative()
-            .children(switch)
+            .children(handover)
             .when(takes_drops, |this| {
                 this.child(super::pane_drop::drop_target(
                     self.owner.clone(),
@@ -770,12 +770,12 @@ pub(super) fn pane_menu(
                 .flatten();
             let (chat_owner, move_owner) = (menu_owner.clone(), menu_owner.clone());
             let offer = menu_owner
-                .read_with(cx, |app, cx| app.switch_offer(key, pane_id, cx))
+                .read_with(cx, |app, cx| app.handover_offer(key, pane_id, cx))
                 .ok()
                 .flatten();
             let menu = match offer {
                 Some(offer) => {
-                    menu.item(switch_item(&menu_owner, key, pane_id, &offer, can_mutate))
+                    menu.item(handover_item(&menu_owner, key, pane_id, &offer, can_mutate))
                 }
                 None => menu,
             };

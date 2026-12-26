@@ -793,14 +793,14 @@ class DemoClient(
     here: Boolean,
   ): ULong = conversation.pane ?: throw MobileException.Refused(REFUSAL)
 
-  override fun switchAgent(
+  override fun handOver(
     address: String,
     pane: ULong,
     toChat: Boolean,
     endOthers: Boolean,
   ): Unit = throw MobileException.Refused(REFUSAL)
 
-  override fun cancelSwitch(address: String, pane: ULong) {}
+  override fun cancelHandover(address: String, pane: ULong) {}
 
   override fun removeWorktree(
     address: String,

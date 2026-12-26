@@ -299,7 +299,7 @@ private fun DeviceStack(path: MutableList<DeviceRoute>, root: @Composable () -> 
   )
 }
 
-/** A Pane's Chat or its terminal, and the other once it has switched (ADR 0115). */
+/** A Pane's Chat or its terminal, and the other once its conversation goes on there (ADR 0115). */
 @Composable
 private fun PanePage(ref: PaneRef) {
   val pane = LocalStores.current.session.pane(ref)

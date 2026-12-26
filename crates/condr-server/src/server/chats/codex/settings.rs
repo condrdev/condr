@@ -265,7 +265,7 @@ impl InUse {
     }
 
     /// Once the lists have come.
-    pub(super) fn offer(&self, steer: bool, switch: bool) -> Option<ChatOffer> {
+    pub(super) fn offer(&self, steer: bool, hand_over: bool) -> Option<ChatOffer> {
         let (models, skills) = (self.models.as_ref()?, self.skills.as_ref()?);
         let mut modes: Vec<ChatChoice> = PRESETS
             .iter()
@@ -301,7 +301,7 @@ impl InUse {
             abilities: ChatAbilities {
                 steer,
                 compact: true,
-                switch,
+                hand_over,
             },
             modes,
             models,

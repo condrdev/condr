@@ -44,7 +44,7 @@ struct ChatPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .toolbarVisibility(.hidden, for: .tabBar)
-        .overlay { SwitchVeil(ref: ref, step: pane.switching) }
+        .overlay { HandoverVeil(ref: ref, step: pane.handover) }
         .onAppear { session.enter(ref) }
         .onDisappear { session.leave(ref) }
     }
@@ -186,8 +186,8 @@ struct ChatPage: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                if session.chat?.ref == ref, session.chat?.now?.switches == true {
-                    Button("Switch to Terminal", systemImage: "terminal") {
+                if session.chat?.ref == ref, session.chat?.now?.handsOver == true {
+                    Button("Continue in Terminal", systemImage: "terminal") {
                         session.change(ref, toChat: false)
                     }
                 }
@@ -198,7 +198,7 @@ struct ChatPage: View {
                 Image(systemName: "ellipsis")
             }
             .asksToClose(ref, pane, asking: $closing)
-            .asksToSwitch(ref)
+            .asksToHandOver(ref)
         }
     }
 }
@@ -275,7 +275,7 @@ private struct Conversation: View {
 struct ChatTrouble {
     enum Kind: Equatable {
         case trust, notInstalled, notSignedIn, tooOld, held(UInt64?), gone, startFailed
-        case switchFailed, notLoaded
+        case handoverFailed, notLoaded
     }
 
     let kind: Kind
@@ -322,8 +322,8 @@ struct ChatTrouble {
                 : localized("This conversation is open in another Pane")
         case .conversationGone:
             (kind, title) = (.gone, localized("This conversation no longer exists"))
-        case .startFailed, .switchFailed:
-            kind = problem == .switchFailed ? .switchFailed : .startFailed
+        case .startFailed, .handoverFailed:
+            kind = problem == .handoverFailed ? .handoverFailed : .startFailed
             title = localized("\(name) did not start")
         }
         detail = said
@@ -418,8 +418,8 @@ struct TroublePage: View {
                         Button("Don’t Trust") { session.closeTerminal(ref) }
                     } else if actions.terminal {
                         Button("Open Terminal") { actions.openTerminal(alerts) }
-                    } else if trouble.kind == .switchFailed {
-                        Button("Switch Back to Terminal") { session.change(ref, toChat: false) }
+                    } else if trouble.kind == .handoverFailed {
+                        Button("Go Back to Terminal") { session.change(ref, toChat: false) }
                     }
                     // Another Agent may know the folder, or be here.
                     if room.now?.empty == true { AgentMenu(ref: ref, room: room, agent: agent) }
@@ -451,8 +451,8 @@ private struct TroubleCard: View {
             session: session, router: router)
         Notice(
             title: trouble.title, detail: trouble.detail, tint: .red, action: actions.title,
-            back: trouble.kind == .switchFailed
-                ? ("Switch Back to Terminal", { session.change(ref, toChat: false) }) : nil
+            back: trouble.kind == .handoverFailed
+                ? ("Go Back to Terminal", { session.change(ref, toChat: false) }) : nil
         ) { actions.perform() }
         .accessibilityIdentifier("trouble")
     }

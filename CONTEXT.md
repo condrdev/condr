@@ -173,8 +173,12 @@ An agent CLI at work in a Pane: a process recognized inside a Terminal, or the o
 _Avoid_: Pane, blocked_on
 
 **Chat**:
-The conversation interface a Pane presents to one Agent, which Condr starts and drives through the CLI's structured protocol instead of a Terminal (ADR 0115). One Pane holds one Chat, a Workspace any number of them, and a Chat one Agent Conversation at a time, none before its first message; the Agent is fixed by that message and the directory when the Chat starts. The Server drives it, so it goes on with every Client closed, and the CLI keeps the conversation: Condr reads it and stores none of it. The same Agent Conversation can move between a Chat and a Terminal in its Pane while the Agent is idle, never in both at once. A Chat's Agent is in the Agents section, "Needs you", Tasks and notifications as any other.
+The conversation interface a Pane presents to one Agent, which Condr starts and drives through the CLI's structured protocol instead of a Terminal (ADR 0115). One Pane holds one Chat, a Workspace any number of them, and a Chat one Agent Conversation at a time, none before its first message; the Agent is fixed by that message and the directory when the Chat starts. The Server drives it, so it goes on with every Client closed, and the CLI keeps the conversation: Condr reads it and stores none of it. A Handover takes its Agent Conversation to a Terminal and back. A Chat's Agent is in the Agents section, "Needs you", Tasks and notifications as any other.
 _Avoid_: Thread, Session, Conversation
+
+**Handover**:
+The same Agent Conversation going on in its Pane's other form, from a Terminal to a Chat or from a Chat to a Terminal, only while the Agent is idle and never in both at once (ADR 0115). The interface calls it Continue in Chat and Continue in Terminal.
+_Avoid_: switch
 
 **Entry**:
 One item of a Chat: a message, an answer, a thought, a tool call, a plan, a Request, a marker of what happened between them (compacted, interrupted, model changed), or one this build does not know, which is shown by a line of plain text and never dropped (ADR 0115).
@@ -314,6 +318,7 @@ Condr's interface, on the desktop and the phone, keeps its own concepts in Engli
 | Turn | 一轮 | 一輪 | ターン |
 | Permission request, Allow, Deny | 权限请求、允许、拒绝 | 權限請求、允許、拒絕 | 許可リクエスト、許可、拒否 |
 | Plan review | 计划确认 | 計畫確認 | プランの確認 |
+| Continue in Chat, Continue in Terminal (a Handover) | 使用对话继续会话、使用终端继续会话 | 使用聊天繼續對話、使用終端機繼續對話 | チャットで会話を続ける、ターミナルで会話を続ける |
 | Past conversations | 以前的会话 | 過去的對話 | 過去の会話 |
 | Session Snapshot | Session 快照 | Session 快照 | Sessionスナップショット |
 | Invite | 邀请 | 邀請 | 招待 |

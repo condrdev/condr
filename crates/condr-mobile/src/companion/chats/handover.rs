@@ -3,9 +3,9 @@
 use super::*;
 use condr_core::ChatInterface;
 
-/// How far a switch is.
+/// How far a handover is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
-pub enum SwitchStep {
+pub enum HandoverStep {
     Ending,
     /// The old side's CLI still holds the conversation, for up to 90 seconds.
     Waiting,
@@ -18,16 +18,16 @@ impl Device {
     pub(in crate::companion) fn becomes_chat(&self, pane: PaneId) -> bool {
         self.takes_chats
             && self.model.agents().get(&pane).is_some_and(|agent| {
-                matches!(agent.kind.spec().chat, ChatInterface::Protocol(chat) if chat.switches)
+                matches!(agent.kind.spec().chat, ChatInterface::Protocol(chat) if chat.hands_over)
                     && agent.session_id.is_some()
                     && agent.state.at_prompt()
             })
     }
 
-    /// Takes in how far a switch is; false once it is over, when the answer is for the one
+    /// Takes in how far a handover is; false once it is over, when the answer is for the one
     /// who waits.
-    pub(in crate::companion) fn switching(&mut self, answer: &Answer) -> bool {
-        let Answer::SwitchAgent {
+    pub(in crate::companion) fn handover_told(&mut self, answer: &Answer) -> bool {
+        let Answer::HandOver {
             id,
             request,
             outcome,
@@ -40,15 +40,15 @@ impl Device {
             return true;
         }
         let step = match outcome {
-            Ok(AgentSwitchProgress::Ending) => SwitchStep::Ending,
-            Ok(AgentSwitchProgress::Waiting) => SwitchStep::Waiting,
-            Ok(AgentSwitchProgress::Starting) => SwitchStep::Starting,
-            Ok(AgentSwitchProgress::Done) | Err(_) => {
-                self.switches.remove(&request.pane);
+            Ok(HandoverProgress::Ending) => HandoverStep::Ending,
+            Ok(HandoverProgress::Waiting) => HandoverStep::Waiting,
+            Ok(HandoverProgress::Starting) => HandoverStep::Starting,
+            Ok(HandoverProgress::Done) | Err(_) => {
+                self.handovers.remove(&request.pane);
                 return false;
             }
         };
-        self.switches.insert(request.pane, (*id, step));
+        self.handovers.insert(request.pane, (*id, step));
         true
     }
 }
@@ -56,10 +56,10 @@ impl Device {
 #[uniffi::export]
 impl Companion {
     /// Moves the Pane's conversation into a Chat, or into a terminal, keeping the Pane.
-    /// It returns once that is done, and [`PaneView::switching`] says how far it is.
+    /// It returns once that is done, and [`PaneView::handover`] says how far it is.
     /// `end_others` ends what else runs in the Pane, which the person has seen
     /// ([`MobileError::OtherProcesses`]).
-    pub fn switch_agent(
+    pub fn hand_over(
         &self,
         address: String,
         pane: u64,
@@ -69,7 +69,7 @@ impl Companion {
         ask!(
             self.shared,
             &address,
-            Ask::SwitchAgent(AgentSwitch {
+            Ask::HandOver(Handover {
                 pane: PaneId::from_u64(pane),
                 to_chat,
                 end_others,
@@ -78,12 +78,12 @@ impl Companion {
         .map(drop)
     }
 
-    /// Stops a switch where that still leaves the Pane as it was; the one who waits for it
+    /// Stops a handover where that still leaves the Pane as it was; the one who waits for it
     /// gets [`MobileError::Interrupted`].
-    pub fn cancel_switch(&self, address: String, pane: u64) {
+    pub fn cancel_handover(&self, address: String, pane: u64) {
         let mut state = self.shared.lock();
         if let Some(device) = state.devices.get_mut(&address)
-            && let Some((id, _)) = device.switches.remove(&PaneId::from_u64(pane))
+            && let Some((id, _)) = device.handovers.remove(&PaneId::from_u64(pane))
         {
             device.send(ClientMessage::Cancel { id });
             device.waiting.remove(&id);

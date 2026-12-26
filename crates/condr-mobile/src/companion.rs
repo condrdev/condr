@@ -125,7 +125,7 @@ struct Device {
     /// The Chat this connection was last told the person looks at.
     looking: Option<PaneId>,
     /// The Panes moving between a terminal and a Chat, by the Call that moves each.
-    switches: HashMap<PaneId, (u64, chats::SwitchStep)>,
+    handovers: HashMap<PaneId, (u64, chats::HandoverStep)>,
 }
 
 impl State {
@@ -185,7 +185,7 @@ impl Device {
             takes_chats: false,
             chats: Vec::new(),
             looking: None,
-            switches: HashMap::new(),
+            handovers: HashMap::new(),
         }
     }
 
@@ -258,7 +258,7 @@ impl Device {
             link.close();
         }
         self.looking = None;
-        self.switches.clear();
+        self.handovers.clear();
         // Before those who wait hear of it: one sends its message again once its Chat has
         // caught up.
         for chat in &self.chats {
@@ -684,7 +684,7 @@ impl Companion {
                                 .filter(|chat| chat.directory != workspace.root_directory())
                                 .map(|chat| chat.directory.display().to_string()),
                             becomes_chat: device.becomes_chat(pane_id) && chat.is_none(),
-                            switching: device.switches.get(&pane_id).map(|(_, step)| *step),
+                            handover: device.handovers.get(&pane_id).map(|(_, step)| *step),
                             agent: model.agents().get(&pane_id).map(|agent| AgentView {
                                 kind: agent.kind.spec().id.to_owned(),
                                 label: agent.kind.label().to_owned(),
@@ -1245,12 +1245,12 @@ impl Shared {
                 apply_message(device, address, shown, message, &mut changes, &mut events);
             }
             Incoming::Answer(answer) => {
-                if matches!(answer, Answer::SwitchAgent { .. }) {
+                if matches!(answer, Answer::HandOver { .. }) {
                     changes.push(Change::Device {
                         address: address.to_owned(),
                     });
                 }
-                if device.switching(&answer) {
+                if device.handover_told(&answer) {
                     // It goes on.
                 } else if let Some(waiting) = device.waiting.remove(&answer.id()) {
                     let _ = waiting.send(answer);

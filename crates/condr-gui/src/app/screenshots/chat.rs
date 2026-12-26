@@ -863,9 +863,9 @@ pub(super) fn chats(
             "49-chat-start-failed",
         ),
         (
-            ChatProblemKind::SwitchFailed,
+            ChatProblemKind::HandoverFailed,
             "No answer within 30 seconds",
-            "49f-chat-switch-failed",
+            "49f-chat-handover-failed",
         ),
         (
             ChatProblemKind::HeldElsewhere,
@@ -1037,14 +1037,14 @@ pub(super) fn chats(
             .and_then(|session| session.pane(pane))
             .is_some_and(condr_core::Pane::is_terminal)
     });
-    switches(&stage, cx);
+    handovers(&stage, cx);
     stage.tell(cx, None, None);
     settle(cx, window);
 }
 
-/// The terminal side of a switch: the button, the wait for a CLI that holds the
+/// The terminal side of a handover: the button, the wait for a CLI that holds the
 /// conversation, and an Agent that did not start.
-fn switches(stage: &Stage<'_>, cx: &mut VisualTestAppContext) {
+fn handovers(stage: &Stage<'_>, cx: &mut VisualTestAppContext) {
     let (window, view, pane) = (stage.window, stage.view, stage.pane);
     let agent = |kind| AgentSnapshot {
         session_id: Some("0f3a9c1e".into()),
@@ -1059,30 +1059,30 @@ fn switches(stage: &Stage<'_>, cx: &mut VisualTestAppContext) {
         cx.notify();
     });
     settle(cx, window);
-    stage.shot(cx, "52-switch-to-chat");
-    stage.light(cx, "52-switch-to-chat-light");
+    stage.shot(cx, "52-continue-in-chat");
+    stage.light(cx, "52-continue-in-chat-light");
     update(cx, window, view, move |this, _, cx| {
-        let switches = &mut this.connection_mut(1).unwrap().switches;
-        switches.put_waiting(pane, codex);
+        let handovers = &mut this.connection_mut(1).unwrap().handovers;
+        handovers.put_waiting(pane, codex);
         cx.notify();
     });
     settle(cx, window);
-    stage.shot(cx, "52b-switch-waiting");
-    stage.light(cx, "52b-switch-waiting-light");
+    stage.shot(cx, "52b-handover-waiting");
+    stage.light(cx, "52b-handover-waiting-light");
     in_chinese(cx, window, view, |cx| {
-        stage.shot(cx, "52b-switch-waiting-zh")
+        stage.shot(cx, "52b-handover-waiting-zh")
     });
     stage.tell(cx, None, None);
     update(cx, window, view, move |this, _, cx| {
-        let switches = &mut this.connection_mut(1).unwrap().switches;
-        switches.put_failed(pane, codex, "codex did not start within 30 seconds");
+        let handovers = &mut this.connection_mut(1).unwrap().handovers;
+        handovers.put_failed(pane, codex, "codex did not start within 30 seconds");
         cx.notify();
     });
     settle(cx, window);
-    stage.shot(cx, "52c-switch-failed");
-    stage.light(cx, "52c-switch-failed-light");
+    stage.shot(cx, "52c-handover-failed");
+    stage.light(cx, "52c-handover-failed-light");
     update(cx, window, view, |this, _, cx| {
-        this.connection_mut(1).unwrap().switches = Default::default();
+        this.connection_mut(1).unwrap().handovers = Default::default();
         cx.notify();
     });
 }

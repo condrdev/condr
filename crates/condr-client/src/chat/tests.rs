@@ -377,7 +377,7 @@ fn a_problem_takes_the_page_or_the_composer_or_neither() {
         (Kind::StartFailed, false, true),
         (Kind::HeldElsewhere, false, false),
         (Kind::ConversationGone, false, false),
-        (Kind::SwitchFailed, false, false),
+        (Kind::HandoverFailed, false, false),
     ] {
         let mut model = ChatModel::default();
         model.state.phase = ChatPhase::Problem(ChatProblem::new(kind, ""));

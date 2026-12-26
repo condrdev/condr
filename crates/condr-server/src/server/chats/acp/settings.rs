@@ -144,7 +144,7 @@ impl InUse {
         }
     }
 
-    pub(super) fn offer(&self, switches: bool) -> ChatOffer {
+    pub(super) fn offer(&self, hands_over: bool) -> ChatOffer {
         let older = |choices: &Value, id: &str| -> Vec<ChatChoice> {
             let choices = choices.as_array().into_iter().flatten();
             choices.map(|value| choice(value, id)).collect()
@@ -166,7 +166,7 @@ impl InUse {
                 steer: false,
                 compact: self.compacts,
                 // The adapter sends it on, once the Turn is over.
-                switch: switches,
+                hand_over: hands_over,
             },
             modes,
             models: models

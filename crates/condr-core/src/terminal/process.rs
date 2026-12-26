@@ -34,7 +34,7 @@ fn command_line_processes(pids: &[Pid]) -> System {
 pub(super) struct ProcessShutdownState {
     #[cfg(unix)]
     pub(super) owned: Vec<OwnedProcess>,
-    /// A switch to a Chat ends it (ADR 0115): what left the session goes too, and all of it
+    /// A handover to a Chat ends it (ADR 0115): what left the session goes too, and all of it
     /// gets the time an agent CLI has to end.
     #[cfg(unix)]
     pub(super) whole: bool,

@@ -195,7 +195,7 @@ struct ConversationTests {
         let now = ChatNow(
             updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, turn: turn,
             todo: [], subagents: [], mode: nil, model: nil, effort: nil, context: nil,
-            working: false, steers: false, switches: false, takesImages: true)
+            working: false, steers: false, handsOver: false, takesImages: true)
         return conversation(order, known, texts: texts, now: now).map { item in
             switch item.body {
             case .text(let piece), .card(let piece, _): piece.spoken
@@ -624,7 +624,7 @@ nonisolated private func current(earlier: ChatEarlier) -> ChatNow {
     ChatNow(
         updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, turn: nil,
         todo: [], subagents: [], mode: nil, model: nil, effort: nil, context: nil,
-        working: false, steers: false, switches: false, takesImages: true)
+        working: false, steers: false, handsOver: false, takesImages: true)
 }
 
 /// Whose earlier pages do not come.
@@ -745,20 +745,22 @@ struct ChatSessionTests {
         let (session, client, _) = session(ScriptedChat())
         client.update { $0.askFails = .OtherProcesses(message: "vite") }
         session.change(Fixture.ref, toChat: toChat)
-        try await until { session.switches[Fixture.ref]?.stop != nil }
+        try await until { session.handovers[Fixture.ref]?.stop != nil }
         #expect(
-            session.switches[Fixture.ref]
-                == PaneSwitch(toChat: toChat, agent: "Claude", stop: .others("vite")))
+            session.handovers[Fixture.ref]
+                == PaneHandover(toChat: toChat, agent: "Claude", stop: .others("vite")))
         session.change(Fixture.ref, toChat: toChat, endOthers: true)
         try await until { client.state.withLock { $0.asked.count } == 2 }
         let side = toChat ? "chat" : "terminal"
         #expect(
-            client.state.withLock { $0.asked } == ["switch 7 \(side)", "switch 7 \(side) alone"])
+            client.state.withLock { $0.asked } == [
+                "hand over 7 \(side)", "hand over 7 \(side) alone",
+            ])
     }
 
     /// Nobody else would say that the connection ended it.
     @Test(arguments: [true, false])
-    func aSwitchThatIsCutOffIsSaidUnlessItWasGivenUp(givenUp: Bool) async throws {
+    func aHandoverThatIsCutOffIsSaidUnlessItWasGivenUp(givenUp: Bool) async throws {
         let (session, client, alerts) = session(ScriptedChat())
         client.update { $0.askFails = .Interrupted(message: "cut off") }
         session.change(Fixture.ref, toChat: true)
@@ -768,10 +770,10 @@ struct ChatSessionTests {
         #expect(alerts.error == (givenUp ? nil : "cut off"))
     }
 
-    /// Whether the Pane is on its new side tells a switch that did not begin, which is an
+    /// Whether the Pane is on its new side tells a handover that did not begin, which is an
     /// error, from an Agent that did not start there. A Chat says that itself.
     @Test(arguments: [(true, true), (true, false), (false, true), (false, false)])
-    func aSwitchThatFailsIsSaidOnce(toChat: Bool, moved: Bool) async throws {
+    func aHandoverThatFailsIsSaidOnce(toChat: Bool, moved: Bool) async throws {
         let (session, client, alerts) = session(ScriptedChat())
         client.update { state in
             state.workspaces[Fixture.address]?[0].panes[0].chat = toChat == moved
@@ -781,10 +783,10 @@ struct ChatSessionTests {
         session.change(Fixture.ref, toChat: toChat)
         try await until { session.pane(Fixture.ref)?.chat == (toChat == moved) }
         try await until { moved || alerts.error != nil }
-        try await until { toChat || !moved || session.switches[Fixture.ref]?.stop != nil }
+        try await until { toChat || !moved || session.handovers[Fixture.ref]?.stop != nil }
         #expect((alerts.error == nil) == moved)
         #expect(
-            session.switches[Fixture.ref]?.stop == (!toChat && moved ? .failed("no") : nil))
+            session.handovers[Fixture.ref]?.stop == (!toChat && moved ? .failed("no") : nil))
     }
 
     @Test func aNewChatStartsWithTheAgentLastUsedThatHasOne() async throws {

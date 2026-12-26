@@ -125,7 +125,7 @@ pub struct ChatSpec {
     pub oldest: [u32; 3],
     /// Whether a conversation may move between a terminal and a Chat: the real CLI passed
     /// the list in `docs/agents/adding-an-agent.md`.
-    pub switches: bool,
+    pub hands_over: bool,
 }
 
 /// The adapter that drives it.

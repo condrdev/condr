@@ -1,5 +1,5 @@
 //! Moving a Pane's conversation between a terminal and a Chat (ADR 0115): what the header's
-//! button and the menu send, and what a switch under way, refused or half done shows.
+//! button and the menu send, and what a handover under way, refused or half done shows.
 
 use super::layout::agent_changed;
 use super::new_chat::{calls, chat_gui, click, draw, presented, press};
@@ -8,7 +8,7 @@ use super::*;
 use crate::app::chat::sample::Sample;
 use condr_core::chat::{EntryContent, MessagePart, RequestKind, TurnOutcome};
 use condr_core::protocol::{
-    AgentSwitch, AgentSwitchProgress, Answer, ChatRequest, Failure, Request, kind,
+    Answer, ChatRequest, Failure, Handover, HandoverProgress, Request, kind,
 };
 use condr_core::{AgentState, ChatContent, PaneContent};
 use gpui_kit::Focusable as _;
@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 fn button(pane: PaneId) -> &'static str {
-    leaked_selector(format!("pane-switch-{}", pane.as_u64()))
+    leaked_selector(format!("pane-handover-{}", pane.as_u64()))
 }
 
 fn shows(window: &mut VisualTestContext, selector: &'static str) -> bool {
@@ -25,37 +25,37 @@ fn shows(window: &mut VisualTestContext, selector: &'static str) -> bool {
     window.debug_bounds(selector).is_some()
 }
 
-/// The switches sent, each with its Call's id.
-fn switches(sent: &Receiver<ClientMessage>) -> Vec<(u64, AgentSwitch)> {
+/// The handovers sent, each with its Call's id.
+fn handovers(sent: &Receiver<ClientMessage>) -> Vec<(u64, Handover)> {
     calls(sent)
         .into_iter()
         .filter_map(|call| match call.request {
-            Request::Chat(ChatRequest::SwitchAgent(request)) => Some((call.id, request)),
+            Request::Chat(ChatRequest::HandOver(request)) => Some((call.id, request)),
             _ => None,
         })
         .collect()
 }
 
-fn one_switch(sent: &Receiver<ClientMessage>, to_chat: bool, end_others: bool) -> SwitchCall {
-    let sent = switches(sent);
+fn one_handover(sent: &Receiver<ClientMessage>, to_chat: bool, end_others: bool) -> HandoverCall {
+    let sent = handovers(sent);
     let [(id, request)] = sent.as_slice() else {
-        panic!("one switch, not {sent:?}");
+        panic!("one handover, not {sent:?}");
     };
     assert_eq!((request.to_chat, request.end_others), (to_chat, end_others));
-    SwitchCall(*id, *request)
+    HandoverCall(*id, *request)
 }
 
-struct SwitchCall(u64, AgentSwitch);
+struct HandoverCall(u64, Handover);
 
-impl SwitchCall {
+impl HandoverCall {
     fn answer(
         &self,
         window: &mut VisualTestContext,
         view: &Entity<Condr>,
-        outcome: Result<AgentSwitchProgress, Failure>,
+        outcome: Result<HandoverProgress, Failure>,
     ) {
         let (id, request) = (self.0, self.1);
-        let answer = Answer::SwitchAgent {
+        let answer = Answer::HandOver {
             id,
             request,
             outcome,
@@ -133,10 +133,10 @@ fn focused(window: &mut VisualTestContext, view: &Entity<Condr>, pane: PaneId) -
     })
 }
 
-/// ADR 0115, "Switching": only an idle Agent whose conversation is known, and only one that
+/// ADR 0115, "Handing over": only an idle Agent whose conversation is known, and only one that
 /// has passed the list; the reason otherwise is on the button and in the menu.
 #[test]
-fn a_pane_is_switched_only_while_its_agent_can_be() {
+fn a_pane_is_handed_over_only_while_its_agent_can_be() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, sent) = chat_gui(&mut cx);
@@ -148,7 +148,7 @@ fn a_pane_is_switched_only_while_its_agent_can_be() {
         (AgentKind::Pi, AgentState::Idle),
     ] {
         agent_changed(window, &view, pane, agent(kind, state, Some("s")));
-        assert!(!shows(window, button(pane)), "{kind:?} does not switch");
+        assert!(!shows(window, button(pane)), "{kind:?} is not handed over");
     }
     for (state, session) in [
         (AgentState::Unknown, None),
@@ -164,14 +164,14 @@ fn a_pane_is_switched_only_while_its_agent_can_be() {
         );
         assert!(shows(window, button(pane)));
         click(window, button(pane));
-        assert_eq!(switches(&sent), [], "{state:?} {session:?}");
+        assert_eq!(handovers(&sent), [], "{state:?} {session:?}");
     }
 
     agent_changed(window, &view, pane, idle());
     click(window, button(pane));
-    let first = one_switch(&sent, true, false);
+    let first = one_handover(&sent, true, false);
     click(window, button(pane));
-    assert_eq!(switches(&sent), [], "it is under way");
+    assert_eq!(handovers(&sent), [], "it is under way");
     first.answer(
         window,
         &view,
@@ -187,10 +187,10 @@ fn a_pane_is_switched_only_while_its_agent_can_be() {
         leaked_selector(format!("terminal-pane-menu-{}", pane.as_u64())),
     );
     press(window, "down enter");
-    one_switch(&sent, true, false);
+    one_handover(&sent, true, false);
 }
 
-/// ADR 0115, "Switching": the Pane stays where it is and has the other side, with the
+/// ADR 0115, "Handing over": the Pane stays where it is and has the other side, with the
 /// keyboard in it and what was written there before.
 #[test]
 fn the_other_side_takes_the_pane_and_its_keyboard() {
@@ -204,15 +204,15 @@ fn the_other_side_takes_the_pane_and_its_keyboard() {
     assert!(focused(window, &view, pane));
 
     click(window, button(pane));
-    let to_chat = one_switch(&sent, true, false);
-    to_chat.answer(window, &view, Ok(AgentSwitchProgress::Ending));
+    let to_chat = one_handover(&sent, true, false);
+    to_chat.answer(window, &view, Ok(HandoverProgress::Ending));
     agent_changed(window, &view, pane, None);
     put(window, &view, pane, chat());
     assert!(shows(window, "chat") && !shows(window, terminal_selector(pane)));
     assert!(focused(window, &view, pane));
-    to_chat.answer(window, &view, Ok(AgentSwitchProgress::Starting));
+    to_chat.answer(window, &view, Ok(HandoverProgress::Starting));
     agent_changed(window, &view, pane, idle());
-    to_chat.answer(window, &view, Ok(AgentSwitchProgress::Done));
+    to_chat.answer(window, &view, Ok(HandoverProgress::Done));
 
     let draft = vec![MessagePart::Text("Then run".into())];
     let drafts = |window: &mut VisualTestContext| {
@@ -228,16 +228,16 @@ fn the_other_side_takes_the_pane_and_its_keyboard() {
         })
     });
     click(window, button(pane));
-    let to_terminal = one_switch(&sent, false, false);
+    let to_terminal = one_handover(&sent, false, false);
     put(window, &view, pane, shell);
     assert!(shows(window, terminal_selector(pane)) && !shows(window, "chat"));
     assert!(focused(window, &view, pane));
     assert_eq!(drafts(window), Some(draft));
-    to_terminal.answer(window, &view, Ok(AgentSwitchProgress::Done));
+    to_terminal.answer(window, &view, Ok(HandoverProgress::Done));
     assert!(window.read(|app| view.read(app).last_error.is_none()));
 }
 
-/// ADR 0115, "Switching": what else ends with the old side is said before it does.
+/// ADR 0115, "Handing over": what else ends with the old side is said before it does.
 #[test]
 fn what_would_end_with_the_old_side_is_asked_about() {
     let _serial_guard = acquire_visual_test_lock();
@@ -254,22 +254,22 @@ fn what_would_end_with_the_old_side_is_asked_about() {
             put(window, &view, pane, chat());
         }
         click(window, button(pane));
-        one_switch(&sent, to_chat, false).answer(window, &view, others());
+        one_handover(&sent, to_chat, false).answer(window, &view, others());
         assert!(window.update(|window, cx| window.has_active_dialog(cx)));
         press(window, "escape");
-        assert_eq!(switches(&sent), [], "it stays as it is");
+        assert_eq!(handovers(&sent), [], "it stays as it is");
 
         click(window, button(pane));
-        one_switch(&sent, to_chat, false).answer(window, &view, others());
+        one_handover(&sent, to_chat, false).answer(window, &view, others());
         press(window, "enter");
-        one_switch(&sent, to_chat, true).answer(window, &view, Ok(AgentSwitchProgress::Done));
+        one_handover(&sent, to_chat, true).answer(window, &view, Ok(HandoverProgress::Done));
     }
 }
 
-/// ADR 0115, "Switching": a CLI that holds the conversation is waited for, which can be
+/// ADR 0115, "Handing over": a CLI that holds the conversation is waited for, which can be
 /// cancelled, and a terminal whose Agent did not start offers Retry and the way back.
 #[test]
-fn a_switch_can_be_cancelled_and_one_half_done_goes_either_way() {
+fn a_handover_can_be_cancelled_and_one_half_done_goes_either_way() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, sent) = chat_gui(&mut cx);
@@ -278,16 +278,16 @@ fn a_switch_can_be_cancelled_and_one_half_done_goes_either_way() {
     let codex = || agent(AgentKind::Codex, AgentState::Idle, Some("0f3a9c1e"));
     agent_changed(window, &view, pane, codex());
     click(window, button(pane));
-    let waits = one_switch(&sent, true, false);
-    waits.answer(window, &view, Ok(AgentSwitchProgress::Ending));
-    assert!(!shows(window, "agent-switch-waiting"));
-    waits.answer(window, &view, Ok(AgentSwitchProgress::Waiting));
-    assert!(shows(window, "agent-switch-waiting"));
-    click(window, "agent-switch-cancel");
+    let waits = one_handover(&sent, true, false);
+    waits.answer(window, &view, Ok(HandoverProgress::Ending));
+    assert!(!shows(window, "handover-waiting"));
+    waits.answer(window, &view, Ok(HandoverProgress::Waiting));
+    assert!(shows(window, "handover-waiting"));
+    click(window, "handover-cancel");
     let cancelled = sent
         .try_iter()
         .any(|message| matches!(message, ClientMessage::Cancel { id } if id == waits.0));
-    assert!(cancelled && !shows(window, "agent-switch-waiting"));
+    assert!(cancelled && !shows(window, "handover-waiting"));
     waits.answer(
         window,
         &view,
@@ -297,43 +297,40 @@ fn a_switch_can_be_cancelled_and_one_half_done_goes_either_way() {
 
     put(window, &view, pane, chat());
     agent_changed(window, &view, pane, idle());
-    let failed = || Err(Failure::new(kind::SWITCH_FAILED, "claude: not found"));
+    let failed = || Err(Failure::new(kind::HANDOVER_FAILED, "claude: not found"));
     click(window, button(pane));
-    let to_terminal = one_switch(&sent, false, false);
+    let to_terminal = one_handover(&sent, false, false);
     agent_changed(window, &view, pane, None);
     let terminal_again = shell.clone();
     put(window, &view, pane, shell);
     to_terminal.answer(window, &view, failed());
-    assert!(shows(window, "agent-switch-failed"));
+    assert!(shows(window, "handover-failed"));
     // The person's own, which leaves nothing to be done about the other.
     agent_changed(window, &view, pane, idle());
     agent_changed(window, &view, pane, None);
-    assert!(!shows(window, "agent-switch-failed"));
+    assert!(!shows(window, "handover-failed"));
 
     put(window, &view, pane, chat());
     agent_changed(window, &view, pane, idle());
     click(window, button(pane));
-    let to_terminal = one_switch(&sent, false, false);
+    let to_terminal = one_handover(&sent, false, false);
     agent_changed(window, &view, pane, None);
     put(window, &view, pane, terminal_again);
     to_terminal.answer(window, &view, failed());
-    click(window, "agent-switch-retry");
-    let again = one_switch(&sent, false, false);
-    assert!(!shows(window, "agent-switch-failed"));
+    click(window, "handover-retry");
+    let again = one_handover(&sent, false, false);
+    assert!(!shows(window, "handover-failed"));
     again.answer(window, &view, failed());
-    click(window, "agent-switch-back");
-    let back = one_switch(&sent, true, false);
+    click(window, "handover-back");
+    let back = one_handover(&sent, true, false);
     back.answer(window, &view, failed());
-    assert!(
-        !shows(window, "agent-switch-failed"),
-        "a Chat says it itself"
-    );
+    assert!(!shows(window, "handover-failed"), "a Chat says it itself");
 }
 
-/// ADR 0115, "Switching": what Codex asks without waiting for it keeps nobody from
-/// switching, and the header hears of it from the Chat; a permission does.
+/// ADR 0115, "Handing over": what Codex asks without waiting for it keeps nobody from
+/// going on elsewhere, and the menu hears of it from the Chat; a permission does.
 #[test]
-fn a_question_that_holds_nothing_up_leaves_the_switch_open() {
+fn a_question_that_holds_nothing_up_leaves_the_handover_open() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, sent) = chat_gui(&mut cx);
@@ -394,11 +391,11 @@ fn a_question_that_holds_nothing_up_leaves_the_switch_open() {
         );
         was_open = open;
         click(window, button(pane));
-        let went = switches(&sent);
+        let went = handovers(&sent);
         assert_eq!(went.len(), usize::from(open), "{outcome:?} {blocking}");
         for (id, request) in went {
             let refused = Err(Failure::new(kind::REJECTED, "not now"));
-            SwitchCall(id, request).answer(window, &view, refused);
+            HandoverCall(id, request).answer(window, &view, refused);
         }
     }
 }

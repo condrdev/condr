@@ -35,7 +35,7 @@ final class Session {
     private(set) var screen: TerminalScreen?
     /// The Chat on screen, when that is what the shown Pane holds (ADR 0115).
     private(set) var chat: ChatRoom?
-    private(set) var switches: [PaneRef: PaneSwitch] = [:]
+    private(set) var handovers: [PaneRef: PaneHandover] = [:]
     /// What is written in each Chat and not sent, as it is stored and as it is at hand.
     private let drafts: ChatDrafts
     private var writers: [PaneRef: ChatWriter] = [:]
@@ -323,34 +323,34 @@ final class Session {
     /// Moves the Pane's conversation into a Chat, or into a terminal. `endOthers` once the
     /// person has seen what else that ends.
     func change(_ ref: PaneRef, toChat: Bool, endOthers: Bool = false) {
-        let agent = pane(ref)?.agent?.label ?? switches[ref]?.agent ?? ""
-        switches[ref] = PaneSwitch(toChat: toChat, agent: agent)
+        let agent = pane(ref)?.agent?.label ?? handovers[ref]?.agent ?? ""
+        handovers[ref] = PaneHandover(toChat: toChat, agent: agent)
         Task {
             do {
                 try await ask {
-                    try $0.switchAgent(
+                    try $0.handOver(
                         address: ref.address, pane: ref.pane, toChat: toChat, endOthers: endOthers)
                 }
             } catch MobileError.OtherProcesses(let running) {
-                switches[ref]?.stop = .others(running)
+                handovers[ref]?.stop = .others(running)
             } catch {
                 refresh()
                 let cut = if case .Interrupted? = error as? MobileError { true } else { false }
                 if pane(ref)?.chat != toChat {
-                    if !cut || switches[ref]?.givenUp != true { alerts.report(error.words) }
+                    if !cut || handovers[ref]?.givenUp != true { alerts.report(error.words) }
                 } else if !toChat, !cut {
-                    switches[ref]?.stop = .failed(error.words)
+                    handovers[ref]?.stop = .failed(error.words)
                 }  // A Chat says itself what went wrong with it.
             }
         }
     }
 
-    /// The person has read why the switch stopped.
-    func readStop(_ ref: PaneRef) { switches[ref]?.stop = nil }
+    /// The person has read why the handover stopped.
+    func readStop(_ ref: PaneRef) { handovers[ref]?.stop = nil }
 
     func cancelChange(_ ref: PaneRef) {
-        switches[ref]?.givenUp = true
-        client.cancelSwitch(address: ref.address, pane: ref.pane)
+        handovers[ref]?.givenUp = true
+        client.cancelHandover(address: ref.address, pane: ref.pane)
         refresh()
     }
 

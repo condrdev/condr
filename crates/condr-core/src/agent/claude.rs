@@ -41,7 +41,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         ],
         // From which a background subagent's permission requests arrive.
         oldest: [2, 1, 296],
-        switches: true,
+        hands_over: true,
     }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {
