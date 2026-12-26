@@ -11,6 +11,7 @@ use crate::app::chat::ChatView;
 use crate::app::chat::sample::{Sample, permission};
 use crate::app::tests::keystroke;
 use crate::app::window_view::WindowScope;
+use condr_client::chat::Received;
 use condr_core::ChatContent;
 use condr_core::GitChangeStatus;
 use condr_core::chat::{
@@ -52,7 +53,10 @@ fn show(
 }
 
 fn deliver(window: &mut VisualTestContext, chat: &Entity<ChatView>, update: ChatUpdate) {
-    chat.update(window, |chat, cx| chat.updated(update, cx).unwrap());
+    chat.update(window, |chat, cx| {
+        let (received, _) = chat.received(Ok(update), cx);
+        assert!(matches!(received, Received::Applied(_)));
+    });
 }
 
 fn draw(window: &mut VisualTestContext) {

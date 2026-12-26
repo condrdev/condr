@@ -687,7 +687,9 @@ fn cut_diffs(diffs: &mut [ToolDiff], mut room: usize) -> usize {
 mod tests {
     use super::*;
     use condr_client::chat::ChatModel;
+    use condr_core::PaneId;
     use condr_core::chat::{ToolCall, ToolCategory};
+    use condr_core::protocol::ChatPage;
 
     fn answer(id: &str, turn: &str, text: &str) -> Entry {
         Entry {
@@ -827,9 +829,15 @@ mod tests {
                     // It lost its connection, and opens the watch again where it was.
                     0 => client.cursor = Cursor::new(client.model.position()),
                     1 => {
-                        if let Some(first) = client.model.entries().first() {
-                            let (entries, turns, earlier) = conversation.page(first.order);
-                            client.model.prepend(entries, turns, earlier);
+                        if let Some(asked) = client.model.earlier_page(PaneId::from_u64(1)) {
+                            let (entries, turns, earlier) = conversation.page(asked.before);
+                            let page = ChatPage {
+                                entries,
+                                turns,
+                                earlier,
+                                void: false,
+                            };
+                            assert!(client.model.take_page(&asked, page));
                         }
                     }
                     2..6 => client.take(&conversation),

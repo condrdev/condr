@@ -1,9 +1,12 @@
 use super::*;
+use condr_client::UNREADABLE;
 use condr_core::chat::{
-    ChatAbilities, ChatOffer as Offer, ChatQueue as Queue, ChatState, Marker, MarkerKind,
-    MessageId, MessagePart, Origin, PauseReason, RequestKind, RequestOutcome, RequestState, Sender,
-    ToolCall, ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome as Ended, UserMessage,
+    ChatAbilities, ChatOffer as Offer, ChatPosition, ChatQueue as Queue, ChatState, Marker,
+    MarkerKind, MessageId, MessagePart, Origin, PauseReason, RequestKind, RequestOutcome,
+    RequestState, Sender, ToolCall, ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome as Ended,
+    UserMessage,
 };
+use condr_core::protocol::kind;
 use condr_core::{GitChangeStatus, GitDiffStat};
 
 /// What an app keeps of a Chat, by the changes it is given.
@@ -173,9 +176,13 @@ fn whole(turns: Vec<Turn>, now: Option<&str>, entries: Vec<Entry>) -> ChatUpdate
 fn open(update: ChatUpdate) -> (Content, App) {
     let mut content = Content::default();
     let mut app = App::default();
-    assert!(content.apply(update));
+    assert!(takes(&mut content, update));
     app.take(&mut content);
     (content, app)
+}
+
+fn takes(content: &mut Content, update: ChatUpdate) -> bool {
+    content.receive(Ok(update)) == Received::Applied
 }
 
 #[test]
@@ -250,15 +257,18 @@ fn only_the_blocks_an_answer_gained_are_given_again() {
             running(answer(1, "a", "t", text)),
         ],
     ));
-    assert!(content.apply(ChatUpdate {
-        caught_up: true,
-        changes: vec![EntryChange::Append {
-            id: EntryId::new("a"),
-            at: text.len() as u64,
-            text: "ee.\n\nFour.".into(),
-        }],
-        ..ChatUpdate::default()
-    }));
+    assert!(takes(
+        &mut content,
+        ChatUpdate {
+            caught_up: true,
+            changes: vec![EntryChange::Append {
+                id: EntryId::new("a"),
+                at: text.len() as u64,
+                text: "ee.\n\nFour.".into(),
+            }],
+            ..ChatUpdate::default()
+        }
+    ));
     let taken = app.take(&mut content);
     assert_eq!((taken.order, taken.rows.len()), (None, 0));
     assert_eq!(taken.grown.len(), 1);
@@ -271,11 +281,14 @@ fn only_the_blocks_an_answer_gained_are_given_again() {
     assert_eq!(*blocks, markdown::blocks("One.\n\nTwo.\n\nThree.\n\nFour."));
 
     // Put whole with the same text, it is the same blocks, and no longer runs.
-    assert!(content.apply(ChatUpdate {
-        caught_up: true,
-        changes: puts([answer(1, "a", "t", "One.\n\nTwo.\n\nThree.\n\nFour.")]),
-        ..ChatUpdate::default()
-    }));
+    assert!(takes(
+        &mut content,
+        ChatUpdate {
+            caught_up: true,
+            changes: puts([answer(1, "a", "t", "One.\n\nTwo.\n\nThree.\n\nFour.")]),
+            ..ChatUpdate::default()
+        }
+    ));
     let taken = app.take(&mut content);
     assert!(taken.rows.is_empty() && taken.grown[0].blocks.is_empty());
     assert!(matches!(
@@ -365,11 +378,14 @@ fn a_turn_that_was_cut_says_so_and_offers_to_go_on_in_one_place() {
     assert!(!content.queue().goes_on);
 
     // Once something follows it, the queue has it.
-    assert!(content.apply(ChatUpdate {
-        caught_up: true,
-        changes: puts([user(2, "later", None, "Hello")]),
-        ..ChatUpdate::default()
-    }));
+    assert!(takes(
+        &mut content,
+        ChatUpdate {
+            caught_up: true,
+            changes: puts([user(2, "later", None, "Hello")]),
+            ..ChatUpdate::default()
+        }
+    ));
     let taken = app.take(&mut content);
     assert!(matches!(
         app.row("outcome:t"),
@@ -413,15 +429,18 @@ fn the_turn_under_way_is_told_in_one_line_and_its_steps_by_its_id() {
         vec![user(0, "ask", Some("t"), "Go")],
     ));
     assert_eq!(content.now().turn.unwrap().doing, ChatDoing::Working);
-    assert!(content.apply(ChatUpdate {
-        caught_up: true,
-        changes: puts([
-            thought(1, "think", "t"),
-            running(edit(2, "one", "t", "a.rs", 1)),
-            edit(3, "two", "t", "b.rs", 1),
-        ]),
-        ..ChatUpdate::default()
-    }));
+    assert!(takes(
+        &mut content,
+        ChatUpdate {
+            caught_up: true,
+            changes: puts([
+                thought(1, "think", "t"),
+                running(edit(2, "one", "t", "a.rs", 1)),
+                edit(3, "two", "t", "b.rs", 1),
+            ]),
+            ..ChatUpdate::default()
+        }
+    ));
     let taken = app.take(&mut content);
     // Steps are the drawer's, not the conversation's.
     assert_eq!(app.order, ["entry:ask"]);
@@ -457,7 +476,7 @@ fn a_request_waits_until_its_answer_and_then_is_a_step() {
     }));
     let mut content = Content::default();
     let mut app = App::default();
-    assert!(content.apply(waiting));
+    assert!(takes(&mut content, waiting));
     let taken = app.take(&mut content);
     let requests = taken.requests.unwrap();
     assert_eq!(
@@ -478,12 +497,15 @@ fn a_request_waits_until_its_answer_and_then_is_a_step() {
         by: Some(Sender::user(Origin::Phone)),
         text: "No".into(),
     };
-    assert!(content.apply(ChatUpdate {
-        caught_up: true,
-        state: state(Some("t"), &[]),
-        changes: puts([request(1, "may-i", "t", answered)]),
-        ..ChatUpdate::default()
-    }));
+    assert!(takes(
+        &mut content,
+        ChatUpdate {
+            caught_up: true,
+            state: state(Some("t"), &[]),
+            changes: puts([request(1, "may-i", "t", answered)]),
+            ..ChatUpdate::default()
+        }
+    ));
     let taken = app.take(&mut content);
     assert_eq!(taken.requests, Some(Vec::new()));
     assert!(taken.now.unwrap().steers);
@@ -506,14 +528,14 @@ fn a_newer_servers_update_is_asked_for_again_whole_once() {
     };
     room.lock().watch = Some(2);
     assert_eq!(room.receive(2, Ok(conversation())), Received::Applied);
-    assert!(room.lock().position().is_some());
+    assert!(room.lock().model.position().is_some());
     // One of a watch given up says nothing.
     assert_eq!(room.receive(1, unreadable()), Received::Stale);
     assert_eq!(room.receive(2, unreadable()), Received::Reopen);
-    assert_eq!(room.lock().position(), None);
+    assert_eq!(room.lock().model.position(), None);
     room.lock().watch = Some(3);
     assert_eq!(room.receive(3, Ok(conversation())), Received::Applied);
-    assert!(room.lock().position().is_some());
+    assert!(room.lock().model.position().is_some());
     assert_eq!(room.receive(3, unreadable()), Received::Ended);
     assert_eq!(
         room.lock().take().now.unwrap().ended,

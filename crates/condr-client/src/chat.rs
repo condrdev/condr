@@ -6,13 +6,18 @@ mod turns;
 
 pub use turns::{ByTurn, ChangedFile, Group, goes_without_saying, is_step};
 
+use crate::{UNKNOWN_MESSAGE_WINDOW, UNREADABLE};
 use condr_core::PaneId;
 use condr_core::chat::{
     ChatOffer, ChatPosition, ChatQueue, ChatState, ChatUpdate, Entry, EntryChange, EntryId,
     MAX_CHAT_BYTES, RequestContent, Turn, TurnId,
 };
-use condr_core::protocol::{ChatRequestPart, ChatRequestPartQuery, decode_chat_request};
+use condr_core::protocol::{
+    ChatPage, ChatPageRequest, ChatRequestPart, ChatRequestPartQuery, Failure, decode_chat_request,
+    kind,
+};
 use std::collections::HashMap;
+use std::time::Instant;
 
 /// The part of a Chat a Client has: its last stretch, and as many earlier pages as were
 /// asked for.
@@ -20,6 +25,8 @@ use std::collections::HashMap;
 pub struct ChatModel {
     position: Option<ChatPosition>,
     caught_up: bool,
+    /// When the watch was last to be opened again for what could not be taken in.
+    reopened: Option<Instant>,
     /// By `order`.
     entries: Vec<Entry>,
     orders: HashMap<EntryId, i64>,
@@ -43,8 +50,17 @@ pub struct ChatChanges {
     pub offer: bool,
 }
 
-/// The Client has less of a text than the update goes on from: it opens its watch again,
-/// without a position.
+/// What the Client does next with the watch, after an update or its end.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Received {
+    Applied(ChatChanges),
+    /// It could not be taken in: the watch is opened again, which brings the whole Chat.
+    Reopen,
+    /// The watch is over, and why; one the Server did not end itself is to be cancelled.
+    Ended(String),
+}
+
+/// The Client has less of a text than the update goes on from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MissedText;
 
@@ -139,6 +155,27 @@ impl ChatModel {
             .binary_search_by_key(&order, |entry| entry.order)
     }
 
+    /// Takes in what the watch answered.
+    pub fn receive(&mut self, outcome: Result<ChatUpdate, Failure>) -> Received {
+        let changes = match outcome {
+            Ok(update) => self.apply(update).ok(),
+            Err(failure) if failure.is(kind::UNDECODABLE) => None,
+            Err(failure) => return Received::Ended(failure.message),
+        };
+        if let Some(changes) = changes {
+            return Received::Applied(changes);
+        }
+        self.position = None;
+        let again = |at: Instant| at.elapsed() >= UNKNOWN_MESSAGE_WINDOW;
+        if self.reopened.is_none_or(again) {
+            self.reopened = Some(Instant::now());
+            Received::Reopen
+        } else {
+            // A Server that sends the same again would be asked for ever.
+            Received::Ended(UNREADABLE.to_owned())
+        }
+    }
+
     pub fn apply(&mut self, update: ChatUpdate) -> Result<ChatChanges, MissedText> {
         let mut changes = ChatChanges {
             replaced: update.replace,
@@ -179,10 +216,7 @@ impl ChatModel {
                         .ok()
                         .and_then(|index| self.entries[index].growing_text_mut())
                         .filter(|grown| grown.is_char_boundary(at));
-                    let Some(grown) = grown else {
-                        self.position = None;
-                        return Err(MissedText);
-                    };
+                    let grown = grown.ok_or(MissedText)?;
                     grown.truncate(at);
                     grown.push_str(&text);
                     changes.entries.push(id);
@@ -206,23 +240,36 @@ impl ChatModel {
         Ok(changes)
     }
 
-    /// Adds an earlier page, asked for with the first Entry's order. One that is `void`
-    /// belongs to another reading and is not added.
-    pub fn prepend(&mut self, entries: Vec<Entry>, turns: Vec<Turn>, earlier: bool) {
-        for entry in entries {
+    /// Asks for the page before the first Entry here, where the Server has one.
+    pub fn earlier_page(&self, pane: PaneId) -> Option<ChatPageRequest> {
+        self.earlier.then_some(ChatPageRequest {
+            pane,
+            epoch: self.position?.epoch,
+            before: self.entries.first()?.order,
+        })
+    }
+
+    /// Adds the page `request` asked for, unless another came meanwhile or it belongs to
+    /// another reading of the conversation; whether it was added.
+    pub fn take_page(&mut self, request: &ChatPageRequest, page: ChatPage) -> bool {
+        if page.void || self.earlier_page(request.pane).as_ref() != Some(request) {
+            return false;
+        }
+        for entry in page.entries {
             // The watch may have brought a newer one meanwhile.
             if !self.orders.contains_key(&entry.id) {
                 self.put(entry);
             }
         }
         let mut known = std::mem::take(&mut self.turns);
-        for turn in turns {
+        for turn in page.turns {
             if !known.iter().any(|have| have.id == turn.id) {
                 self.turns.push(turn);
             }
         }
         self.turns.append(&mut known);
-        self.earlier = earlier;
+        self.earlier = page.earlier;
+        true
     }
 
     fn put(&mut self, entry: Entry) {

@@ -11,8 +11,8 @@ use condr_core::chat::{
 };
 use condr_core::protocol::{
     AgentSwitch, AgentSwitchProgress, Caller, ChatActor, ChatChange, ChatFileQuery, ChatMessageRef,
-    ChatOpen, ChatPageRequest, ChatPlace, ChatRequest as Ask, ChatSend, ChatWatch,
-    ConversationOpen, ConversationQuery, Failure,
+    ChatOpen, ChatPlace, ChatRequest as Ask, ChatSend, ChatWatch, ConversationOpen,
+    ConversationQuery, Failure,
 };
 use condr_core::{AgentKind, WorkspaceId, absolute_path};
 
@@ -57,7 +57,7 @@ impl Device {
             return room.end(ChatEnded::Unsupported);
         }
         content.ended = None;
-        let position = content.position();
+        let position = content.model.position();
         content.watch = self.call(Ask::WatchChat(ChatWatch {
             pane: room.pane,
             position,
@@ -409,27 +409,15 @@ impl Chat {
 
     /// Brings the page before the first row, which comes as any change does.
     pub fn load_earlier(&self) -> Result<(), MobileError> {
-        let Some((epoch, before)) = self.room.lock().first() else {
+        let Some(request) = self.room.lock().model.earlier_page(self.room.pane) else {
             return Ok(());
         };
-        let page = ask!(
-            self.shared,
-            &self.address,
-            Ask::GetChatEntries(ChatPageRequest {
-                pane: self.room.pane,
-                epoch,
-                before,
-            })
-        )?;
+        let page = ask!(self.shared, &self.address, Ask::GetChatEntries(request))?;
         {
             let mut content = self.room.lock();
-            // Another page, or another reading of the conversation, came meanwhile.
-            if page.void || content.first() != Some((epoch, before)) {
+            if !content.model.take_page(&request, page) {
                 return Ok(());
             }
-            content
-                .model
-                .prepend(page.entries, page.turns, page.earlier);
             content.regroup();
         }
         self.changed();

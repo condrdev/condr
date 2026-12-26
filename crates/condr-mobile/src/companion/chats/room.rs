@@ -4,17 +4,14 @@
 use super::markdown::{self, Markdown};
 use super::rows::{self, Row, RowContent};
 use super::views::*;
-use condr_client::chat::ChatModel;
-use condr_client::{UNKNOWN_MESSAGE_WINDOW, UNREADABLE};
+use condr_client::chat::{self, ChatModel};
 use condr_core::PaneId;
 use condr_core::chat::{
-    ChatPosition, ChatUpdate, Entry, EntryChange, EntryContent, EntryId, EntryStatus,
-    RequestContent,
+    ChatUpdate, Entry, EntryChange, EntryContent, EntryId, EntryStatus, RequestContent,
 };
-use condr_core::protocol::{Failure, kind};
+use condr_core::protocol::Failure;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
 
 /// What one open Chat has; taken after the Companion's state, never before.
 pub(in crate::companion) struct Room {
@@ -29,10 +26,6 @@ pub(super) struct Content {
     pub(super) model: ChatModel,
     /// The Call its updates answer, while the connection is up.
     pub(super) watch: Option<u64>,
-    /// What the model has is of no use to the next watch.
-    unread: bool,
-    /// When a watch was last opened again for an update that could not be read.
-    reopened: Option<Instant>,
     pub(super) ended: Option<ChatEnded>,
     left: bool,
     /// The conversation as it is now, and the answers in it.
@@ -68,7 +61,7 @@ pub(super) enum Received {
     /// Of a watch given up before.
     Stale,
     Applied,
-    /// It could not be read: the watch is to be opened again.
+    /// It could not be taken in: the watch is to be opened again.
     Reopen,
     Ended,
 }
@@ -91,29 +84,7 @@ impl Room {
         if content.watch != Some(watch) {
             return Received::Stale;
         }
-        let read = match outcome {
-            Ok(update) => content.apply(update),
-            Err(failure) if failure.is(kind::UNDECODABLE) => false,
-            Err(failure) => {
-                content.end(ChatEnded::Failed(failure.message));
-                self.settled.notify_all();
-                return Received::Ended;
-            }
-        };
-        let received = if read {
-            Received::Applied
-        } else if content
-            .reopened
-            .is_none_or(|at| at.elapsed() >= UNKNOWN_MESSAGE_WINDOW)
-        {
-            content.reopened = Some(Instant::now());
-            content.unread = true;
-            Received::Reopen
-        } else {
-            // A Server that sends the same again would be asked for ever.
-            content.end(ChatEnded::Failed(UNREADABLE.to_owned()));
-            Received::Ended
-        };
+        let received = content.receive(outcome);
         self.settled.notify_all();
         received
     }
@@ -155,20 +126,6 @@ impl Content {
         self.model.disconnected();
     }
 
-    /// What the next watch goes on from.
-    pub(super) fn position(&self) -> Option<ChatPosition> {
-        self.model.position().filter(|_| !self.unread)
-    }
-
-    /// Which reading of the conversation it has, and the order of its first Entry, when the
-    /// Server has earlier ones.
-    pub(super) fn first(&self) -> Option<(u64, i64)> {
-        let first = self.model.entries().first()?;
-        let position = self.model.position()?;
-        let earlier = self.model.has_earlier();
-        earlier.then_some((position.epoch, first.order))
-    }
-
     /// The whole of a Request that came cut, if it still waits.
     pub(super) fn put_whole(&mut self, request: EntryId, content: RequestContent) {
         if self.model.state().requests.contains(&request) {
@@ -177,12 +134,13 @@ impl Content {
         }
     }
 
-    /// Whether the update could be applied.
-    fn apply(&mut self, update: ChatUpdate) -> bool {
+    fn receive(&mut self, outcome: Result<ChatUpdate, Failure>) -> Received {
         // How far back each text goes on from; one put whole goes on from nothing.
         let mut from: HashMap<EntryId, u64> = HashMap::new();
-        let mut regroup = update.replace || update.state.is_some() || !update.turns.is_empty();
-        for change in &update.changes {
+        let mut regroup = outcome.as_ref().is_ok_and(|update| {
+            update.replace || update.state.is_some() || !update.turns.is_empty()
+        });
+        for change in outcome.iter().flat_map(|update| &update.changes) {
             match change {
                 EntryChange::Append { id, at, .. } => {
                     let from = from.entry(id.clone()).or_insert(*at);
@@ -195,8 +153,13 @@ impl Content {
             }
         }
         let requests = self.model.state().requests.clone();
-        let Ok(changes) = self.model.apply(update) else {
-            return false;
+        let changes = match self.model.receive(outcome) {
+            chat::Received::Applied(changes) => changes,
+            chat::Received::Reopen => return Received::Reopen,
+            chat::Received::Ended(reason) => {
+                self.end(ChatEnded::Failed(reason));
+                return Received::Ended;
+            }
         };
         for id in changes.entries {
             let Some(entry) = self.model.entry(&id) else {
@@ -230,12 +193,11 @@ impl Content {
             .extend(changes.turns.iter().map(ToString::to_string));
         self.changed.requests |= requests != self.model.state().requests;
         self.changed.offer |= changes.offer;
-        self.unread = false;
         self.ended = None;
         if regroup {
             self.regroup();
         }
-        true
+        Received::Applied
     }
 
     pub(super) fn regroup(&mut self) {

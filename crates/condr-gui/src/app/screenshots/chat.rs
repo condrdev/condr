@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::app::chat::sample::{Sample, permission};
+use condr_client::chat::Received;
 use condr_core::chat::{
     AllowRule, ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatQueue,
     EntryContent, EntryStatus, Marker, MarkerKind, MessageId, MessagePart, OptionMeaning, Origin,
@@ -70,7 +71,10 @@ impl Stage<'_> {
             let chat = this.chat_view(1, pane).unwrap().clone();
             chat.update(cx, |chat, cx| {
                 chat.put_image("flash", flash());
-                assert!(chat.updated(sample, cx).is_ok());
+                assert!(matches!(
+                    chat.received(Ok(sample), cx).0,
+                    Received::Applied(_)
+                ));
             });
         });
         // The form of a question is made as it is drawn, and takes the keyboard then.

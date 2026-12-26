@@ -10,12 +10,12 @@ use super::questions::Questions;
 use super::rows::{Fold, Folds, Row, difference, rows};
 use super::texts::{Places, Texts};
 use crate::app::{Condr, ConnectionKey};
-use condr_client::chat::{ChatModel, MissedText};
+use condr_client::chat::{ChatChanges, ChatModel, Received};
 use condr_core::chat::{
-    ChatUpdate, EntryChange, EntryContent, EntryId, MessageId, MessagePart, RequestContent,
-    RequestKind, Turn, TurnOutcome,
+    ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId,
+    MessagePart, RequestContent, RequestKind, Turn, TurnOutcome,
 };
-use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend};
+use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend, Failure};
 use condr_core::{AgentKind, PaneId, WorkspaceId};
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::button::Button;
@@ -209,18 +209,36 @@ impl ChatView {
         self.window == window.window_handle() && self.focus_handle.contains_focused(window, cx)
     }
 
-    /// Takes an update of the watch in. An `Err` asks for the whole Chat again.
-    pub(in crate::app) fn updated(
+    /// Takes in what the watch answered, and says where the next one goes on from.
+    pub(in crate::app) fn received(
         &mut self,
-        update: ChatUpdate,
+        outcome: Result<ChatUpdate, Failure>,
         cx: &mut Context<Self>,
-    ) -> Result<(), MissedText> {
-        let puts = update
-            .changes
-            .iter()
-            .any(|change| matches!(change, EntryChange::Put(_)));
-        let (history, sending) = (self.model.state().history.clone(), self.sending.len());
-        let changes = self.model.apply(update)?;
+    ) -> (Received, Option<ChatPosition>) {
+        let puts = outcome.as_ref().is_ok_and(|update| {
+            let mut changes = update.changes.iter();
+            changes.any(|change| matches!(change, EntryChange::Put(_)))
+        });
+        let before = (self.model.state().history.clone(), self.sending.len());
+        let received = self.model.receive(outcome);
+        match &received {
+            Received::Applied(changes) => self.updated(changes, puts, before, cx),
+            Received::Reopen => {}
+            Received::Ended(reason) => {
+                self.watch_failed = Some(reason.clone().into());
+                cx.notify();
+            }
+        }
+        (received, self.model.position())
+    }
+
+    fn updated(
+        &mut self,
+        changes: &ChatChanges,
+        puts: bool,
+        (history, sending): (ChatHistory, usize),
+        cx: &mut Context<Self>,
+    ) {
         self.watch_failed = None;
         for id in &changes.entries {
             if let Some(text) = self.model.entry(id).and_then(|entry| entry.growing_text()) {
@@ -258,13 +276,6 @@ impl ChatView {
             }
         }
         self.sync_clock(cx);
-        cx.notify();
-        Ok(())
-    }
-
-    /// The watch ended with a failure of the Server's.
-    pub(super) fn watch_ended(&mut self, reason: String, cx: &mut Context<Self>) {
-        self.watch_failed = Some(reason.into());
         cx.notify();
     }
 
@@ -459,18 +470,12 @@ impl ChatView {
 
     /// Asks for the page before the first Entry here, once.
     fn load_earlier(&mut self, cx: &mut Context<Self>) {
-        let (Some(position), Some(first)) = (self.model.position(), self.model.entries().first())
-        else {
+        let Some(page) = self.model.earlier_page(self.pane) else {
             return;
         };
-        if self.loading == Some(first.order) || self.earlier_failed.is_some() {
+        if self.loading == Some(page.before) || self.earlier_failed.is_some() {
             return;
         }
-        let page = ChatPageRequest {
-            pane: self.pane,
-            epoch: position.epoch,
-            before: first.order,
-        };
         if self.ask(ChatRequest::GetChatEntries(page), cx) {
             self.loading = Some(page.before);
         }
@@ -503,13 +508,12 @@ impl ChatView {
                 return;
             }
         };
-        if page.void {
+        if !self.model.take_page(&request, page) {
             return;
         }
         self.loading = None;
         let top = self.list.logical_scroll_top();
         let before = self.rows.len();
-        self.model.prepend(page.entries, page.turns, page.earlier);
         self.sync_rows();
         // The row that asked for it is still the first; what stood below it is what the
         // person was reading.

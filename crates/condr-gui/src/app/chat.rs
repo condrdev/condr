@@ -27,6 +27,7 @@ use self::view::ChatFacts;
 pub(super) use self::view::ChatView;
 use super::settings::{SettingPlace, SettingsPageId, SettingsTarget};
 use super::*;
+use condr_client::chat::Received;
 use condr_core::chat::{ChatUpdate, EntryId, MessagePart};
 use condr_core::protocol::{
     ChatAnswer, ChatDraft, ChatFileQuery, ChatFiles, ChatPage, ChatPageRequest, ChatRequest,
@@ -191,28 +192,20 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if !connection.chats.watch_answered(pane, id, &outcome) {
-            return;
-        }
-        let Some(view) = view else {
+        let Some(view) = view.filter(|_| connection.chats.is_watch(pane, id)) else {
             return;
         };
-        let update = match outcome {
-            Ok(update) => update,
-            Err(failure) => {
-                view.update(cx, |view, cx| view.watch_ended(failure.message, cx));
-                return;
-            }
-        };
-        let (taken, changed) = view.update(cx, |view, cx| {
+        let ((received, position), changed) = view.update(cx, |view, cx| {
             let before = view.asks_without_waiting();
-            let taken = view.updated(update, cx);
-            (taken, view.asks_without_waiting() != before)
+            let received = view.received(outcome, cx);
+            (received, view.asks_without_waiting() != before)
         });
-        if taken.is_err() {
-            connection
-                .chats
-                .watch_again(&mut connection.outbox, pane, true);
+        let chats = &mut connection.chats;
+        chats.stands_at(pane, position);
+        match received {
+            Received::Applied(_) => {}
+            Received::Reopen => chats.watch_again(&mut connection.outbox, pane),
+            Received::Ended(_) => chats.watch_ended(&connection.outbox, pane),
         }
         // The header's switch hangs on it, which is not the view's to draw.
         if changed {
@@ -346,9 +339,7 @@ impl Condr {
 
     fn watch_chat_again(&mut self, key: ConnectionKey, pane: PaneId) {
         if let Some(connection) = self.connection_mut(key) {
-            connection
-                .chats
-                .watch_again(&mut connection.outbox, pane, false);
+            connection.chats.watch_again(&mut connection.outbox, pane);
         }
     }
 

@@ -269,6 +269,88 @@ fn a_turn_cut_short_goes_on_until_a_message_follows_it() {
 }
 
 #[test]
+fn what_cannot_be_taken_in_is_asked_for_again_whole_once() {
+    let answer = |text: &str| EntryContent::Answer { text: text.into() };
+    let undecodable = || Err(Failure::new(kind::UNDECODABLE, "newer"));
+    // It goes on from text that is not here.
+    let gap = || {
+        Ok(ChatUpdate {
+            changes: vec![EntryChange::Append {
+                id: EntryId::new("a"),
+                at: 9,
+                text: "more".into(),
+            }],
+            ..ChatUpdate::default()
+        })
+    };
+    for lost in [undecodable, gap] {
+        let mut model = Told::default().entry("a", None, answer("One")).model();
+        let one = model.entries()[0].clone();
+        assert!(model.position().is_some());
+        assert_eq!(model.receive(lost()), Received::Reopen);
+        assert_eq!(model.position(), None, "which brings the whole Chat");
+        assert_eq!(model.entries().len(), 1, "what is here stays");
+        assert!(matches!(
+            model.receive(Ok(ChatUpdate {
+                replace: true,
+                changes: vec![EntryChange::Put(Box::new(one.clone()))],
+                ..ChatUpdate::default()
+            })),
+            Received::Applied(ChatChanges { replaced: true, .. })
+        ));
+        let ended = Received::Ended(UNREADABLE.to_owned());
+        assert_eq!(model.receive(lost()), ended);
+        model.reopened = Instant::now().checked_sub(UNKNOWN_MESSAGE_WINDOW);
+        assert_eq!(model.receive(lost()), Received::Reopen);
+    }
+    let gone = Failure::new("pane_not_found", "the Pane is closed");
+    assert_eq!(
+        ChatModel::default().receive(Err(gone)),
+        Received::Ended("the Pane is closed".into())
+    );
+}
+
+#[test]
+fn an_earlier_page_is_taken_once_and_only_into_the_reading_it_is_of() {
+    let pane = PaneId::from_u64(1);
+    let entry = |id: &str, order| {
+        let mut told = Told::default().entry(id, None, user());
+        let mut entry = told.entries.remove(0);
+        entry.order = order;
+        entry
+    };
+    let model = |epoch| {
+        let mut model = ChatModel::default();
+        let update = ChatUpdate {
+            position: ChatPosition { epoch, revision: 1 },
+            replace: true,
+            earlier: true,
+            changes: vec![EntryChange::Put(Box::new(entry("last", 5)))],
+            ..ChatUpdate::default()
+        };
+        model.apply(update).unwrap();
+        model
+    };
+    let page = |void| ChatPage {
+        entries: vec![entry("first", 1)],
+        void,
+        ..ChatPage::default()
+    };
+    let mut now = model(1);
+    let asked = now.earlier_page(pane).expect("there is more");
+    assert_eq!((asked.epoch, asked.before), (1, 5));
+    assert!(!now.take_page(&asked, page(true)));
+    assert!(now.take_page(&asked, page(false)));
+    assert!(!now.take_page(&asked, page(false)), "it is here already");
+    assert_eq!(now.earlier_page(pane), None, "that was the first");
+    assert_eq!(now.entries().len(), 2);
+    assert!(
+        !model(2).take_page(&asked, page(false)),
+        "it was read again"
+    );
+}
+
+#[test]
 fn a_chat_is_held_by_a_request_that_blocks_or_is_not_known_yet() {
     let waiting = |blocking| {
         let content = EntryContent::Request(request(RequestState::Waiting, blocking));

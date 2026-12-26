@@ -6,9 +6,7 @@
 use crate::app::outbox::Outbox;
 use condr_client::chat::RequestParts;
 use condr_core::PaneId;
-use condr_core::chat::{
-    ChatPosition, ChatUpdate, EntryId, MessageId, MessagePart, Origin, RequestContent,
-};
+use condr_core::chat::{ChatPosition, EntryId, MessageId, MessagePart, Origin, RequestContent};
 use condr_core::protocol::{
     Caller, ChatActor, ChatRequest, ChatRequestPart, ChatRequestPartQuery, ChatSend, ChatWatch,
     ClientMessage, Failure,
@@ -85,11 +83,8 @@ impl DeviceChats {
         self.shown = shown;
     }
 
-    /// Opens `pane`'s watch again, from the start when the Client missed some text.
-    pub(in crate::app) fn watch_again(&mut self, outbox: &mut Outbox, pane: PaneId, whole: bool) {
-        if whole {
-            self.positions.remove(&pane);
-        }
+    /// Opens `pane`'s watch again, from where this Client stands.
+    pub(in crate::app) fn watch_again(&mut self, outbox: &mut Outbox, pane: PaneId) {
         if let Some(Some(id)) = self.watches.remove(&pane) {
             outbox.send(ClientMessage::Cancel { id });
         }
@@ -106,26 +101,24 @@ impl DeviceChats {
         }
     }
 
-    /// An update or the end of the watch `id` of `pane`; whether it is the current one.
-    pub(in crate::app) fn watch_answered(
-        &mut self,
-        pane: PaneId,
-        id: u64,
-        outcome: &Result<ChatUpdate, Failure>,
-    ) -> bool {
-        if self.watches.get(&pane) != Some(&Some(id)) {
-            return false;
+    /// Whether `id` is the watch of `pane`, and not one given up before.
+    pub(in crate::app) fn is_watch(&self, pane: PaneId, id: u64) -> bool {
+        self.watches.get(&pane) == Some(&Some(id))
+    }
+
+    /// Where `pane`'s next watch goes on from; without a position it brings the whole Chat.
+    pub(in crate::app) fn stands_at(&mut self, pane: PaneId, position: Option<ChatPosition>) {
+        match position {
+            Some(position) => self.positions.insert(pane, position),
+            None => self.positions.remove(&pane),
+        };
+    }
+
+    /// `pane`'s watch is over, and opens again with a Bootstrap or a Retry.
+    pub(in crate::app) fn watch_ended(&mut self, outbox: &Outbox, pane: PaneId) {
+        if let Some(Some(id)) = self.watches.insert(pane, None) {
+            outbox.send(ClientMessage::Cancel { id });
         }
-        match outcome {
-            Ok(update) => {
-                self.positions.insert(pane, update.position);
-            }
-            Err(failure) => {
-                tracing::debug!(%failure, "a Chat's watch ended");
-                self.watches.insert(pane, None);
-            }
-        }
-        true
     }
 
     /// Sends `message`, now or once the connection is back.
@@ -224,8 +217,7 @@ mod tests {
     use crate::app::outbox::Outbox;
     use condr_core::PaneId;
     use condr_core::chat::{
-        ChatPosition, ChatUpdate, EntryId, MessageId, MessagePart, RequestContent, RequestKind,
-        RequestState,
+        ChatPosition, EntryId, MessageId, MessagePart, RequestContent, RequestKind, RequestState,
     };
     use condr_core::protocol::{
         Call, ChatRequest, ChatRequestPart, ChatSend, ClientMessage, Failure, Request,
@@ -253,13 +245,6 @@ mod tests {
         }
     }
 
-    fn update(epoch: u64, revision: u64) -> ChatUpdate {
-        ChatUpdate {
-            position: ChatPosition { epoch, revision },
-            ..ChatUpdate::default()
-        }
-    }
-
     #[test]
     fn a_chat_is_watched_while_on_screen_and_again_from_where_the_client_stands() {
         let (mut outbox, outgoing) = Outbox::connected();
@@ -277,7 +262,12 @@ mod tests {
         let (id, request) = call(&messages[0]);
         assert!(matches!(request, ChatRequest::WatchChat(watch) if watch.position.is_none()));
 
-        assert!(chats.watch_answered(pane, id, &Ok(update(9, 3))));
+        let position = Some(ChatPosition {
+            epoch: 9,
+            revision: 3,
+        });
+        assert!(chats.is_watch(pane, id));
+        chats.stands_at(pane, position);
         chats.watch(&mut outbox, panes(&[4]));
         assert!(sent(&outgoing).is_empty(), "a watch is opened once");
 
@@ -287,7 +277,7 @@ mod tests {
             [ClientMessage::Cancel { id: cancelled }] if cancelled == id
         ));
         assert!(
-            !chats.watch_answered(pane, id, &Ok(update(9, 4))),
+            !chats.is_watch(pane, id),
             "a late update of a cancelled watch is not applied"
         );
 
@@ -298,10 +288,6 @@ mod tests {
             ChatRequest::WatchChat(watch) => watch.position,
             other => panic!("a watch, not {other:?}"),
         };
-        let position = Some(ChatPosition {
-            epoch: 9,
-            revision: 3,
-        });
         assert_eq!(from(request), position);
 
         // A Bootstrap on the same connection, and one after a reconnect.
@@ -315,9 +301,20 @@ mod tests {
         assert_eq!(from(call(&sent(&outgoing)[0]).1), position);
 
         // Text went missing: whole again.
-        chats.watch_again(&mut outbox, pane, true);
+        chats.stands_at(pane, None);
+        chats.watch_again(&mut outbox, pane);
         let messages = sent(&outgoing);
         assert_eq!(from(call(&messages[1]).1), None);
+
+        // One that is over opens again only with a Bootstrap or a Retry.
+        chats.watch_ended(&outbox, pane);
+        chats.watch(&mut outbox, panes(&[4]));
+        assert!(matches!(
+            sent(&outgoing)[..],
+            [ClientMessage::Cancel { .. }]
+        ));
+        chats.watch_again(&mut outbox, pane);
+        assert_eq!(sent(&outgoing).len(), 1);
     }
 
     #[test]
