@@ -72,17 +72,7 @@ pub(in crate::app) fn status_badge(status: SidebarStatusVisual, cx: &App) -> Opt
                 .text_color(color)
                 .into_any_element(),
         ),
-        // A fade needs a sprite, which only an SVG paints.
-        _ if status.key == "working" => Some(
-            fading(
-                svg()
-                    .data(DOT)
-                    .size(px(6.))
-                    .flex_shrink_0()
-                    .text_color(color),
-            )
-            .into_any_element(),
-        ),
+        _ if status.key == "working" => Some(working_dot(color).into_any_element()),
         _ => Some(
             div()
                 .size(px(6.))
@@ -91,6 +81,12 @@ pub(in crate::app) fn status_badge(status: SidebarStatusVisual, cx: &App) -> Opt
                 .into_any_element(),
         ),
     }
+}
+
+/// The dot of what is at work. A fade needs a sprite, which only an SVG paints.
+pub(in crate::app) fn working_dot(color: Hsla) -> Svg {
+    let dot = svg().data(DOT).size(px(6.)).flex_shrink_0();
+    fading(dot.text_color(color))
 }
 
 /// A filled circle as wide as its box, the badge's dot.

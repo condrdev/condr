@@ -5,15 +5,17 @@
 
 use super::composer::Composer;
 use super::device::BY;
+use super::folds::Folds;
 use super::images::ChatImages;
 use super::questions::Questions;
-use super::rows::{Fold, Folds, Row, difference, rows};
+use super::reveal::Reveal;
+use super::rows::{Row, difference, rows};
 use super::texts::{Places, Texts};
 use crate::app::{Condr, ConnectionKey};
 use condr_client::chat::{ChatChanges, ChatModel, Received};
 use condr_core::chat::{
     ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId,
-    MessagePart, RequestContent, RequestKind, Turn, TurnOutcome,
+    MessagePart, RequestContent, RequestKind, Turn, TurnId, TurnOutcome,
 };
 use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend, Failure};
 use condr_core::{AgentKind, PaneId, WorkspaceId};
@@ -74,9 +76,9 @@ pub(in crate::app) struct ChatView {
     pub(super) model: ChatModel,
     pub(super) texts: Texts,
     pub(super) images: ChatImages,
-    rows: Vec<Row>,
-    list: ListState,
-    folds: Folds,
+    pub(super) rows: Vec<Row>,
+    pub(super) list: ListState,
+    pub(super) folds: Folds,
     /// Text is selected, so the conversation stays where it is.
     held: bool,
     /// The first Entry here when an earlier page was asked for.
@@ -241,9 +243,17 @@ impl ChatView {
             changes.any(|change| matches!(change, EntryChange::Put(_)))
         });
         let before = (self.model.state().history.clone(), self.sending.len());
+        let ran = self.running_turn().map(|turn| turn.id.clone());
         let received = self.model.receive(outcome);
         match &received {
-            Received::Applied(changes) => self.updated(changes, puts, before, cx),
+            Received::Applied(changes) => {
+                let completed = ran.filter(|id| {
+                    let turn = self.model.turn(id);
+                    !changes.replaced
+                        && turn.is_some_and(|turn| turn.outcome == TurnOutcome::Completed)
+                });
+                self.updated(changes, puts, before, completed, cx)
+            }
             Received::Reopen => {}
             Received::Ended(reason) => {
                 self.watch_failed = Some(reason.clone().into());
@@ -258,6 +268,7 @@ impl ChatView {
         changes: &ChatChanges,
         puts: bool,
         (history, sending): (ChatHistory, usize),
+        completed: Option<TurnId>,
         cx: &mut Context<Self>,
     ) {
         self.watch_failed = None;
@@ -279,7 +290,9 @@ impl ChatView {
         }
         self.settle_sending();
         // Text grows within its row, and the rest of the state has none.
-        if changes.replaced
+        if let Some(turn) = completed {
+            self.turn_completed(turn, cx);
+        } else if changes.replaced
             || puts
             || !changes.turns.is_empty()
             || self.model.state().history != history
@@ -323,21 +336,34 @@ impl ChatView {
             .retain(|sending| !sending.answered && !is_shown(model, sending.id));
     }
 
+    pub(super) fn make_rows(&self) -> Vec<Row> {
+        let shown = self.sending.iter().filter(|sending| !sending.queued);
+        let sending: Vec<MessageId> = shown.map(|sending| sending.id).collect();
+        rows(&self.model, &self.folds, &sending)
+    }
+
     /// Makes the rows again and hands the list where they differ.
-    fn sync_rows(&mut self) {
-        let sending: Vec<MessageId> = self
-            .sending
-            .iter()
-            .filter(|sending| !sending.queued)
-            .map(|sending| sending.id)
-            .collect();
+    pub(super) fn sync_rows(&mut self) {
         #[cfg(feature = "test-support")]
         {
             self.rows_made += 1;
         }
-        let new = rows(&self.model, &self.folds, &sending);
+        let mut new = self.make_rows();
+        new.retain(|row| self.is_drawn(row));
         if let Some((range, count)) = difference(&self.rows, &new) {
+            let mut top = self.list.logical_scroll_top();
+            let held = range.contains(&top.item_ix) && !self.list.is_following_tail();
             self.list.splice(range, count);
+            // The list goes to the first row of what was replaced; the one at the top may
+            // still be there.
+            let entries = self.rows.get(top.item_ix).map(Row::entries);
+            if held
+                && let Some(entries) = entries.filter(|entries| !entries.is_empty())
+                && let Some(ix) = new.iter().position(|row| row.entries() == entries)
+            {
+                top.item_ix = ix;
+                self.list.scroll_to(top);
+            }
         }
         self.rows = new;
     }
@@ -547,14 +573,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Opens or closes a Turn's steps or one step, which stays where it is on the screen.
-    pub(super) fn toggle(&mut self, fold: Fold, open: bool, cx: &mut Context<Self>) {
-        self.folds.set(fold.clone(), open);
-        self.list.pause_following_tail();
-        self.sync_rows();
-        cx.notify();
-    }
-
     /// Goes to the end and stays there as it grows.
     pub(super) fn follow(&mut self, cx: &mut Context<Self>) {
         self.held = false;
@@ -619,6 +637,7 @@ impl ChatView {
         self.rows_built.push(ix);
         let gap = gap(ix.checked_sub(1).and_then(|ix| self.rows.get(ix)), &row);
         let last = ix + 1 == self.rows.len();
+        let shown = self.row_shown(&row);
         let row = match row {
             Row::Earlier => {
                 if self.model.has_earlier() {
@@ -635,8 +654,9 @@ impl ChatView {
                 entries,
                 depth,
                 open,
+                at_work,
                 told,
-            } => self.render_step(&entries, depth, open, told, window, cx),
+            } => self.render_step(&entries, depth, open, at_work, told, window, cx),
             Row::Request { id, open } => self.render_request(&id, open, window, cx),
             Row::Marker(id) => self.render_marker(&id, cx),
             Row::Unknown(id) => self.render_unknown(&id, cx),
@@ -648,10 +668,17 @@ impl ChatView {
             } => self.render_outcome(&turn, goes_on, marker.as_ref(), cx),
             Row::Running(turn) => self.render_running(&turn, cx),
         };
-        self.column(row, window)
+        let row = self
+            .column(row, window)
             .pt(rems(gap))
-            .when(last, |this| this.pb(rems(1.5)))
-            .into_any_element()
+            .when(last, |this| this.pb(rems(1.5)));
+        match shown {
+            Some(shown) => {
+                let id = SharedString::from(format!("chat-row-{}", self.rows[ix].key()));
+                Reveal::new(id, shown, row).into_any_element()
+            }
+            None => row.into_any_element(),
+        }
     }
 
     /// There is more below, which new text does not scroll to.
@@ -828,6 +855,7 @@ impl Render for ChatView {
             self.renders += 1;
         }
         self.hold_selection(window, cx);
+        self.advance_fold(window, cx);
         self.settle_composer(window, cx);
         self.sync_page_focus(window, cx);
         self.sync_questions(window, cx);

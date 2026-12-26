@@ -3,9 +3,10 @@
 //! it ended, and the lines between.
 
 use super::device::actor;
-use super::rows::Fold;
+use super::folds::Fold;
 use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
+use crate::app::left_sidebar::working_dot;
 use crate::widgets::format::file_size_text;
 use crate::widgets::git_marks::diff_stat;
 use crate::widgets::problem_box::{Tone, problem_box};
@@ -634,11 +635,13 @@ impl ChatView {
             .map(duration_text);
         self.dim_line(cx)
             .debug_selector(|| "chat-running".into())
+            // As a step's line.
+            .gap_2()
             .pt_1()
             .child(if self.model.is_held() {
                 Icon::new(Glyph::Clock).size_3p5().into_any_element()
             } else {
-                spinner(cx.theme().warning).size_3p5().into_any_element()
+                running_mark(cx)
             })
             .children(took)
             .into_any_element()
@@ -651,6 +654,16 @@ fn separator(text: String) -> AnyElement {
         .with_variant(MarkerVariant::Separator)
         .content(MarkerContent::new().text(text))
         .text_xs()
+        .into_any_element()
+}
+
+/// The sidebar's dot of an Agent at work, in an icon's place.
+pub(super) fn running_mark(cx: &App) -> AnyElement {
+    h_flex()
+        .size_3p5()
+        .flex_none()
+        .justify_center()
+        .child(working_dot(cx.theme().warning))
         .into_any_element()
 }
 

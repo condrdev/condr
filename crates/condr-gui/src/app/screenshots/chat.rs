@@ -302,6 +302,66 @@ fn working(chinese: bool) -> Sample {
     sample
 }
 
+/// Commands one after another, with something said between them. The last is at work while
+/// `at_work`, else the Turn is done.
+fn commands(chinese: bool, at_work: bool) -> Sample {
+    let say = |english: &'static str, chinese_text| if chinese { chinese_text } else { english };
+    let mut sample = Sample::new();
+    let outcome = if at_work {
+        TurnOutcome::Running
+    } else {
+        TurnOutcome::Completed
+    };
+    sample.turn(outcome, 20);
+    sample.user(say(
+        "Which version of Swagger does the project use?",
+        "项目用的什么版本的 swagger",
+    ));
+    let run = |sample: &mut Sample, command: &str, output: &str, exit| {
+        let entry = sample.tool(ToolCategory::Run, command, |tool| {
+            (tool.output, tool.exit_code) = (output.into(), Some(exit));
+        });
+        entry.ended_at = entry.at.map(|at| at + 3_000);
+        if exit != 0 {
+            entry.status = EntryStatus::Failed;
+        }
+    };
+    let grep = "grep -rniE 'springdoc|swagger|openapi|knife4j' --include=pom.xml --include=*.yml";
+    run(
+        &mut sample,
+        grep,
+        "zsh: no matches found: --include=*.yml",
+        1,
+    );
+    sample.thought("The glob has to be quoted.");
+    sample.answer(say(
+        "zsh expanded the glob, so grep did not run. Once more, with quotes.",
+        "zsh 把没加引号的 glob 展开了，grep 没跑成，加引号重跑。",
+    ));
+    let git = "git grep -niE 'springdoc|swagger|openapi|knife4j' -- '*pom.xml' '*.yml' '*.yaml'";
+    let found = "framework/pom.xml:27: <springdoc.version>3.3.0</springdoc.version>";
+    run(&mut sample, git, found, 0);
+    sample.thought("The version is a property.");
+    let sed = "sed -n 90,105p framework/src/main/resources/defaults.yml; echo ---; sed -n 10,30p \
+               service/src/main/resources/application.yml; echo ---; git log --oneline -5 -- \
+               framework/pom.xml service/src/main/resources/application.yml | cut -c1-120";
+    run(
+        &mut sample,
+        sed,
+        "springdoc:\n  api-docs:\n    enabled: true",
+        0,
+    );
+    if at_work {
+        sample.entries.last_mut().unwrap().status = EntryStatus::Running;
+    } else {
+        sample.answer(say(
+            "It uses **springdoc-openapi 3.3.0**, set in `framework/pom.xml:27`.",
+            "项目用的是 **springdoc-openapi 3.3.0**，版本定义在 `framework/pom.xml:27`。",
+        ));
+    }
+    sample
+}
+
 fn queued(sample: &mut Sample, messages: &[(&str, Sender)], paused: Option<PauseReason>) {
     sample.queue = ChatQueue {
         messages: messages
@@ -768,6 +828,26 @@ pub(super) fn chats(
     });
     update(cx, window, view, |this, window, cx| {
         this.toggle_sidebar(window, cx)
+    });
+
+    // Commands at work, and what they open on once they are done.
+    stage.show(cx, &commands(false, true));
+    stage.shot(cx, "42d-chat-commands");
+    stage.light(cx, "42d-chat-commands-light");
+    stage.show(cx, &commands(true, true));
+    in_chinese(cx, window, view, |cx| {
+        stage.shot(cx, "42d-chat-commands-zh")
+    });
+    let done_commands = commands(true, false);
+    let turn = done_commands.turns[0].id.clone();
+    stage.show(cx, &done_commands);
+    in_chinese(cx, window, view, |cx| {
+        stage.shot(cx, "42e-chat-commands-done-zh");
+        stage.chat(cx, |chat, cx| {
+            chat.open_for_picture(turn, &["e5"], &["e5"], cx)
+        });
+        settle(cx, window);
+        stage.shot(cx, "42f-chat-commands-open-zh");
     });
 
     // A finished Turn, its steps folded.

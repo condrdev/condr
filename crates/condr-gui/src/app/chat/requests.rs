@@ -5,7 +5,8 @@
 
 use super::device::BY;
 use super::entries::{chevron, cut_note, sender_name};
-use super::rows::Fold;
+use super::folds::Fold;
+use super::reveal::Reveal;
 use super::steps::{diff_box, output_box};
 use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
@@ -358,8 +359,9 @@ impl ChatView {
         };
         let id = &entry.id;
         let fold = Fold::Step(id.clone());
+        let shown = self.folds.shown(&fold, open);
         let mut body = Vec::new();
-        if open {
+        if shown > 0. {
             body = self.request_body(id, &request.kind, window, cx);
             body.extend(entry.cut.map(|cut| cut_note(cut, cx)));
         }
@@ -391,15 +393,15 @@ impl ChatView {
             .min_w_0()
             .child(row)
             .when(!body.is_empty(), |this| {
-                this.child(
-                    v_flex()
-                        .w_full()
-                        .min_w_0()
-                        .pt_1p5()
-                        .pl(rems(super::entries::INDENT))
-                        .gap_1p5()
-                        .children(body),
-                )
+                let id = SharedString::from(format!("chat-answered-body-{id}"));
+                let body = v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .pt_1p5()
+                    .pl(rems(super::entries::INDENT))
+                    .gap_1p5()
+                    .children(body);
+                this.child(Reveal::new(id, shown, body))
             })
             .into_any_element()
     }

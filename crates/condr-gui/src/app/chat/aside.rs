@@ -1,9 +1,9 @@
 //! The Agent's to-do list and its subagents at work (ADR 0115): a card at the right of a wide
 //! Pane, small tags over the composer in a narrower one.
 
+use super::entries::running_mark;
 use super::steps::{todo_count, todo_list};
 use super::view::ChatView;
-use crate::widgets::spinner::spinner;
 use condr_core::chat::{RunningSubagent, TodoItem};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::Button;
@@ -159,7 +159,7 @@ fn subagent_list(subagents: &[RunningSubagent], cx: &App) -> AnyElement {
             h_flex()
                 .min_w_0()
                 .gap_2()
-                .child(spinner(cx.theme().warning).size_3p5())
+                .child(running_mark(cx))
                 .child(div().min_w_0().truncate().child(subagent.title.clone()))
         }))
         .into_any_element()

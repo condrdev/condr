@@ -1,21 +1,23 @@
-//! What an Agent did, a row for each step (ADR 0115): thoughts, reads and searches beside
-//! one another share one. A row opens on what the step was given and what came of it, a
-//! diff for an edit, and the step at work is open on its output as it grows.
+//! What an Agent did (ADR 0115): an edit and a subagent have a row each, what else stands
+//! side by side shares one. While the Agent is at it a row says so and, on two lines at
+//! most, what the present step works on; then it is one line. It opens on its steps, and a
+//! step on what it was given and what came of it, a diff for an edit.
 
-use super::entries::{INDENT, chevron, cut_note, duration_text, now_ms, path_text};
-use super::rows::Fold;
+use super::entries::{INDENT, chevron, cut_note, duration_text, now_ms, path_text, running_mark};
+use super::folds::Fold;
+use super::reveal::Reveal;
+use super::rows::shares_row;
 use super::texts::{Places, TextKey, Texts, markdown_view};
 use super::view::ChatView;
 use crate::app::diff_pane::patch_text;
 use crate::widgets::git_marks::diff_stat;
-use crate::widgets::spinner::spinner;
 use condr_core::GitDiffStat;
 use condr_core::chat::{
     Entry, EntryContent, EntryId, EntryStatus, TodoItem, TodoStatus, ToolCall, ToolCategory,
     ToolDiff,
 };
 use gpui_kit::assets::IconName as Glyph;
-use gpui_kit::base::SelectableText;
+use gpui_kit::base::{SelectableText, spring};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -23,6 +25,8 @@ use gpui_kit::*;
 use rust_i18n::t;
 use std::borrow::Cow;
 
+/// How much of what the present step works on is looked at, more than its lines hold.
+const NOW_LENGTH: usize = 400;
 /// The most of an output that is shown before it scrolls by itself, in rems.
 const OUTPUT_MAX_HEIGHT: f32 = 12.;
 
@@ -37,12 +41,14 @@ struct StepLine {
 }
 
 impl ChatView {
-    /// `told` is `Row::Step`'s.
+    /// `at_work` and `told` are `Row::Step`'s.
+    #[expect(clippy::too_many_arguments, reason = "they are the row's")]
     pub(super) fn render_step(
         &mut self,
         ids: &[EntryId],
         depth: u8,
         open: bool,
+        at_work: bool,
         told: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -51,46 +57,90 @@ impl ChatView {
         let Some(first) = entries.first() else {
             return div().into_any_element();
         };
+        let key = SharedString::from(format!("chat-step-{}", first.id));
         let fold = Fold::Step(first.id.clone());
-        let theme = cx.theme();
-        let hover = theme.foreground;
-        let line = match entries.as_slice() {
-            [entry] => self.step_line(entry, cx),
-            entries => self.group_line(entries, cx),
-        };
-        let row = line
-            .id(SharedString::from(format!("chat-step-{}", first.id)))
+        // One more may come to share the row, where this one is open as it is here.
+        let alone = (ids.len() == 1).then(|| Fold::Part(first.id.clone()));
+        let hover = cx.theme().foreground;
+        let row = self
+            .row_line(&entries, at_work, cx)
+            .id(key.clone())
             .debug_selector(|| "chat-step".into())
             .role(Role::Button)
             .aria_expanded(open)
             .w_full()
             .cursor_pointer()
             .hover(move |style| style.text_color(hover))
-            .child(chevron(open))
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(fold.clone(), !open, cx)));
+            .child(chevron(open));
+        // What it works on goes with a move once it does no longer.
+        let motion = cx.theme().motion_tokens().spring_control;
+        let to = if at_work && !open { 1. } else { 0. };
+        let now = spring((key.clone(), "at-work"), to, motion, window, cx);
+        let now = (now > 0.)
+            .then(|| self.now_text(&entries))
+            .flatten()
+            .map(|text| Reveal::new((key.clone(), "now"), now, now_box(text, cx)));
+        let shown = self.folds.shown(&fold, open);
         let detail = match ids {
-            _ if !open => Vec::new(),
+            _ if shown <= 0. => Vec::new(),
             [id] => self.step_detail(id, told, window, cx),
             ids => self.group_detail(ids, window, cx),
         };
+        let row = row.on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(part) = alone.clone() {
+                this.folds.set(part, !open);
+            }
+            this.toggle(fold.clone(), !open, cx)
+        }));
         v_flex()
             .w_full()
             .min_w_0()
             .pl(rems(INDENT * f32::from(depth)))
             .child(row)
+            .children(now)
             .when(!detail.is_empty(), |this| {
-                this.child(
-                    v_flex()
-                        .debug_selector(|| "chat-step-detail".into())
-                        .w_full()
-                        .min_w_0()
-                        .pt_1p5()
-                        .pl(rems(INDENT))
-                        .gap_1p5()
-                        .children(detail),
-                )
+                let detail = detail_box(detail).debug_selector(|| "chat-step-detail".into());
+                this.child(Reveal::new((key, "detail"), shown, detail))
             })
             .into_any_element()
+    }
+
+    /// The line of a row: its only step, thoughts aside, or how many there were of each sort.
+    fn row_line(&self, entries: &[&Entry], at_work: bool, cx: &App) -> Div {
+        let mut telling = entries.to_vec();
+        telling.retain(|entry| !matches!(entry.content, EntryContent::Thought { .. }));
+        if telling.is_empty() {
+            telling = entries.to_vec();
+        }
+        match telling.as_slice() {
+            [entry] if !(at_work && shares_row(entry) && as_tool(entry).is_some()) => {
+                self.step_line(entry, cx)
+            }
+            telling => self.group_line(telling, group_status(entries), at_work, cx),
+        }
+    }
+
+    /// What the step at work in a row works on, or worked on last.
+    fn now_text(&self, entries: &[&Entry]) -> Option<String> {
+        let running = |entry: &&&Entry| entry.status == EntryStatus::Running;
+        let tools = || {
+            entries
+                .iter()
+                .rev()
+                .filter(|entry| as_tool(entry).is_some())
+        };
+        let entry = tools().find(running).or_else(|| tools().next())?;
+        match as_tool(entry)?.category {
+            // Its own line has the file.
+            ToolCategory::Edit => None,
+            ToolCategory::Subagent => {
+                let mut own = self.model.entries().iter().rev();
+                let last = own
+                    .find(|own| own.parent.as_ref() == Some(&entry.id) && as_tool(own).is_some())?;
+                Some(work_text(last))
+            }
+            _ => Some(work_text(entry)),
+        }
     }
 
     /// The line a step takes, without what opens it.
@@ -187,7 +237,7 @@ impl ChatView {
                 .into_any_element();
         }
         let icon = match status {
-            EntryStatus::Running => return spinner(theme.warning).size_3p5().into_any_element(),
+            EntryStatus::Running => return running_mark(cx),
             EntryStatus::Completed | EntryStatus::Failed => icon,
             EntryStatus::Interrupted => Glyph::Square,
             // Never taken for success.
@@ -196,8 +246,9 @@ impl ChatView {
         Icon::new(icon).size_3p5().flex_none().into_any_element()
     }
 
-    /// `Thought · Read 2 files · Searched once`, and how many of them failed.
-    fn group_line(&self, entries: &[&Entry], cx: &App) -> Div {
+    /// `Ran 3 commands · Read 2 files`, and how many of them failed. The row's own `status`
+    /// has its thoughts as well.
+    fn group_line(&self, entries: &[&Entry], status: EntryStatus, at_work: bool, cx: &App) -> Div {
         let waits = entries.iter().any(|entry| self.waits(entry));
         let failed = entries
             .iter()
@@ -209,9 +260,18 @@ impl ChatView {
             .min_w_0()
             .gap_2()
             .text_size(rems(0.8125))
-            .text_color(theme.muted_foreground)
-            .child(self.step_icon(group_status(entries), icon, waits, cx))
-            .child(div().min_w_0().truncate().child(group_text(entries)))
+            .text_color(if at_work {
+                theme.foreground
+            } else {
+                theme.muted_foreground
+            })
+            .child(self.step_icon(status, icon, waits, cx))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(group_text(entries, at_work)),
+            )
             .when(failed > 0, |this| {
                 this.child(
                     div()
@@ -227,43 +287,64 @@ impl ChatView {
             })
     }
 
-    /// Each step of a shared row on a line of its own, a thought in full.
+    /// Each step of a shared row on a line of its own, which opens as a row does; a file that
+    /// was read opens itself.
     fn group_detail(
         &mut self,
         ids: &[EntryId],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let entries: Vec<&Entry> = ids.iter().filter_map(|id| self.model.entry(id)).collect();
+        // Thoughts alone are what the row was opened for.
+        let thoughts = entries
+            .iter()
+            .all(|entry| matches!(entry.content, EntryContent::Thought { .. }));
         let mut detail = Vec::new();
         for id in ids {
             let Some(entry) = self.model.entry(id) else {
                 continue;
             };
-            let file = match &entry.content {
-                EntryContent::Tool(tool) if tool.category == ToolCategory::Read => {
-                    self.facts.places.file(&tool.title)
-                }
-                _ => None,
-            };
-            let whole = matches!(entry.content, EntryContent::Thought { .. })
-                || entry.status == EntryStatus::Failed;
+            let file = as_tool(entry)
+                .filter(|tool| tool.category == ToolCategory::Read)
+                .filter(|_| entry.status != EntryStatus::Failed)
+                .and_then(|tool| self.facts.places.file(&tool.title));
+            let key = SharedString::from(format!("chat-part-{id}"));
+            let fold = Fold::Part(id.clone());
+            let open = self.folds.open(&fold, thoughts);
+            let shown = self.folds.shown(&fold, open);
             let hover = cx.theme().foreground;
-            detail.push(
-                self.step_line(entry, cx)
-                    .id(SharedString::from(format!("chat-part-{id}")))
-                    .when_some(file, |this, file| {
-                        this.role(Role::Button)
-                            .cursor_pointer()
-                            .hover(move |style| style.text_color(hover))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.show_file(file.clone(), window, cx)
-                            }))
-                    })
-                    .into_any_element(),
+            let line = self
+                .step_line(entry, cx)
+                .id(key.clone())
+                .debug_selector(|| "chat-part".into())
+                .role(Role::Button)
+                .w_full()
+                .cursor_pointer()
+                .hover(move |style| style.text_color(hover));
+            let Some(file) = file else {
+                let line = line.aria_expanded(open).child(chevron(open)).on_click(
+                    cx.listener(move |this, _, _, cx| this.toggle(fold.clone(), !open, cx)),
+                );
+                let own = if shown > 0. {
+                    self.step_detail(id, false, window, cx)
+                } else {
+                    Vec::new()
+                };
+                let part = v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .child(line)
+                    .when(!own.is_empty(), |this| {
+                        this.child(Reveal::new((key, "detail"), shown, detail_box(own)))
+                    });
+                detail.push(part.into_any_element());
+                continue;
+            };
+            let line = line.on_click(
+                cx.listener(move |this, _, window, cx| this.show_file(file.clone(), window, cx)),
             );
-            if whole {
-                detail.extend(self.step_detail(id, false, window, cx));
-            }
+            detail.push(line.into_any_element());
         }
         detail
     }
@@ -340,6 +421,39 @@ impl ChatView {
         }
         detail
     }
+}
+
+fn as_tool(entry: &Entry) -> Option<&ToolCall> {
+    match &entry.content {
+        EntryContent::Tool(tool) => Some(tool),
+        _ => None,
+    }
+}
+
+/// What a row or a step in one opens on, under its line.
+fn detail_box(detail: Vec<AnyElement>) -> Div {
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .pt_1p5()
+        .pl(rems(INDENT))
+        .gap_1p5()
+        .children(detail)
+}
+
+/// What the present step works on, under the row's line.
+fn now_box(text: String, cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .debug_selector(|| "chat-step-now".into())
+        .w_full()
+        .min_w_0()
+        .pt_0p5()
+        .pl(rems(INDENT))
+        .font_family(theme.mono_font_family.clone())
+        .text_size(rems(0.75))
+        .text_color(theme.muted_foreground)
+        .child(div().w_full().line_clamp(2).text_ellipsis().child(text))
 }
 
 /// A file's change under its path, which opens the Diff Pane.
@@ -503,14 +617,7 @@ fn step_text(entry: &Entry) -> StepLine {
                     },
                 }
             }
-            ToolCategory::Run => {
-                let command = if tool.input.trim().is_empty() {
-                    &tool.title
-                } else {
-                    &tool.input
-                };
-                line(Glyph::Terminal, t!("chat.step.run"), command)
-            }
+            ToolCategory::Run => line(Glyph::Terminal, t!("chat.step.run"), command(tool)),
             ToolCategory::Search => line(Glyph::Search, t!("chat.step.search"), &tool.title),
             ToolCategory::Fetch => line(Glyph::Globe, t!("chat.step.fetch"), &tool.title),
             ToolCategory::Subagent => line(Glyph::Bot, t!("chat.step.subagent"), &tool.title),
@@ -518,6 +625,36 @@ fn step_text(entry: &Entry) -> StepLine {
         },
         _ => line(Glyph::Puzzle, Cow::Owned(entry.summary.clone()), ""),
     }
+}
+
+fn command(tool: &ToolCall) -> &str {
+    if tool.input.trim().is_empty() {
+        &tool.title
+    } else {
+        &tool.input
+    }
+}
+
+/// `$ cargo test`, or `Read src/lib.rs`, on one line however many it has.
+fn work_text(entry: &Entry) -> String {
+    let text = match as_tool(entry) {
+        Some(tool) if tool.category == ToolCategory::Run => format!("$ {}", command(tool).trim()),
+        _ => {
+            let line = step_text(entry);
+            format!("{} {}", line.verb, line.target)
+        }
+    };
+    let text = text.chars().take(NOW_LENGTH);
+    text.map(|char| if char == '\n' { ' ' } else { char })
+        .collect()
+}
+
+/// What the Agent says a command is for, when it said more than the command.
+fn purpose(entry: &Entry) -> Option<&str> {
+    let tool = as_tool(entry).filter(|tool| tool.category == ToolCategory::Run)?;
+    let title = tool.title.trim();
+    let told = title.trim_end_matches('…');
+    (!told.is_empty() && !tool.input.contains(told)).then_some(title)
 }
 
 /// What the icon of a shared row says: what most wants a look among its steps. A failed one
@@ -533,15 +670,24 @@ fn group_status(entries: &[&Entry]) -> EntryStatus {
     .unwrap_or(EntryStatus::Completed)
 }
 
-/// What the steps of a shared row were, each sort once, in the order they came.
-fn group_text(entries: &[&Entry]) -> String {
+/// What the steps of a shared row were, or are while the Agent is `at_work` on them, each
+/// sort once, in the order they came.
+fn group_text(entries: &[&Entry], at_work: bool) -> String {
     #[derive(PartialEq)]
-    enum Sort {
+    enum Sort<'a> {
         Thought,
+        Todo,
+        Run,
         Read,
         Search,
         Fetch,
-        Todo,
+        Call(&'a str),
+    }
+    if let [entry] = entries
+        && at_work
+        && let Some(purpose) = purpose(entry)
+    {
+        return purpose.to_owned();
     }
     let mut sorts: Vec<(Sort, usize)> = Vec::new();
     for entry in entries {
@@ -549,9 +695,11 @@ fn group_text(entries: &[&Entry]) -> String {
             EntryContent::Thought { .. } => Sort::Thought,
             EntryContent::Todo(_) => Sort::Todo,
             EntryContent::Tool(tool) => match tool.category {
+                ToolCategory::Run => Sort::Run,
+                ToolCategory::Read => Sort::Read,
                 ToolCategory::Search => Sort::Search,
                 ToolCategory::Fetch => Sort::Fetch,
-                _ => Sort::Read,
+                _ => Sort::Call(&tool.name),
             },
             _ => continue,
         };
@@ -563,12 +711,24 @@ fn group_text(entries: &[&Entry]) -> String {
     let texts = sorts.into_iter().map(|(sort, count)| match (sort, count) {
         (Sort::Thought, _) => t!("chat.group.thought"),
         (Sort::Todo, _) => t!("chat.group.todo"),
+        (Sort::Run, 1) if at_work => t!("chat.group.now.run.one", count = 1),
+        (Sort::Run, count) if at_work => t!("chat.group.now.run.other", count = count),
+        (Sort::Run, 1) => t!("chat.group.run.one", count = 1),
+        (Sort::Run, count) => t!("chat.group.run.other", count = count),
+        (Sort::Read, 1) if at_work => t!("chat.group.now.read.one", count = 1),
+        (Sort::Read, count) if at_work => t!("chat.group.now.read.other", count = count),
         (Sort::Read, 1) => t!("chat.group.read.one", count = 1),
         (Sort::Read, count) => t!("chat.group.read.other", count = count),
+        (Sort::Search, _) if at_work => t!("chat.group.now.search"),
         (Sort::Search, 1) => t!("chat.group.search.one"),
         (Sort::Search, count) => t!("chat.group.search.other", count = count),
+        (Sort::Fetch, 1) if at_work => t!("chat.group.now.fetch.one", count = 1),
+        (Sort::Fetch, count) if at_work => t!("chat.group.now.fetch.other", count = count),
         (Sort::Fetch, 1) => t!("chat.group.fetch.one", count = 1),
         (Sort::Fetch, count) => t!("chat.group.fetch.other", count = count),
+        (Sort::Call(name), _) if at_work => t!("chat.group.now.call", name = name),
+        (Sort::Call(name), 1) => t!("chat.group.call.one", name = name),
+        (Sort::Call(name), count) => t!("chat.group.call.other", name = name, count = count),
     });
     texts.collect::<Vec<_>>().join(" · ")
 }
@@ -595,7 +755,7 @@ pub(super) fn todo_list(items: &[TodoItem], cx: &App) -> AnyElement {
                     .size_3p5()
                     .text_color(theme.muted_foreground)
                     .into_any_element(),
-                TodoStatus::Running => spinner(theme.warning).size_3p5().into_any_element(),
+                TodoStatus::Running => running_mark(cx),
                 TodoStatus::Completed => Icon::new(Glyph::Check)
                     .size_3p5()
                     .text_color(theme.success)
@@ -656,7 +816,7 @@ fn without_escapes(text: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
-    use super::{group_status, group_text, without_escapes};
+    use super::{group_status, group_text, without_escapes, work_text};
     use condr_core::chat::{Entry, EntryContent, EntryId, EntryStatus, ToolCall, ToolCategory};
 
     fn entry(content: EntryContent) -> Entry {
@@ -689,14 +849,45 @@ mod tests {
 
     #[test]
     fn a_shared_row_counts_each_sort_of_step_once() {
-        let thought = entry(EntryContent::Thought {
-            text: String::new(),
-        });
-        let (read, search) = (tool(ToolCategory::Read), tool(ToolCategory::Search));
+        let of = |category, name: &str| {
+            let mut entry = tool(category);
+            if let EntryContent::Tool(tool) = &mut entry.content {
+                tool.name = name.into();
+            }
+            entry
+        };
+        let run = of(ToolCategory::Run, "Bash");
+        let read = of(ToolCategory::Read, "Read");
+        let search = of(ToolCategory::Search, "Grep");
+        let call = of(ToolCategory::Other, "Skill");
+        let entries = [&run, &read, &run, &search, &read, &call];
         assert_eq!(
-            group_text(&[&thought, &read, &thought, &read, &search]),
-            "Thought · Read 2 files · Searched once"
+            group_text(&entries, false),
+            "Ran 2 commands · Read 2 files · Searched once · Called Skill"
         );
+        assert_eq!(
+            group_text(&entries, true),
+            "Running 2 commands · Reading 2 files · Searching · Calling Skill"
+        );
+    }
+
+    /// The Agent's words for a command, while it runs alone, unless they are the command's.
+    #[test]
+    fn a_command_at_work_is_told_by_what_it_is_for() {
+        let run = |title: &str| {
+            let mut entry = tool(ToolCategory::Run);
+            if let EntryContent::Tool(tool) = &mut entry.content {
+                (tool.title, tool.input) = (title.into(), "cargo test \\\n  -p condr".into());
+            }
+            entry
+        };
+        let told = run("Run the tests");
+        assert_eq!(group_text(&[&told], true), "Run the tests");
+        assert_eq!(group_text(&[&told, &told], true), "Running 2 commands");
+        for title in ["cargo test…", ""] {
+            assert_eq!(group_text(&[&run(title)], true), "Running 1 command");
+        }
+        assert_eq!(work_text(&told), "$ cargo test \\   -p condr");
     }
 
     #[test]

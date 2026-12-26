@@ -1,5 +1,7 @@
 //! Chats made up for the tests and the screenshots.
 
+#[cfg(target_os = "macos")]
+use super::folds::Fold;
 use super::view::ChatView;
 use crate::app::{Condr, ConnectionKey};
 use condr_core::chat::{
@@ -267,6 +269,26 @@ impl ChatView {
     #[cfg(test)]
     pub(in crate::app) fn texts_built(&self) -> usize {
         self.texts.built
+    }
+
+    /// Has a Turn's steps open, of them the rows `steps` and in those the steps `parts`.
+    #[cfg(target_os = "macos")]
+    pub(in crate::app) fn open_for_picture(
+        &mut self,
+        turn: TurnId,
+        steps: &[&str],
+        parts: &[&str],
+        cx: &mut Context<Self>,
+    ) {
+        self.folds.set(Fold::Turn(turn), true);
+        for id in steps {
+            self.folds.set(Fold::Step(EntryId::new(*id)), true);
+        }
+        for id in parts {
+            self.folds.set(Fold::Part(EntryId::new(*id)), true);
+        }
+        self.sync_rows();
+        cx.notify();
     }
 
     /// Has the picture for the image `id` here, as if it had been fetched.

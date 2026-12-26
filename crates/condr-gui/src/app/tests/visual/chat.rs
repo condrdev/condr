@@ -2,6 +2,7 @@
 //! and the stand-in CLI.
 
 mod real;
+mod steps;
 
 use super::dock::create_workspace;
 use super::rendering::{deliver_frame, panel_renders, sidebar_renders, workspace_with_a_pane};
@@ -61,7 +62,11 @@ fn deliver(window: &mut VisualTestContext, chat: &Entity<ChatView>, update: Chat
 
 fn draw(window: &mut VisualTestContext) {
     window.run_until_parked();
-    window.update(|window, cx| _ = window.draw(cx));
+    window.update(|window, cx| {
+        // What is moving asks for one.
+        window.simulate_next_frame(cx);
+        _ = window.draw(cx)
+    });
 }
 
 /// Draws until nothing changes any more: long Markdown is read off the UI thread.

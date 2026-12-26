@@ -7,12 +7,14 @@ mod completion;
 mod composer;
 mod device;
 mod entries;
+mod folds;
 mod foot;
 mod images;
 mod pages;
 mod pickers;
 mod questions;
 mod requests;
+mod reveal;
 mod rows;
 #[cfg(all(feature = "test-support", any(test, target_os = "macos")))]
 pub(super) mod sample;

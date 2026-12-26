@@ -1,13 +1,14 @@
 //! What the conversation's list draws, a row for each (ADR 0115): made of the Entries alone,
-//! so the list builds what is on screen and nothing else. A Turn under way has a row for each
-//! step, neighbouring thoughts, reads and searches sharing one; an ended one folds them.
+//! so the list builds what is on screen and nothing else. What an Agent did between two
+//! things it said shares a row, but an edit and a subagent have one each; an ended Turn
+//! folds them.
 
+use super::folds::{Fold, Folds};
 use condr_client::chat::{ByTurn, ChangedFile, ChatModel, Group, goes_without_saying, is_step};
 use condr_core::chat::{
     ChatHistory, Entry, EntryContent, EntryId, MessageId, RequestState, ToolCategory, TurnId,
     TurnOutcome,
 };
-use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,10 +33,12 @@ pub(super) enum Row {
         open: bool,
     },
     Step {
-        /// More than one only for thoughts, reads and searches.
+        /// More than one only for those that share a row.
         entries: Rc<[EntryId]>,
         depth: u8,
         open: bool,
+        /// The Agent is at it: nothing has come after it yet.
+        at_work: bool,
         /// What its subagent did stands below it, and need not be told again.
         told: bool,
     },
@@ -79,28 +82,13 @@ impl Row {
             | Self::Running(_) => &[],
         }
     }
-}
 
-/// What can be opened: an ended Turn's steps, or a step by its first Entry.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(super) enum Fold {
-    Turn(TurnId),
-    Step(EntryId),
-}
-
-/// What the person opened and closed; the rest follows the Turn.
-#[derive(Clone, Debug, Default)]
-pub(super) struct Folds {
-    chosen: HashMap<Fold, bool>,
-}
-
-impl Folds {
-    fn open(&self, fold: &Fold, default: bool) -> bool {
-        self.chosen.get(fold).copied().unwrap_or(default)
-    }
-
-    pub(super) fn set(&mut self, fold: Fold, open: bool) {
-        self.chosen.insert(fold, open);
+    /// What tells it from the others that can be opened or closed over.
+    pub(super) fn key(&self) -> &str {
+        match self {
+            Self::Fold { turn, .. } => turn.as_str(),
+            row => row.entries().first().map_or("", EntryId::as_str),
+        }
     }
 }
 
@@ -157,56 +145,48 @@ fn turn_rows(
             .find(|entry| matches!(entry.content, EntryContent::Answer { .. }))
             .map(|entry| &entry.id)
     });
-    let folds_away = |entry: &Entry| {
-        ended.is_some()
-            && match &entry.content {
-                EntryContent::Answer { .. } => Some(&entry.id) != answer,
-                EntryContent::Thought { .. } | EntryContent::Tool(_) | EntryContent::Todo(_) => {
-                    true
-                }
-                EntryContent::Request(request) => request.state != RequestState::Unsupported,
-                _ => false,
-            }
-    };
     let steps = group.steps();
     // One that was cut short has no answer to go to, so what it did stays in sight.
-    let open = ended.is_none_or(|turn| {
+    let fold = ended.map(|turn| {
         let cut_short = matches!(
             turn.outcome,
             TurnOutcome::Interrupted | TurnOutcome::Failed | TurnOutcome::Lost
         );
-        folds.open(&Fold::Turn(turn.id.clone()), cut_short)
+        let fold = Fold::Turn(turn.id.clone());
+        let open = folds.open(&fold, cut_short);
+        (turn, open, folds.has_rows(&fold, open))
     });
     let mut folded = false;
     let mut shown: Vec<&Entry> = Vec::new();
-    // The row of the step at work, which is open on its output: the last one, until
-    // something comes after it.
+    // The step at work is the last one, until something comes after it.
     let at_work = running
         .then(|| {
-            entries
-                .iter()
-                .rev()
-                .find(|entry| entry.request().is_none_or(|request| !request.is_waiting()))
+            entries.iter().rev().find(|entry| {
+                let asks = |request| goes_without_saying(request) || request.is_waiting();
+                !entry.request().is_some_and(asks)
+            })
         })
         .flatten()
-        .filter(|entry| is_step(entry))
+        .filter(|entry| is_step(entry) || shares_row(entry))
         .map(|entry| &entry.id);
 
     let mut outcome = None;
     for entry in entries {
-        if folds_away(entry) {
-            if !folded && steps > 0 {
+        if let Some((turn, open, has_rows)) = fold
+            && steps > 0
+            && folds_away(entry)
+            && Some(&entry.id) != answer
+        {
+            if !folded {
                 flush(rows, &mut shown, 0, at_work, answer, conversation, folds);
                 folded = true;
-                if let Some(turn) = ended {
-                    rows.push(Row::Fold {
-                        turn: turn.id.clone(),
-                        steps,
-                        open,
-                    });
-                }
+                rows.push(Row::Fold {
+                    turn: turn.id.clone(),
+                    steps,
+                    open,
+                });
             }
-            if !open && steps > 0 {
+            if !has_rows {
                 continue;
             }
         }
@@ -252,14 +232,25 @@ fn turn_rows(
     }
 }
 
-/// Whether it shares a row with its neighbours of the same sort.
-fn shares_row(entry: &Entry) -> bool {
+/// Whether an ended Turn folds over it, its answer aside.
+pub(super) fn folds_away(entry: &Entry) -> bool {
+    match &entry.content {
+        EntryContent::Answer { .. }
+        | EntryContent::Thought { .. }
+        | EntryContent::Tool(_)
+        | EntryContent::Todo(_) => true,
+        EntryContent::Request(request) => request.state != RequestState::Unsupported,
+        _ => false,
+    }
+}
+
+/// Whether it shares a row with its neighbours, which an edit and a subagent do not.
+pub(super) fn shares_row(entry: &Entry) -> bool {
     match &entry.content {
         EntryContent::Thought { .. } | EntryContent::Todo(_) => true,
-        EntryContent::Tool(tool) => matches!(
-            tool.category,
-            ToolCategory::Read | ToolCategory::Search | ToolCategory::Fetch
-        ),
+        EntryContent::Tool(tool) => {
+            !matches!(tool.category, ToolCategory::Edit | ToolCategory::Subagent)
+        }
         _ => false,
     }
 }
@@ -274,8 +265,12 @@ fn flush(
     conversation: &ByTurn<'_>,
     folds: &Folds,
 ) {
-    let entries = std::mem::take(shown);
-    for run in entries.chunk_by(|a, b| shares_row(a) && shares_row(b)) {
+    let mut entries = std::mem::take(shown);
+    // The step it was for says all there is to an allowed one.
+    entries.retain(|entry| !entry.request().is_some_and(goes_without_saying));
+    // One that others name as their parent has them under it.
+    let shares = |entry: &Entry| shares_row(entry) && conversation.under(&entry.id).is_none();
+    for run in entries.chunk_by(|a, b| shares(a) && shares(b)) {
         let first = run[0];
         let id = first.id.clone();
         match &first.content {
@@ -288,10 +283,8 @@ fn flush(
                 depth,
             }),
             EntryContent::Thought { .. } | EntryContent::Tool(_) | EntryContent::Todo(_) => {
-                let open = folds.open(
-                    &Fold::Step(id.clone()),
-                    at_work.is_some_and(|at_work| run.iter().any(|entry| entry.id == *at_work)),
-                );
+                let fold = Fold::Step(id.clone());
+                let open = folds.open(&fold, false);
                 let own = conversation.under(&id);
                 let subagent = matches!(
                     &first.content,
@@ -301,9 +294,13 @@ fn flush(
                     entries: run.iter().map(|entry| entry.id.clone()).collect(),
                     depth,
                     open,
+                    at_work: at_work
+                        .is_some_and(|at_work| run.iter().any(|entry| entry.id == *at_work)),
                     told: subagent && own.is_some(),
                 });
-                if open && let Some(own) = own {
+                if folds.has_rows(&fold, open)
+                    && let Some(own) = own
+                {
                     flush(
                         rows,
                         &mut own.to_vec(),
@@ -315,8 +312,6 @@ fn flush(
                     );
                 }
             }
-            // The step it was for says all there is to an allowed one.
-            EntryContent::Request(request) if goes_without_saying(request) => {}
             EntryContent::Request(_) => rows.push(Row::Request {
                 open: folds.open(&Fold::Step(id.clone()), false),
                 id,
@@ -345,7 +340,8 @@ pub(super) fn difference(old: &[Row], new: &[Row]) -> Option<(std::ops::Range<us
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
-    use super::{Fold, Folds, Row, difference, rows};
+    use super::{Row, difference, rows};
+    use crate::app::chat::folds::{Fold, Folds};
     use crate::app::chat::sample::{Sample, permission};
     use condr_client::chat::ChatModel;
     use condr_core::chat::{
@@ -382,12 +378,14 @@ mod tests {
                     Row::Step {
                         depth,
                         open: is,
+                        at_work,
                         told,
                         ..
                     } => format!(
-                        "step {} {depth}{}{}",
+                        "step {} {depth}{}{}{}",
                         ids.join("+"),
                         open(*is),
+                        if *at_work { " at work" } else { "" },
                         if *told { " told" } else { "" }
                     ),
                     Row::Request { open: is, .. } => format!("request {}{}", ids[0], open(*is)),
@@ -447,19 +445,21 @@ mod tests {
     }
 
     #[test]
-    fn a_running_turn_has_a_row_for_each_step_and_neighbours_share_one() {
-        let sample = work(TurnOutcome::Running);
-        assert_eq!(
-            shape(&sample, &Folds::default()),
-            [
-                "user e1",
-                "step e2+e3+e4 0",
-                "step e5 0",
-                "step e6 0 open",
-                "running"
-            ],
-            "and the one at work is open"
-        );
+    fn what_was_done_between_two_answers_shares_a_row_and_an_edit_has_its_own() {
+        let mut sample = work(TurnOutcome::Running);
+        let before = ["user e1", "step e2+e3+e4 0", "step e5 0"];
+        let shown = shape(&sample, &Folds::default());
+        assert_eq!(shown[..3], before);
+        assert_eq!(shown[3..], ["step e6 0 at work", "running"]);
+
+        sample.thought("they fail");
+        sample.tool(ToolCategory::Run, "cargo test -- one", |_| {});
+        let shown = shape(&sample, &Folds::default());
+        assert_eq!(shown[3..], ["step e6+e7+e8 0 at work", "running"]);
+        sample.answer("One fails.");
+        let shown = shape(&sample, &Folds::default());
+        assert_eq!(shown[3..], ["step e6+e7+e8 0", "answer e9 0", "running"]);
+        assert_eq!(shown[..3], before);
     }
 
     #[test]
@@ -593,17 +593,23 @@ mod tests {
             }
             sample.state.requests.clear();
             shape(&sample, &Folds::default())
-                .iter()
-                .any(|row| row.starts_with("request"))
         };
-        assert!(!answer(answered(None)), "its step says it all");
+        let told = |rows: &[String]| rows.iter().any(|row| row.starts_with("request"));
+        let shown = answer(answered(None));
+        assert!(!told(&shown), "its step says it all");
+        assert_eq!(
+            shown[shown.len() - 2..],
+            ["step e6+e8 0 at work", "running"],
+            "and it parts no steps"
+        );
         let agent = Sender {
             kind: SenderKind::Agent,
             name: Some("dev-1".into()),
             origin: condr_core::chat::Origin::Cli,
         };
-        assert!(answer(answered(Some(agent))), "someone else's is told");
-        assert!(answer(RequestState::Withdrawn));
+        let shown = answer(answered(Some(agent)));
+        assert!(told(&shown), "someone else's is told");
+        assert!(told(&answer(RequestState::Withdrawn)));
     }
 
     #[test]
@@ -618,14 +624,23 @@ mod tests {
         sample.tool(ToolCategory::Search, "grep", |_| {}).parent = Some(call.clone());
         assert_eq!(
             shape(&sample, &Folds::default()),
-            ["user e1", "step e2 0 open told", "step e3 1", "running"]
+            ["user e1", "step e2 0 at work told", "running"]
         );
-        sample.request(permission("ls", "ls", None)).parent = Some(call.clone());
         let mut folds = Folds::default();
-        folds.set(Fold::Step(call), false);
+        folds.set(Fold::Step(call.clone()), true);
         assert_eq!(
             shape(&sample, &folds),
-            ["user e1", "step e2 0 told", "running", "request e4"],
+            [
+                "user e1",
+                "step e2 0 open at work told",
+                "step e3 1",
+                "running"
+            ]
+        );
+        sample.request(permission("ls", "ls", None)).parent = Some(call);
+        assert_eq!(
+            shape(&sample, &Folds::default()),
+            ["user e1", "step e2 0 at work told", "running", "request e4"],
             "it is asked even with the call closed"
         );
     }
@@ -637,7 +652,7 @@ mod tests {
         assert_eq!(difference(&old, &old), None);
         sample.tool(ToolCategory::Run, "ls", |_| {});
         let new = rows(&model(&sample), &Folds::default(), &[]);
-        // The step that was at work closes, and the new one comes before Running.
-        assert_eq!(difference(&old, &new), Some((3..4, 2)));
+        // The new step joins the one that was at work.
+        assert_eq!(difference(&old, &new), Some((3..4, 1)));
     }
 }
