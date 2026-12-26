@@ -32,8 +32,6 @@ struct ChatComposer: View {
         .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: sends)
     }
 
-    private var working: Bool { room.now?.turn != nil }
-
     // MARK: Its parts
 
     private var add: some View {
@@ -104,7 +102,7 @@ struct ChatComposer: View {
 
     @ViewBuilder
     private var send: some View {
-        if working, writer.draft.isEmpty {
+        if room.now?.working == true, writer.draft.isEmpty {
             Button {
                 sends += 1
                 writer.interrupt()
@@ -115,7 +113,7 @@ struct ChatComposer: View {
             .disabled(room.updating)
             .accessibilityLabel("Interrupt")
             .accessibilityIdentifier("interrupt")
-        } else if working, room.now?.steers == true, writer.isReady {
+        } else if room.now?.steers == true, writer.isReady {
             Menu {
                 Button("Queue", systemImage: "clock") { submit() }
                 Button("Steer", systemImage: "bolt") { submit(steer: true) }

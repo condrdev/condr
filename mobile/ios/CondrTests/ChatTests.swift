@@ -529,6 +529,12 @@ struct ChatWordsTests {
         #expect(tokens(43_987) == "44K")
     }
 
+    /// The system does not know the word, so it does not inflect it.
+    @Test func subagentsAreCounted() {
+        #expect(localized("\(1) subagents") == "1 subagent")
+        #expect(localized("\(2) subagents") == "2 subagents")
+    }
+
     @Test func aLongMessageShowsItsBeginning() {
         #expect(beginning(of: "short") == nil)
         #expect(beginning(of: String(repeating: "a", count: 2000))?.count == 901)
@@ -694,9 +700,9 @@ struct ChatSessionTests {
     ) async throws {
         chat.state.withLock { change(&$0) }
         let ids = chat.state.withLock { Set($0.requests.map(\.id)) }
-        let updating = chat.state.withLock { $0.now.updating }
+        let now = chat.state.withLock { $0.now }
         room.refresh()
-        try await until { Set(room.requests.map(\.id)) == ids && room.updating == updating }
+        try await until { Set(room.requests.map(\.id)) == ids && room.now == now }
     }
 
     private func request(_ id: String, blocking: Bool = true) -> ChatRequest {
@@ -1011,6 +1017,9 @@ struct ChatSessionTests {
         #expect(!room.queuesMessages)
         try await show(room, chat) { $0.requests = [self.request("q", blocking: false)] }
         #expect(!room.queuesMessages, "a message goes past this one at once")
+        try await show(room, chat) { $0.now.working = true }
+        #expect(room.queuesMessages, "though no Turn has begun, or a subagent outlasts it")
+        try await show(room, chat) { $0.now.working = false }
         try await show(room, chat) {
             $0.requests = [
                 self.request("q", blocking: false), self.request("a"), self.request("b"),
@@ -1069,21 +1078,6 @@ struct ChatSessionTests {
         room.answer("a", .deny(reason: nil))
         try await until { alerts.notice != nil }
         #expect(alerts.error == nil)
-    }
-
-    @Test(arguments: [
-        (ChatProblem.heldElsewhere, false), (.conversationGone, false), (.switchFailed, false),
-        (.startFailed, true),
-    ])
-    func aMessageIsNotWrittenWhereNoneCanGo(problem: ChatProblem, takes: Bool) async throws {
-        let chat = ScriptedChat()
-        chat.state.withLock {
-            $0.now.phase = .problem(
-                kind: problem, message: "", needed: nil, found: nil, pane: nil,
-                fillsPage: false, canWrite: takes)
-        }
-        let (session, _, _) = session(chat)
-        #expect(try await open(session).takesMessages == takes)
     }
 
     /// Near the top it is asked for with every scroll, so one that fails waits for a Retry.

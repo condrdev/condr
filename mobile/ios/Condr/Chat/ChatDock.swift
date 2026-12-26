@@ -19,7 +19,8 @@ struct RunningTime: View {
 /// The step under way on one line, with how far the to-do list is; it opens the drawer of
 /// all of them.
 struct PresentStep: View {
-    let turn: ChatTurn
+    /// None where only subagents go on, whose steps are with those of the Turn that began them.
+    let turn: ChatTurn?
     let todo: [ChatTodo]
     let subagents: Int
     let open: () -> Void
@@ -30,7 +31,8 @@ struct PresentStep: View {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.mini).tint(.orange)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    switch turn.doing {
+                    switch turn?.doing {
+                    case nil: Text("\(subagents) subagents")
                     case .working:
                         Text(LocalizedStringResource("chat.working", defaultValue: "Working"))
                     case .thinking: Text("Thinking")
@@ -48,13 +50,13 @@ struct PresentStep: View {
                 .lineLimit(1)
                 Spacer(minLength: 4)
                 // The drawer has it where the largest type leaves no room.
-                if let from = turn.startedAt, !typeSize.isAccessibilitySize {
+                if let from = turn?.startedAt, !typeSize.isAccessibilitySize {
                     RunningTime(from: from).lineLimit(1)
                 }
-                if subagents > 0 {
+                if subagents > 0, turn != nil {
                     Label("\(subagents)", systemImage: "person.2")
                         .labelStyle(.titleAndIcon)
-                        .accessibilityLabel("^[\(subagents) subagent](inflect: true)")
+                        .accessibilityLabel("\(subagents) subagents")
                 }
                 if !todo.isEmpty {
                     Text(verbatim: "\(todo.count { $0.status == .completed })/\(todo.count)")
@@ -62,7 +64,7 @@ struct PresentStep: View {
                         .accessibilityValue(
                             "\(todo.count { $0.status == .completed })/\(todo.count)")
                 }
-                Image(systemName: "chevron.up").imageScale(.small)
+                if turn != nil { Image(systemName: "chevron.up").imageScale(.small) }
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -73,7 +75,9 @@ struct PresentStep: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
+        .allowsHitTesting(turn != nil)
         .accessibilityElement(children: .combine)
+        .accessibilityRemoveTraits(turn == nil ? .isButton : [])
         .accessibilityIdentifier("presentStep")
     }
 }
@@ -95,7 +99,7 @@ struct QueueCard: View {
                 HStack(spacing: 10) {
                     Text(verbatim: paused.title(agent)).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    if queue.goesOn, room.takesMessages {
+                    if queue.goesOn {
                         Button {
                             room.goOn()
                         } label: {

@@ -230,19 +230,15 @@ final class ChatRoom {
         writer.room = self
     }
 
-    /// A message can go somewhere: not to a conversation that is gone, that another holds, or
-    /// whose Agent did not come over from a terminal.
+    /// A message can go somewhere.
     var takesMessages: Bool {
-        guard case .problem(let problem, _, _, _, _, _, _) = now?.phase else { return true }
-        return switch problem {
-        case .heldElsewhere, .conversationGone, .switchFailed: false
-        default: true
-        }
+        guard case .problem(_, _, _, _, _, _, let canWrite) = now?.phase else { return true }
+        return canWrite
     }
 
     /// A message waits its turn: past a question the Agent does not stand still for, it goes at
     /// once.
-    var queuesMessages: Bool { now?.turn != nil || requests.contains(where: \.blocking) }
+    var queuesMessages: Bool { now?.working == true || requests.contains(where: \.blocking) }
 
     // MARK: Reading
 

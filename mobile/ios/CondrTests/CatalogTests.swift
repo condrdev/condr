@@ -11,7 +11,8 @@ struct CatalogTests {
         struct Entry: Decodable {
             struct Localization: Decodable {
                 struct Unit: Decodable { let value: String }
-                let stringUnit: Unit
+                /// None in English where a count picks the text, which the key gives then.
+                let stringUnit: Unit?
             }
             let shouldTranslate: Bool?
             let localizations: [String: Localization]?
@@ -26,10 +27,10 @@ struct CatalogTests {
                 forResource: name, withExtension: "xcstrings", subdirectory: "Resources"))
         let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: file))
         for (key, entry) in catalog.strings where entry.shouldTranslate != false {
-            let english = entry.localizations?["en"]?.stringUnit.value ?? key
+            let english = entry.localizations?["en"]?.stringUnit?.value ?? key
             for (language, _) in AppLanguage.choices where language != "en" {
                 let text = try #require(
-                    entry.localizations?[language]?.stringUnit.value,
+                    entry.localizations?[language]?.stringUnit?.value,
                     "no \(language) text for \(key.debugDescription)")
                 #expect(
                     arguments(text) == arguments(english),

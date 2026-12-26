@@ -136,9 +136,10 @@ struct ChatPage: View {
         let asked = request != nil && !folded
         let queued =
             !room.queue.messages.isEmpty || room.writer.sending.contains(where: \.late)
-        if let now = room.now, let turn = now.turn {
-            PresentStep(turn: turn, todo: now.todo, subagents: now.subagents.count) {
-                sheet = .steps(turn.id)
+        // Subagents may go on after their Turn.
+        if let now = room.now, now.turn != nil || !now.subagents.isEmpty {
+            PresentStep(turn: now.turn, todo: now.todo, subagents: now.subagents.count) {
+                if let turn = now.turn { sheet = .steps(turn.id) }
             }
         }
         if queued {
@@ -296,7 +297,7 @@ struct ChatTrouble {
             return
         }
         guard
-            case .problem(let problem, let message, let needed, let found, let pane, _, _) =
+            case .problem(let problem, let message, let needed, let found, let pane, let page, _) =
                 room.now?.phase
         else { return nil }
         let name = agent.label
@@ -326,11 +327,7 @@ struct ChatTrouble {
             title = localized("\(name) did not start")
         }
         detail = said
-        fills =
-            switch kind {
-            case .trust, .notInstalled, .notSignedIn, .tooOld: true
-            default: empty
-            }
+        fills = page || empty
     }
 }
 
