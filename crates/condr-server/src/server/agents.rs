@@ -5,14 +5,13 @@ use condr_core::agent_skill::SkillReport;
 use condr_core::chat::{MessageId, MessagePart, Origin, Sender};
 use condr_core::protocol::{
     AgentCall, AgentHooks, AgentInfo, AgentPrompt, AgentSkill, AgentStart, AgentWait, Failure,
-    Respond, kind,
+    MAX_AGENT_WAIT_MS, Respond, kind,
 };
 use condr_core::{AgentKind, AgentState};
 
 use super::pane_input::{End, InputKind, PendingInput, Step, Then};
 use super::*;
 
-const MAX_AGENT_TIMEOUT_MS: u64 = 300_000;
 /// What stands for a terminal's instance in a Chat, which has none; theirs begin at 1.
 const CHAT_INSTANCE: u64 = 0;
 
@@ -1042,10 +1041,10 @@ fn valid_name(name: &str) -> bool {
 }
 
 fn deadline(timeout_ms: u64) -> Result<Instant, Failure> {
-    if timeout_ms > MAX_AGENT_TIMEOUT_MS {
+    if timeout_ms > MAX_AGENT_WAIT_MS {
         return Err(Failure::new(
             kind::INVALID_AGENT_TIMEOUT,
-            "agent timeout must be at most 300000 ms",
+            format!("agent timeout must be at most {MAX_AGENT_WAIT_MS} ms"),
         ));
     }
     Ok(Instant::now() + Duration::from_millis(timeout_ms))
@@ -1153,7 +1152,8 @@ fn start(
             }
         }
     }
-    let waited_until = Instant::now() + Duration::from_millis(request.timeout_ms.min(300_000));
+    let waited_until =
+        Instant::now() + Duration::from_millis(request.timeout_ms.min(MAX_AGENT_WAIT_MS));
     let probe = loop {
         let probe = {
             let state = state.lock().or_abort();

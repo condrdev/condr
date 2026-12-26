@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 const MAIN: &str = "main";
 
 fn agent(kind: AgentKind, which: Which, load: bool) -> Chat {
-    Chat::new(client(kind.spec(), which, load))
+    Chat::new(live(kind, which, load))
 }
 
 /// A Chat ready for its first message, whose Agent opened the conversation with `opened`.
@@ -1082,15 +1082,12 @@ fn a_folder_is_trusted_where_the_cli_keeps_it() {
 fn a_terminal_is_told_what_was_set_in_the_chat_where_it_has_a_flag() {
     use super::super::super::adapter::Protocol as _;
     let args = |agent: AgentKind| {
-        let condr_core::ChatProtocol::Acp(spec) = agent.chat().unwrap().protocol else {
-            panic!("on ACP");
-        };
         let settings = Settings {
             mode: Some("plan".into()),
             model: None,
             effort: Some("low".into()),
         };
-        spec.in_terminal(&settings).join(" ")
+        spec(agent).in_terminal(&settings).join(" ")
     };
     assert_eq!(args(AgentKind::Antigravity), "--mode plan --effort low");
     assert_eq!(args(AgentKind::Grok), "--reasoning-effort low");

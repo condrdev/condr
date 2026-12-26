@@ -6,7 +6,8 @@
 mod queue;
 
 use super::adapter::{
-    Adapter, Event, Message, Output, Part, RecordRead, Settings, Start, StartFrom,
+    Adapter, CLEAR, EFFORT, Event, MODEL, Message, Output, Part, RecordRead, Settings, Start,
+    StartFrom,
 };
 use super::entries::marker_summary;
 use super::requests;
@@ -705,11 +706,13 @@ impl Chat {
     /// The Requests that outlived the process that asked them, each whole, and those of them
     /// answered since. A process that tells the conversation knows them by itself.
     fn asked_before(&self) -> Vec<Entry> {
+        if !self.loaded {
+            return Vec::new();
+        }
         let conversation = &self.talk.conversation;
         let answered = self.unanswered.iter().map(|(request, _)| request);
         let asked = self.talk.requests.iter().chain(answered);
         asked
-            .filter(|_| self.loaded)
             .filter_map(|id| {
                 let whole = conversation.whole_request(id).filter(|r| !r.blocking)?;
                 Some(Entry {
@@ -956,8 +959,8 @@ impl Chat {
         }
         // Where the record has no ids, its last message is all there is to go by.
         let was_sent = |next: &&Queued| {
-            let last = self.last_message().filter(|_| !self.keeps_ids());
-            last.is_some_and(|last| may_be_told_as(&next.parts, last))
+            let last = self.last_message();
+            !self.keeps_ids() && last.is_some_and(|last| may_be_told_as(&next.parts, last))
         };
         let next = self.queue.iter().next().filter(was_sent);
         let next = next.map(|next| next.id);
@@ -1738,9 +1741,9 @@ impl Chat {
             .unwrap_or((&text[1..], ""));
         let value = value.trim().to_owned();
         match name {
-            "clear" => Some(Command::Clear),
-            "model" => Some(Command::Model(value)),
-            "effort" => Some(Command::Effort(value)),
+            CLEAR => Some(Command::Clear),
+            MODEL => Some(Command::Model(value)),
+            EFFORT => Some(Command::Effort(value)),
             _ => {
                 let commands = &self.talk.conversation.offer().commands;
                 let known = if commands.is_empty() {

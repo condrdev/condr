@@ -94,6 +94,8 @@ pub const MIN_SERVER_PROTOCOL: u32 = 1;
 /// The [`ServerMessage::Error`] a Server answers [`ClientMessage::Unknown`] with. Released
 /// Servers send exactly this, and a Client tells a refusal by it (ADR 0050), so it is frozen.
 pub const UNSUPPORTED_REQUEST: &str = "this Server does not support that request; update it";
+/// The longest a Call that waits for an Agent, or for a message's Turn, may ask to.
+pub const MAX_AGENT_WAIT_MS: u64 = 300_000;
 pub const MAX_FRAME_SIZE: usize = 2 * 1024 * 1024;
 /// The largest image the Preview Pane shows (ADR 0037): its bytes ride one reply frame,
 /// with room left for the reply's own fields.

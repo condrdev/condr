@@ -9,9 +9,9 @@ use condr_core::chat::{
 };
 use serde_json::{Map, Value, json};
 
-/// How Grok Build is told that the answer is in the notes beside it.
+/// What stands for an answer that is in the notes beside it.
 const OTHER: &str = "Other";
-/// Its two answers to a plan.
+/// The two answers to a plan.
 const APPROVED: &str = "approved";
 const CANCELLED: &str = "cancelled";
 

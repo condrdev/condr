@@ -5,21 +5,21 @@
 use super::content::{self, Content, Said, Tasks, either};
 use super::requests::{self, Waiting};
 use crate::server::chats::adapter::{
-    Adapter, Event, Message, Output, Part, Settings, Start, StartFrom,
+    Adapter, Event, Message, OWN_COMMANDS, Output, Part, Settings, Start, StartFrom,
 };
 use crate::server::chats::entries::{Place, now, text, time};
+use condr_core::ChatSpec;
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatProblem, ChatProblemKind,
     ContextUse, EntryId, EntryStatus, MarkerKind, MessageId, RequestAnswer, RequestState, TurnId,
     TurnOutcome, summary_line,
 };
-use condr_core::{AgentSpec, ChatInterface};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-/// The commands Condr carries out itself (`/clear`, `/model`, `/effort`), and one that the
-/// CLI refuses outside its terminal without saying so in `terminal_slash_commands`.
-const HIDDEN_COMMANDS: [&str; 4] = ["clear", "model", "effort", "fast"];
+/// A command that the CLI refuses outside its terminal without saying so in
+/// `terminal_slash_commands`.
+const FAST: &str = "fast";
 
 pub(super) struct Live {
     oldest: [u32; 3],
@@ -87,18 +87,14 @@ enum Title {
 }
 
 impl Live {
-    pub(super) fn new(spec: &'static AgentSpec, start: Start, tasks: Tasks) -> Self {
-        let (oldest, switches) = match &spec.chat {
-            ChatInterface::Protocol(chat) => (chat.oldest, chat.switches),
-            _ => ([0; 3], false),
-        };
+    pub(super) fn new(chat: &ChatSpec, start: Start, tasks: Tasks) -> Self {
         let (id, session, title) = match &start.conversation {
             StartFrom::New(id) => (id, None, Title::Missing(String::new())),
             StartFrom::Resume(id) => (id, Some(id.clone()), Title::Known),
         };
         Self {
-            oldest,
-            switches,
+            oldest: chat.oldest,
+            switches: chat.switches,
             content: Content::new(&start.directory, id.clone(), tasks),
             ready: false,
             problem: None,
@@ -337,7 +333,8 @@ impl Live {
             let name = text(command, "name");
             !name.is_empty()
                 && !name.starts_with("__")
-                && !HIDDEN_COMMANDS.contains(&name)
+                && !OWN_COMMANDS.contains(&name)
+                && name != FAST
                 && !self.terminal_commands.iter().any(|hidden| hidden == name)
         });
         ChatOffer {

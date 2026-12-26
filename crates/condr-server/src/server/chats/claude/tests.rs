@@ -256,7 +256,7 @@ impl Live {
         };
         let mut live = Self {
             chat: Chat(Kept::new()),
-            adapter: claude.adapter(AgentKind::Claude.spec(), start),
+            adapter: claude.adapter(AgentKind::Claude.chat().unwrap(), start),
             written: Vec::new(),
             events: Vec::new(),
         };
@@ -427,9 +427,7 @@ fn replay(scenario: &str) -> Live {
             };
             let next = Live::start(&claude, conversation, Settings::default());
             let (own, variables) = next.adapter.command();
-            let condr_core::ChatInterface::Protocol(spec) = &AgentKind::Claude.spec().chat else {
-                panic!("Claude Code has a Chat");
-            };
+            let spec = AgentKind::Claude.chat().unwrap();
             let command = ["claude"].iter().chain(spec.args).copied();
             let command: Vec<_> = command.chain(own.iter().map(String::as_str)).collect();
             assert_eq!(&json!(command), &line["args"]);

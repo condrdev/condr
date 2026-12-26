@@ -50,7 +50,6 @@ fn run(
         run,
         consent,
     } = job;
-    let spec = agent.spec();
     let no_chat = || problem(ChatProblemKind::StartFailed, "this Agent has no Chat");
     let chat_spec = agent.chat().ok_or_else(no_chat)?;
     let protocol = state.lock().or_abort().chats.protocol(agent);
@@ -105,7 +104,7 @@ fn run(
         state.shell_launch().pane_environment(pane, roots)
     };
     let directory = start.directory.clone();
-    let adapter = protocol.adapter(spec, start);
+    let adapter = protocol.adapter(chat_spec, start);
     let (args, variables) = adapter.command();
     let mut command = environment.command(&installation.executable, &directory);
     command.args(chat_spec.args).args(args).envs(variables);

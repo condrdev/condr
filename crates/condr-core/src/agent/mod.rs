@@ -169,6 +169,8 @@ pub struct AcpSpec {
     /// How the answer begins that stands for an error, for one whose prompt returns after it as
     /// if all had gone well.
     pub failure: Option<&'static str>,
+    /// Whether it tells a command again as two texts, cut after its name and before the space.
+    pub cuts_commands: bool,
     /// The JSON file in the home folder, and the list in it, where the CLI keeps the folders a
     /// person trusts, for one that asks in a terminal and over ACP does not.
     pub trusted_folders: Option<(&'static str, &'static str)>,

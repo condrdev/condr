@@ -60,7 +60,7 @@ impl Home {
             conversation,
             settings,
         };
-        let mut chat = Chat::new(AppServer::new(AgentKind::Codex.spec(), start));
+        let mut chat = Chat::new(AppServer::new(AgentKind::Codex.chat().unwrap(), start));
         chat.piped = true;
         let mut process = Process { chat, child, lines };
         process.act(|_| ());

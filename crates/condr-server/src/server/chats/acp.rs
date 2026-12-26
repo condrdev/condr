@@ -27,7 +27,7 @@ use condr_core::chat::{
     ChatProblem, ChatProblemKind, ContextUse, EntryContent, EntryId, EntryStatus, MarkerKind,
     MessageId, MessagePart, RequestAnswer, TurnOutcome, UserMessage, summary_line,
 };
-use condr_core::{AcpSpec, AgentSpec, ChatInterface, parse_version};
+use condr_core::{AcpSpec, ChatSpec, parse_version};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -86,8 +86,8 @@ impl Protocol for AcpSpec {
         Ok(None)
     }
 
-    fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
-        Box::new(Client::new(spec, start))
+    fn adapter(&self, chat: &ChatSpec, start: Start) -> Box<dyn Adapter> {
+        Box::new(Live::new(*self, chat, start))
     }
 
     fn in_terminal(&self, settings: &Settings) -> Vec<String> {
@@ -125,7 +125,7 @@ enum Awaited {
     Initialize,
     /// The conversation, new or gone on with.
     Open,
-    /// Nothing: see [`Client::opened`].
+    /// Nothing: see [`Live::opened`].
     Settle,
     /// The first of `changes`.
     Change,
@@ -133,8 +133,8 @@ enum Awaited {
 }
 
 /// One CLI, with one conversation.
-struct Client {
-    spec: &'static AcpSpec,
+struct Live {
+    spec: AcpSpec,
     oldest: [u32; 3],
     switches: bool,
     start: Start,
@@ -164,19 +164,13 @@ struct Client {
     reasons: Vec<(EntryId, String)>,
 }
 
-impl Client {
-    fn new(spec: &'static AgentSpec, start: Start) -> Self {
-        let ChatInterface::Protocol(chat) = &spec.chat else {
-            unreachable!("only an Agent with a Chat has an adapter");
-        };
-        let condr_core::ChatProtocol::Acp(acp) = chat.protocol else {
-            unreachable!("it speaks ACP");
-        };
+impl Live {
+    fn new(spec: AcpSpec, chat: &ChatSpec, start: Start) -> Self {
         Self {
-            spec: acp,
+            spec,
             oldest: chat.oldest,
             switches: chat.switches,
-            transcript: Transcript::new(*acp, &start.directory),
+            transcript: Transcript::new(spec, &start.directory),
             start,
             last_id: 0,
             awaited: HashMap::new(),
@@ -654,13 +648,13 @@ impl Client {
     }
 }
 
-impl Adapter for Client {
+impl Adapter for Live {
     fn command(&self) -> (Vec<String>, Vec<(String, String)>) {
         (Vec::new(), Vec::new())
     }
 
     fn begin(&mut self, out: &mut Output) {
-        self.call("initialize", hello(self.spec), Awaited::Initialize, out);
+        self.call("initialize", hello(&self.spec), Awaited::Initialize, out);
     }
 
     fn receive(&mut self, mut line: Value, out: &mut Output) {

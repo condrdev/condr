@@ -27,7 +27,7 @@ use condr_core::chat::{
     ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MarkerKind, MessageId, RequestAnswer,
     RequestState, TodoItem, TodoStatus,
 };
-use condr_core::{AgentSpec, ChatInterface, discover_repository, real_path};
+use condr_core::{ChatSpec, discover_repository, real_path};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
@@ -79,8 +79,8 @@ impl Protocol for Codex {
         past::image(self, session_id, entry, index)
     }
 
-    fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
-        Box::new(AppServer::new(spec, start))
+    fn adapter(&self, chat: &ChatSpec, start: Start) -> Box<dyn Adapter> {
+        Box::new(AppServer::new(chat, start))
     }
 
     fn still_held(&self, session_id: &str) -> bool {
@@ -176,18 +176,14 @@ struct AppServer {
 }
 
 impl AppServer {
-    fn new(spec: &'static AgentSpec, start: Start) -> Self {
-        let (oldest, switches) = match &spec.chat {
-            ChatInterface::Protocol(chat) => (chat.oldest, chat.switches),
-            _ => ([0; 3], false),
-        };
+    fn new(chat: &ChatSpec, start: Start) -> Self {
         let mut roots = vec![start.directory.to_string_lossy().into_owned()];
         if let Ok(real) = real_path(&start.directory) {
             roots.push(real.to_string_lossy().into_owned());
         }
         Self {
-            oldest,
-            switches,
+            oldest: chat.oldest,
+            switches: chat.switches,
             trust_names: trust_names(&start.directory),
             start,
             last_id: 0,

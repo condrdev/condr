@@ -7,9 +7,16 @@ use condr_core::chat::{
     TurnOutcome,
 };
 use condr_core::protocol::PastConversation;
-use condr_core::{AgentSpec, ChatProtocol};
+use condr_core::{ChatProtocol, ChatSpec};
 use std::io;
 use std::path::{Path, PathBuf};
+
+/// The commands a Chat carries out itself, whatever its Agent, so that no adapter offers its
+/// CLI's own of that name.
+pub(super) const OWN_COMMANDS: [&str; 3] = [CLEAR, MODEL, EFFORT];
+pub(super) const CLEAR: &str = "clear";
+pub(super) const MODEL: &str = "model";
+pub(super) const EFFORT: &str = "effort";
 
 /// One protocol, without a process: what its CLI keeps on the disk, and the adapters that
 /// speak it. Everything here may block, and runs off the Server's lock.
@@ -45,7 +52,7 @@ pub(in crate::server) trait Protocol: Send + Sync {
     ) -> io::Result<Option<(String, Vec<u8>)>>;
 
     /// An adapter for one process.
-    fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter>;
+    fn adapter(&self, chat: &ChatSpec, start: Start) -> Box<dyn Adapter>;
 
     /// Whether something the CLI started still has the conversation once its terminal has
     /// ended, so that a new process would be refused.

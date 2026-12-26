@@ -233,16 +233,18 @@ impl Transcript {
             return;
         };
         // The Chat would take a call whose end was never told for a completed one.
-        let children = &self.children;
-        let open = self.calls.iter_mut().filter(|call| {
-            let works = children
-                .iter()
-                .any(|child| child.active && child.is_of(call));
-            call.entry.status == EntryStatus::Running && call.lane.is_none() && !works
-        });
-        for call in open.take_while(|_| outcome == TurnOutcome::Completed) {
-            call.entry.status = EntryStatus::Unknown;
-            out.event(Event::Put(Box::new(call.entry.clone())));
+        if outcome == TurnOutcome::Completed {
+            let children = &self.children;
+            let open = self.calls.iter_mut().filter(|call| {
+                let works = children
+                    .iter()
+                    .any(|child| child.active && child.is_of(call));
+                call.entry.status == EntryStatus::Running && call.lane.is_none() && !works
+            });
+            for call in open {
+                call.entry.status = EntryStatus::Unknown;
+                out.event(Event::Put(Box::new(call.entry.clone())));
+            }
         }
         out.event(Event::TurnEnded {
             id: turn.id,
@@ -281,7 +283,7 @@ impl Transcript {
     /// Nothing was heard for a while and nothing waits for an answer: what the Agent began by
     /// itself is over, unless a tool still runs. Says whether that is its Turn too.
     pub(super) fn quiet(&mut self, out: &mut Output) -> bool {
-        // OpenCode says of a subagent's call that it is pending, and never more.
+        // One that is only pending may never be told of again.
         let runs = |calls: &[Call], lane: Lane| {
             calls
                 .iter()
@@ -421,18 +423,17 @@ impl Transcript {
             return;
         }
         let same = (update["messageId"].clone(), update["_meta"].clone());
-        // Where nothing marks a message, one text after another is the next. Antigravity cuts
-        // one after a command's name, before the space.
+        // Where nothing marks a message, one text after another is the next.
         let content = &update["content"];
+        let said = text(content, "text");
+        let rest = self.spec.cuts_commands && said.starts_with(char::is_whitespace);
         let begins = |user: &User| {
             let after_text = user
                 .content
                 .last()
                 .is_some_and(|last| last["type"] == "text");
             let unmarked = same.0.is_null() && same.1.is_null();
-            unmarked
-                && after_text
-                && text(content, "text").starts_with(|c: char| !c.is_whitespace())
+            unmarked && after_text && !said.is_empty() && !rest
         };
         let goes_on = |user: &User| user.same == same && !begins(user);
         if !self.user.as_ref().is_some_and(goes_on) {

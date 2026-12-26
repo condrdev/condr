@@ -1,13 +1,11 @@
 //! What an Agent offers over ACP and uses now: its modes, models and efforts, from
 //! `configOptions` or the older `modes` and `models`, and its commands (ADR 0115).
 
+use crate::server::chats::adapter::OWN_COMMANDS;
 use crate::server::chats::adapter::Settings;
 use crate::server::chats::entries::text;
 use condr_core::chat::{ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer};
 use serde_json::{Value, json};
-
-/// Condr's own, the same for every Agent.
-const OWN: &[&str] = &["clear", "model", "effort"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Setting {
@@ -95,7 +93,7 @@ impl InUse {
         self.compacts = commands.iter().any(|command| command.name == "compact");
         self.commands = commands
             .into_iter()
-            .filter(|command| !OWN.contains(&command.name.as_str()))
+            .filter(|command| !OWN_COMMANDS.contains(&command.name.as_str()))
             .collect();
     }
 

@@ -14,7 +14,7 @@ mod tests;
 mod tools;
 
 use super::adapter::{Adapter, Event, Past, Protocol, RecordRead, Settings, Start};
-use condr_core::AgentSpec;
+use condr_core::ChatSpec;
 use condr_core::chat::EntryId;
 use config::Home;
 use content::Tasks;
@@ -79,8 +79,8 @@ impl Protocol for Claude {
         record::image(&self.home()?, session_id, entry.as_str(), index)
     }
 
-    fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
-        Box::new(live::Live::new(spec, start, self.tasks.clone()))
+    fn adapter(&self, chat: &ChatSpec, start: Start) -> Box<dyn Adapter> {
+        Box::new(live::Live::new(chat, start, self.tasks.clone()))
     }
 
     fn in_terminal(&self, settings: &Settings) -> Vec<String> {

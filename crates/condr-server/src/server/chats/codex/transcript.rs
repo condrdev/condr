@@ -151,7 +151,10 @@ impl Transcript {
 
     /// The commands that run on while no Turn is under way.
     pub(super) fn left_running(&self) -> Vec<String> {
-        let commands = self.commands.iter().filter(|_| self.turn.is_none());
+        if self.turn.is_some() {
+            return Vec::new();
+        }
+        let commands = self.commands.iter();
         commands.map(|(_, command)| command.clone()).collect()
     }
 

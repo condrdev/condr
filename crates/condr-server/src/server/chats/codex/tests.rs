@@ -74,7 +74,7 @@ struct Chat {
 
 fn adapter(conversation: Which, load: bool) -> AppServer {
     AppServer::new(
-        AgentKind::Codex.spec(),
+        AgentKind::Codex.chat().unwrap(),
         Start {
             directory: WORK.into(),
             conversation,

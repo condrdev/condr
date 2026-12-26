@@ -7,12 +7,11 @@ use super::Chat;
 use super::conversation::{Cursor, UPDATE_BYTES, weight};
 use condr_core::chat::{ChatUpdate, Entry, EntryContent, MessageId, Turn};
 use condr_core::protocol::{
-    ChatRead, ChatTurns, ChatWait, ChatWaited, ChatWatch, Failure, Respond, Watch, kind,
+    ChatRead, ChatTurns, ChatWait, ChatWaited, ChatWatch, Failure, MAX_AGENT_WAIT_MS, Respond,
+    Watch, kind,
 };
 use std::collections::HashMap;
 
-/// The longest a sender waits, as for an Agent's state.
-const MAX_WAIT: Duration = Duration::from_millis(300_000);
 /// How long a conversation may take to be read for one who asks for its Turns.
 const READ_WAIT: Duration = Duration::from_secs(60);
 
@@ -170,9 +169,9 @@ impl RuntimeState {
                 kind::WAITS_FOR_ITSELF,
                 "an Agent cannot wait for its own Turn; the message is sent all the same",
             )),
-            Ok(_) if Duration::from_millis(timeout_ms) > MAX_WAIT => Some(Failure::new(
+            Ok(_) if timeout_ms > MAX_AGENT_WAIT_MS => Some(Failure::new(
                 kind::INVALID_AGENT_TIMEOUT,
-                "a wait is at most 300000 ms",
+                format!("a wait is at most {MAX_AGENT_WAIT_MS} ms"),
             )),
             Ok(_) => None,
         };

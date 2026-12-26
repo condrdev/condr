@@ -59,6 +59,7 @@ const ACP: AcpSpec = AcpSpec {
     own_words: Some("_other"),
     untitled: None,
     failure: Some("⚠ agent executor error: "),
+    cuts_commands: true,
     trusted_folders: Some((".gemini/antigravity-cli/settings.json", "trustedWorkspaces")),
     terminal_flags: [Some("--mode"), Some("--model"), Some("--effort")],
     extensions: None,

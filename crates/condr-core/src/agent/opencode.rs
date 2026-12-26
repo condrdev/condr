@@ -67,6 +67,7 @@ const ACP: AcpSpec = AcpSpec {
     own_words: Some("_custom"),
     untitled: Some("New session - "),
     failure: None,
+    cuts_commands: false,
     trusted_folders: None,
     terminal_flags: [None; 3],
     extensions: None,

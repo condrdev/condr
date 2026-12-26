@@ -4,7 +4,7 @@
 use super::adapter::{
     Adapter, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings, Start, StartFrom,
 };
-use condr_core::AgentSpec;
+use condr_core::ChatSpec;
 use condr_core::chat::{
     ChatAbilities, ChatCommand, ChatOffer, ChatProblem, ChatProblemKind, Entry, EntryContent,
     EntryId, EntryStatus, MessagePart, OptionMeaning, RequestAnswer, RequestContent, RequestKind,
@@ -91,7 +91,7 @@ impl Protocol for Fake {
         Ok(self.disk.lock().unwrap().image.clone())
     }
 
-    fn adapter(&self, _: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
+    fn adapter(&self, _: &ChatSpec, start: Start) -> Box<dyn Adapter> {
         Box::new(FakeAdapter::new(start))
     }
 

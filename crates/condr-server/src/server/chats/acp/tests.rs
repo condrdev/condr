@@ -10,10 +10,10 @@ mod scenarios;
 use super::super::adapter::{Adapter as _, Event, Message, Output, Part, StartFrom as Which};
 use super::super::adapter::{Settings, Start};
 use super::super::kept::{Kept, line};
-use super::Client;
+use super::Live;
 use agent_client_protocol_schema::v1 as acp;
 use condr_core::chat::{MessageId, RequestAnswer, TurnOutcome};
-use condr_core::{AgentKind, AgentSpec};
+use condr_core::{AcpSpec, AgentKind, ChatProtocol};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -71,7 +71,7 @@ fn is_within(part: &Value, whole: &Value) -> bool {
 
 /// A Chat as far as an adapter can tell.
 struct Chat {
-    adapter: Client,
+    adapter: Live,
     kept: Kept,
     /// What the adapter wrote and nobody answered yet.
     lines: VecDeque<Value>,
@@ -95,9 +95,17 @@ impl std::ops::DerefMut for Chat {
     }
 }
 
-fn client(spec: &'static AgentSpec, conversation: Which, load: bool) -> Client {
-    Client::new(
-        spec,
+fn spec(agent: AgentKind) -> &'static AcpSpec {
+    match agent.chat().unwrap().protocol {
+        ChatProtocol::Acp(spec) => spec,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn live(agent: AgentKind, conversation: Which, load: bool) -> Live {
+    Live::new(
+        *spec(agent),
+        agent.chat().unwrap(),
         Start {
             directory: WORK.into(),
             conversation,
@@ -109,7 +117,7 @@ fn client(spec: &'static AgentSpec, conversation: Which, load: bool) -> Client {
 
 impl Chat {
     /// The process runs, and nothing is said yet.
-    fn new(adapter: Client) -> Self {
+    fn new(adapter: Live) -> Self {
         let mut chat = Self {
             adapter,
             kept: Kept::new(),
@@ -122,14 +130,14 @@ impl Chat {
     }
 
     /// Another process for the same Chat.
-    fn restart(&mut self, adapter: Client) {
+    fn restart(&mut self, adapter: Live) {
         self.adapter = adapter;
         self.ready = false;
         self.lines.clear();
         self.run(|adapter, out| adapter.begin(out));
     }
 
-    fn run(&mut self, act: impl FnOnce(&mut Client, &mut Output)) {
+    fn run(&mut self, act: impl FnOnce(&mut Live, &mut Output)) {
         let mut out = Output::default();
         act(&mut self.adapter, &mut out);
         for event in out.events {
@@ -381,7 +389,7 @@ fn replay(agent: AgentKind, scenario: &str) -> Vec<Chat> {
                     Some(session) => Which::Resume(session),
                     None => Which::New("ours".into()),
                 };
-                let adapter = client(agent.spec(), which, method == "session/load");
+                let adapter = live(agent, which, method == "session/load");
                 let chat = match known {
                     Some(chat) => {
                         chat.restart(adapter);
@@ -426,7 +434,7 @@ fn load(agent: AgentKind, scenario: &str) -> Chat {
     let told = told.unwrap();
     let session = told["params"]["sessionId"].as_str().unwrap();
     let which = Which::Resume(session.to_owned());
-    let mut chat = Chat::new(client(agent.spec(), which, true));
+    let mut chat = Chat::new(live(agent, which, true));
     chat.reply("initialize", answer_to(agent, scenario, "initialize"));
     for update in told["updates"].as_array().into_iter().flatten() {
         chat.receive(update.clone());

@@ -1,6 +1,6 @@
 use super::*;
 use condr_core::chat::RequestAnswer;
-use condr_core::protocol::{Failure, kind};
+use condr_core::protocol::{Failure, MAX_AGENT_WAIT_MS, kind};
 
 const DEFAULT_AGENT_WAIT_MS: u64 = 120_000;
 
@@ -59,7 +59,7 @@ pub(crate) enum AgentCommand {
         until: Vec<String>,
         /// Milliseconds, at most 300000 [default: 120000]
         // Refused here: a wait the Server refuses comes after the message was sent.
-        #[arg(long, requires = "wait", value_parser = clap::value_parser!(u64).range(..=300_000))]
+        #[arg(long, requires = "wait", value_parser = clap::value_parser!(u64).range(..=MAX_AGENT_WAIT_MS))]
         timeout: Option<u64>,
     },
     /// Wait for an agent to reach a state; `.agent.chat.paused` says why a Chat's queue

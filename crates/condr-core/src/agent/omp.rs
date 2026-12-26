@@ -59,6 +59,7 @@ const ACP: AcpSpec = AcpSpec {
     own_words: Some("__other"),
     untitled: None,
     failure: None,
+    cuts_commands: false,
     trusted_folders: None,
     terminal_flags: [None, Some("--model"), Some("--thinking")],
     extensions: None,
