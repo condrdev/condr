@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,12 +28,15 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -56,6 +60,7 @@ import dev.condr.companion.ui.agents.AgentMarks
 import dev.condr.companion.ui.chat.SheetTitle
 import java.util.Date
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.PastConversation
 import uniffi.condr_mobile.WorkspaceView
@@ -70,8 +75,8 @@ fun PastConversationsSheet(address: String, workspace: WorkspaceView, dismiss: (
   val stores = LocalStores.current
   val session = stores.session
   val asking = rememberAsking()
-  var everywhere by remember { mutableStateOf(false) }
-  var search by remember { mutableStateOf("") }
+  var everywhere by rememberSaveable { mutableStateOf(false) }
+  var search by rememberSaveable { mutableStateOf("") }
   /** One whose folder is gone, waiting for the word to go on in this Workspace. */
   var gone by remember { mutableStateOf<Pair<PastConversation, Boolean>?>(null) }
   val past =
@@ -162,6 +167,7 @@ fun PastConversationsSheet(address: String, workspace: WorkspaceView, dismiss: (
 @Composable
 private fun PastRows(past: PastList, open: (PastConversation, inTerminal: Boolean) -> Unit) {
   val list = rememberLazyListState()
+  val scope = rememberCoroutineScope()
   LaunchedEffect(past, list) {
     snapshotFlow {
       val info = list.layoutInfo
@@ -192,7 +198,16 @@ private fun PastRows(past: PastList, open: (PastConversation, inTerminal: Boolea
     items(past.failures) {
       Problem(stringResource(R.string.conversations_unread, it.agent.label, it.message))
     }
-    past.problem?.let { item { Problem(it) } }
+    past.problem?.let { problem ->
+      item {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Problem(problem)
+          TextButton(onClick = { scope.launch { past.retry() } }) {
+            Text(stringResource(R.string.retry))
+          }
+        }
+      }
+    }
     if (past.loading)
       item(key = "loading") {
         Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {

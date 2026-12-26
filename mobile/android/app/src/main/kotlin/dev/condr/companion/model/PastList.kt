@@ -20,7 +20,7 @@ class PastList(private val load: suspend (after: String?) -> PastConversations) 
   var failures: List<PastConversationFailure> by mutableStateOf(emptyList())
     private set
 
-  /** Why nothing came at all. */
+  /** Why nothing came at all, until it is asked for again. */
   var problem: String? by mutableStateOf(null)
     private set
 
@@ -51,6 +51,11 @@ class PastList(private val load: suspend (after: String?) -> PastConversations) 
     } finally {
       loading = false
     }
+  }
+
+  suspend fun retry() {
+    problem = null
+    more()
   }
 }
 

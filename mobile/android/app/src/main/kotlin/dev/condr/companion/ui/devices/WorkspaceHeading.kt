@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +81,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
   val session = LocalStores.current.session
   var menu by remember { mutableStateOf(false) }
   var starting by remember { mutableStateOf(false) }
-  var listing by remember { mutableStateOf(false) }
+  var listing by rememberSaveable { mutableStateOf(false) }
   var renaming by remember { mutableStateOf(false) }
   var closing by remember { mutableStateOf(false) }
   Row(
@@ -266,6 +267,7 @@ private fun ChatItems(
       scope.launch {
         try {
           val ref = session.createChat(address, workspace.id, agent.kind)
+          stores.preferences.lastAgent = agent.kind
           path.add(DeviceRoute.Pane(ref))
         } catch (failure: MobileException) {
           failure.message?.let(stores.alerts::report)
@@ -326,9 +328,9 @@ fun ConfirmDialog(
   )
 }
 
-/** Closing it stops an Agent. */
+/** Closing it stops an Agent; one in a Chat with no message yet has done nothing. */
 val PaneView.runsAgent: Boolean
-  get() = agent != null && !exited
+  get() = agent != null && !exited && !empty
 
 @Composable
 fun ClosePaneItem(chat: Boolean, close: () -> Unit) {

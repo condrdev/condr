@@ -8,6 +8,7 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.condr_mobile.AgentChoice
@@ -65,6 +66,22 @@ class PastListTest {
     assertEquals(1, asked)
     assertEquals("offline", list.problem)
     assertFalse(list.loading)
+  }
+
+  @Test
+  fun aRetryGoesOnFromThePageThatFailed() = runTest {
+    var offline = false
+    val list = PastList { after ->
+      if (offline) throw MobileException.Connection("offline")
+      PastConversations(listOf(past(after ?: "first")), "next".takeIf { after == null }, listOf())
+    }
+    list.more()
+    offline = true
+    list.more()
+    offline = false
+    list.retry()
+    assertNull(list.problem)
+    assertEquals(listOf("first", "next"), list.conversations.map { it.session })
   }
 
   @Test

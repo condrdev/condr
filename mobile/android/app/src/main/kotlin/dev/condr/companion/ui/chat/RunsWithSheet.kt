@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,8 +75,8 @@ private class Choice(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () -> Unit) {
-  val session = LocalStores.current.session
-  var page by remember { mutableStateOf(at) }
+  val stores = LocalStores.current
+  var page by rememberSaveable { mutableStateOf(at) }
   var agents by remember { mutableStateOf<List<AgentChoice>>(emptyList()) }
   val now = chat.now
   val offer = chat.offer
@@ -83,7 +84,7 @@ fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () 
     if (now?.empty != true) return@LaunchedEffect
     agents =
       try {
-        session.agentsToStart(chat.ref.address).filter { it.chat }
+        stores.session.agentsToStart(chat.ref.address).filter { it.chat }
       } catch (_: MobileException) {
         emptyList()
       }
@@ -96,7 +97,10 @@ fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () 
           if (now?.empty != true) emptyList()
           else
             agents.map {
-              Choice(it.label, null, it.kind == agent?.kind, it.kind) { chat.setAgent(it.kind) }
+              Choice(it.label, null, it.kind == agent?.kind, it.kind) {
+                chat.setAgent(it.kind)
+                stores.preferences.lastAgent = it.kind
+              }
             }
         RunsWith.MODEL ->
           offer?.models.orEmpty().map {
