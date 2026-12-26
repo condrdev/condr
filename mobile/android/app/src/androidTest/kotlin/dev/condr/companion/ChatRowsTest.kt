@@ -118,6 +118,7 @@ class ChatRowsTest {
         model = null,
         effort = null,
         context = null,
+        working = false,
         steers = false,
         switches = false,
         takesImages = true,

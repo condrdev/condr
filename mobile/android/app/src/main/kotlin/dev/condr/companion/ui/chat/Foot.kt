@@ -110,10 +110,6 @@ fun NowLine(now: ChatNow, open: () -> Unit) {
   }
 }
 
-/** Whether the Agent has something to interrupt: a Turn, or subagents that outlast theirs. */
-val ChatNow.atWork: Boolean
-  get() = turn != null || subagents.isNotEmpty()
-
 @Composable
 private fun subagentsText(now: ChatNow): String =
   pluralStringResource(R.plurals.subagents, now.subagents.size, now.subagents.size)
@@ -148,7 +144,7 @@ fun QueueBox(chat: OpenChat, agent: String) {
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.weight(1f),
             )
-            if (queue.goesOn && chat.canWrite)
+            if (queue.goesOn)
               TextButton(onClick = chat::goOn) { Text(stringResource(R.string.go_on)) }
           }
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -158,7 +154,7 @@ fun QueueBox(chat: OpenChat, agent: String) {
           QueuedRow(
             message,
             // It joins the Turn under way, which there has to be, and a command never does.
-            sendsNow = now?.turn != null && now.steers && !message.command,
+            sendsNow = now?.steers == true && !message.command,
             chat,
           )
         }

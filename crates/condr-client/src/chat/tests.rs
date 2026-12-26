@@ -1,6 +1,7 @@
 use super::*;
 use condr_core::chat::{
-    EntryContent, EntryStatus, Marker, MarkerKind, MessagePart, RequestKind, RequestState,
+    ChatPhase, ChatProblem, ChatProblemKind, EntryContent, EntryStatus, Marker, MarkerKind,
+    MessageId, MessagePart, Origin, PauseReason, QueuedMessage, RequestKind, RequestState, Sender,
     ToolCall, ToolCategory, ToolDiff, TurnOutcome, UserMessage,
 };
 use condr_core::protocol::encode_chat_request;
@@ -281,6 +282,73 @@ fn a_chat_is_held_by_a_request_that_blocks_or_is_not_known_yet() {
     assert!(!unknown.is_held());
     unknown.state.requests = vec![EntryId::new("on its way")];
     assert!(unknown.is_held());
+}
+
+#[test]
+fn a_problem_takes_the_page_or_the_composer_or_neither() {
+    use ChatProblemKind as Kind;
+    for (kind, page, writes) in [
+        (Kind::FolderNotTrusted, true, true),
+        (Kind::NotInstalled, true, true),
+        (Kind::NotSignedIn, true, true),
+        (Kind::TooOld, true, true),
+        (Kind::StartFailed, false, true),
+        (Kind::HeldElsewhere, false, false),
+        (Kind::ConversationGone, false, false),
+        (Kind::SwitchFailed, false, false),
+    ] {
+        let mut model = ChatModel::default();
+        model.state.phase = ChatPhase::Problem(ChatProblem::new(kind, ""));
+        let found = (model.problem_page().is_some(), model.can_write());
+        assert_eq!(found, (page, writes), "{kind:?}");
+    }
+    let model = ChatModel::default();
+    assert!(model.problem().is_none() && model.problem_page().is_none() && model.can_write());
+}
+
+#[test]
+fn a_message_joins_a_turn_under_way_where_its_agent_lets_it() {
+    for (turn, steer, steers) in [
+        (false, false, false),
+        (false, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        let mut model = ChatModel::default();
+        model.state.turn = turn.then(|| TurnId::new("t"));
+        model.offer.abilities.steer = steer;
+        assert_eq!(model.steers(), steers);
+    }
+}
+
+#[test]
+fn the_paused_queue_goes_on_unless_the_last_turn_does() {
+    let paused = |outcome| {
+        let mut model = Told::default()
+            .turn("t", outcome)
+            .entry("a", Some("t"), user())
+            .model();
+        model.queue.paused = Some(PauseReason::Interrupted);
+        model
+    };
+    let message = QueuedMessage {
+        id: MessageId::from_u128(1),
+        sender: Sender::user(Origin::Desktop),
+        parts: Vec::new(),
+        cut: false,
+        queued_at: 0,
+        command: false,
+    };
+    let mut model = paused(TurnOutcome::Interrupted);
+    assert!(!model.queue_goes_on(), "nothing waits");
+    model.queue.messages.push(message.clone());
+    assert!(model.queue_goes_on());
+    let gone = ChatProblem::new(ChatProblemKind::ConversationGone, "");
+    model.state.phase = ChatPhase::Problem(gone);
+    assert!(!model.queue_goes_on(), "it has nowhere to go");
+    let mut model = paused(TurnOutcome::Failed);
+    model.queue.messages.push(message);
+    assert!(!model.queue_goes_on(), "that Turn has its own");
 }
 
 #[test]

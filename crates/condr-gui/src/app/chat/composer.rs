@@ -323,7 +323,7 @@ impl ChatView {
         let placeholder: SharedString = match self.refused_by_text() {
             Some((_, RequestKind::PlanReview { .. })) => t!("chat.composer.plan"),
             Some(_) => t!("chat.composer.deny", agent = agent),
-            None if self.at_work() => t!("chat.composer.queue"),
+            None if self.model.state().working => t!("chat.composer.queue"),
             None => t!("chat.composer.message", agent = agent),
         }
         .into();
@@ -347,15 +347,12 @@ impl ChatView {
 
     /// The model in use takes no images, and there are some.
     fn images_refused(&self) -> bool {
-        !self.composer.images.is_empty()
-            && self
-                .current_model()
-                .is_some_and(|model| !model.takes_images)
+        !self.composer.images.is_empty() && !self.model.takes_images()
     }
 
     /// Whether what is written can go now.
     fn can_send(&self, cx: &App) -> bool {
-        self.can_write()
+        self.model.can_write()
             && self.composer.is_ready()
             && !self.images_refused()
             && !self.composer.is_empty(cx)
@@ -388,16 +385,12 @@ impl ChatView {
             }
             self.answer(id, RequestAnswer::Deny { reason }, cx);
             if !follows.is_empty() {
-                self.send(follows, self.can_steer(), cx);
+                self.send(follows, self.model.steers(), cx);
             }
             return;
         }
-        let steer = steer && self.can_steer() && !self.is_command(&text);
+        let steer = steer && self.model.steers() && !self.is_command(&text);
         self.send(parts, steer, cx);
-    }
-
-    fn can_steer(&self) -> bool {
-        self.running_turn().is_some() && self.model.offer().abilities.steer
     }
 
     fn interrupt(&mut self, cx: &mut Context<Self>) {
@@ -774,7 +767,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let running = self.at_work();
+        let running = self.model.state().working;
         let ready = self.can_send(cx);
         let attached = self.render_attached(cx);
         let completion = self.render_completion(cx);
@@ -840,7 +833,8 @@ impl ChatView {
                 if this.composer.completion.take().is_some() {
                     cx.stop_propagation();
                     cx.notify();
-                } else if this.at_work() && !this.composer.input.read(cx).is_composing() {
+                } else if this.model.state().working && !this.composer.input.read(cx).is_composing()
+                {
                     cx.stop_propagation();
                     this.interrupt(cx);
                 }

@@ -248,6 +248,7 @@ message ChatState {
   ChatContext context = 11;
   repeated ChatTodoItem todo = 12;
   repeated ChatSubagent subagents = 13;
+  bool working = 14;
 }
 
 // Unknown decodes to STOPPED.

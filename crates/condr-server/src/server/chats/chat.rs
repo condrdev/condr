@@ -2510,6 +2510,7 @@ impl Chat {
             context: self.talk.context,
             todo: self.talk.todo.clone(),
             subagents: self.talk.subagents.clone(),
+            working: self.is_working(),
         }
     }
 }

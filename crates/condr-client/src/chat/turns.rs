@@ -105,14 +105,6 @@ impl ChatModel {
     pub fn goes_on(&self) -> Option<&Turn> {
         goes_on(self.turns().iter(), self.entries().iter())
     }
-
-    /// Whether a Request holds the Agent up until it is answered, as far as this build knows.
-    pub fn is_held(&self) -> bool {
-        self.state().requests.iter().any(|id| {
-            let request = self.entry(id).and_then(Entry::request);
-            request.is_none_or(|request| request.blocking)
-        })
-    }
 }
 
 fn alone<'a>(groups: &mut Vec<Group<'a>>, entries: &mut Vec<&'a Entry>) {

@@ -3,7 +3,6 @@ package dev.condr.companion
 import dev.condr.companion.ui.chat.Answers
 import dev.condr.companion.ui.chat.LONGEST_PHOTO
 import dev.condr.companion.ui.chat.RunsWith
-import dev.condr.companion.ui.chat.atWork
 import dev.condr.companion.ui.chat.fitted
 import dev.condr.companion.ui.chat.halvings
 import dev.condr.companion.ui.chat.inPieces
@@ -12,7 +11,6 @@ import dev.condr.companion.ui.chat.opened
 import dev.condr.companion.ui.chat.plainName
 import dev.condr.companion.ui.chat.withoutEscapes
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,7 +18,6 @@ import uniffi.condr_mobile.ChatCommand
 import uniffi.condr_mobile.ChatOffer
 import uniffi.condr_mobile.ChatOption
 import uniffi.condr_mobile.ChatOptionMeaning
-import uniffi.condr_mobile.ChatSubagent
 
 /** What the Chat's page works out by itself (ADR 0115). */
 class ChatPartsTest {
@@ -101,12 +98,6 @@ class ChatPartsTest {
         "$escape[1;32mok$escape[0m done $escape]8;;https://a.b\u0007link$escape]8;;$escape\\",
       ),
     )
-  }
-
-  @Test
-  fun aSubagentThatOutlastsItsTurnCanBeInterrupted() {
-    assertFalse(now().atWork)
-    assertTrue(now().copy(subagents = listOf(ChatSubagent("step", "Look around"))).atWork)
   }
 
   @Test

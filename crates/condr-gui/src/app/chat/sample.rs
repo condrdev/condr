@@ -88,6 +88,7 @@ impl Sample {
         let id = TurnId::new(format!("turn-{}", self.turns.len() + 1));
         let running = outcome == TurnOutcome::Running;
         self.state.turn = running.then(|| id.clone());
+        self.state.working = running;
         // One that runs is counted from now, a past one is the same in every picture.
         let start = if running {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();

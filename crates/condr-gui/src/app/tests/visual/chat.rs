@@ -862,21 +862,8 @@ fn a_message_the_agent_has_not_begun_on_can_be_stopped() {
     show(window, &view, pane_id, &sample);
     assert!(!shows(window, "chat-interrupt"));
 
-    let agent = Some(AgentSnapshot {
-        session_id: None,
-        kind: AgentKind::Claude,
-        state: AgentState::Working,
-        detail: None,
-    });
-    window.update(|_, cx| {
-        view.update(cx, |this, cx| {
-            this.connection_mut(1)
-                .unwrap()
-                .put_event(SessionEvent::AgentChanged { pane_id, agent })
-                .unwrap();
-            cx.notify();
-        });
-    });
+    sample.state.working = true;
+    show(window, &view, pane_id, &sample);
     click(window, "chat-interrupt");
     assert!(matches!(
         asked(&received)[..],

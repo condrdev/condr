@@ -1,6 +1,7 @@
 //! A Chat as a Client reads it (ADR 0115): what the updates of its watch add up to, for the
 //! GUI and the phones alike.
 
+mod now;
 mod turns;
 
 pub use turns::{ByTurn, ChangedFile, Group, goes_without_saying, is_step};

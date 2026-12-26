@@ -27,7 +27,6 @@ use self::view::ChatFacts;
 pub(super) use self::view::ChatView;
 use super::settings::{SettingPlace, SettingsPageId, SettingsTarget};
 use super::*;
-use condr_core::AgentState;
 use condr_core::chat::{ChatUpdate, EntryId, MessagePart};
 use condr_core::protocol::{
     ChatAnswer, ChatDraft, ChatFileQuery, ChatFiles, ChatPage, ChatPageRequest, ChatRequest,
@@ -72,11 +71,6 @@ impl Condr {
                 .collect(),
             started: connection.chat_begun(pane_id, chat),
             connected: connection.status == ConnectionStatus::Connected,
-            working: connection
-                .model
-                .agents()
-                .get(&pane_id)
-                .is_some_and(|agent| agent.state == AgentState::Working),
             code_font_size: self.code_font_size,
         })
     }

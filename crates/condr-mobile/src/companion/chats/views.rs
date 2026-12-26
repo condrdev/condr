@@ -372,6 +372,9 @@ pub struct ChatNow {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub context: Option<ChatContext>,
+    /// There is something to interrupt: a Turn, a message its Agent has not begun on, or a
+    /// subagent that outlasts its Turn.
+    pub working: bool,
     /// Whether a message can join the Turn under way: not while a Request holds it.
     pub steers: bool,
     /// Whether the conversation can go to a terminal now.
@@ -411,6 +414,11 @@ pub enum ChatPhase {
         found: Option<String>,
         /// The Pane that has the conversation, when it is one of Condr's.
         pane: Option<u64>,
+        /// Shown in place of the whole Chat: nothing can be said to its Agent before that is
+        /// settled.
+        fills_page: bool,
+        /// Whether a message can still go somewhere.
+        can_write: bool,
     },
 }
 
@@ -1036,6 +1044,8 @@ impl From<&chat::ChatPhase> for ChatPhase {
                 needed: problem.needed.clone(),
                 found: problem.found.clone(),
                 pane: problem.pane.map(|pane| pane.as_u64()),
+                fills_page: problem.kind.fills_page(),
+                can_write: problem.kind.can_write(),
             },
         }
     }

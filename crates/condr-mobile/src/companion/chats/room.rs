@@ -363,13 +363,10 @@ impl Content {
                 used: context.used,
                 total: context.total,
             }),
-            steers: offer.abilities.steer && state.turn.is_some() && !held,
+            working: state.working,
+            steers: self.model.steers() && !held,
             switches: offer.abilities.switch && state.turn.is_none() && !held && !state.empty,
-            takes_images: offer
-                .models
-                .iter()
-                .find(|model| Some(&model.id) == state.model.as_ref())
-                .is_none_or(|model| model.takes_images),
+            takes_images: self.model.takes_images(),
         }
     }
 
@@ -378,9 +375,7 @@ impl Content {
         ChatQueue {
             messages: queue.messages.iter().map(Into::into).collect(),
             paused: queue.paused.map(Into::into),
-            goes_on: queue.paused.is_some()
-                && !queue.messages.is_empty()
-                && self.model.goes_on().is_none(),
+            goes_on: self.model.queue_goes_on(),
         }
     }
 

@@ -293,14 +293,14 @@ private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith) ->
   val haptics = LocalHapticFeedback.current
   val writing = chat.writing
   val now = chat.now
-  val interrupts = now?.atWork == true && writing.isEmpty
+  val interrupts = now?.working == true && writing.isEmpty
   val ready = now != null && !now.updating && now.ended == null
   val sends = enabled && ready && !writing.isEmpty && writing.isWhole
   val works = if (interrupts) ready else sends
   var menu by remember { mutableStateOf(false) }
   var sentAt by remember { mutableLongStateOf(0) }
   val label = stringResource(if (interrupts) R.string.interrupt else R.string.send)
-  val steers = sends && now.turn != null && now.steers
+  val steers = sends && now.steers
 
   fun send(steer: Boolean) {
     menu = false

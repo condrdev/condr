@@ -12,8 +12,8 @@ use super::texts::{Places, Texts};
 use crate::app::{Condr, ConnectionKey};
 use condr_client::chat::{ChatModel, MissedText};
 use condr_core::chat::{
-    ChatPhase, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId, MessagePart,
-    RequestContent, RequestKind, Turn, TurnOutcome,
+    ChatUpdate, EntryChange, EntryContent, EntryId, MessageId, MessagePart, RequestContent,
+    RequestKind, Turn, TurnOutcome,
 };
 use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend};
 use condr_core::{AgentKind, PaneId, WorkspaceId};
@@ -53,8 +53,6 @@ pub(in crate::app) struct ChatFacts {
     /// It has a conversation, so an empty view of it is one still on its way.
     pub(in crate::app) started: bool,
     pub(in crate::app) connected: bool,
-    /// The Agent is Working, which it is from a message on, before its Turn begins.
-    pub(in crate::app) working: bool,
     pub(in crate::app) code_font_size: f32,
 }
 
@@ -114,7 +112,7 @@ impl Focusable for ChatView {
     /// What the keyboard goes to: the question in the composer's place, the composer, or the
     /// Pane itself while neither is there.
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        if self.page().is_some() || !self.can_write() {
+        if self.model.problem_page().is_some() || !self.model.can_write() {
             return self.focus_handle.clone();
         }
         match &self.questions {
@@ -343,17 +341,6 @@ impl ChatView {
             && !self.model.is_held()
     }
 
-    /// Whether the last Turn has its own Retry or Continue, which the paused queue's would
-    /// say again.
-    pub(super) fn turn_goes_on(&self) -> bool {
-        self.sending.is_empty() && self.model.goes_on().is_some()
-    }
-
-    /// There is something to interrupt: a Turn, or a message its CLI has not begun on.
-    pub(super) fn at_work(&self) -> bool {
-        self.running_turn().is_some() || self.facts.working
-    }
-
     /// A Request as the person sees it: fetched whole when it came cut. `None` while that is
     /// on its way.
     pub(super) fn request(&self, id: &EntryId) -> Option<Result<&RequestContent, SharedString>> {
@@ -397,19 +384,6 @@ impl ChatView {
             })
     }
 
-    /// Whether a message can go anywhere: not to a conversation that is gone, held by
-    /// another process, or stuck between a terminal and a Chat.
-    pub(super) fn can_write(&self) -> bool {
-        use condr_core::chat::ChatProblemKind as Kind;
-        !matches!(
-            &self.model.state().phase,
-            ChatPhase::Problem(problem) if matches!(
-                problem.kind,
-                Kind::HeldElsewhere | Kind::ConversationGone | Kind::SwitchFailed
-            )
-        )
-    }
-
     /// Sends a request that a click or a key asked for.
     pub(super) fn ask(&self, request: ChatRequest, cx: &mut App) -> bool {
         let key = self.key;
@@ -423,7 +397,7 @@ impl ChatView {
         // The first message fixes the Agent, which a new Chat gets from now on.
         let fixed = self.is_empty().then_some(self.facts.agent);
         let id = MessageId::from_uuid(uuid::Uuid::now_v7());
-        let busy = self.at_work() || !self.model.queue().messages.is_empty();
+        let busy = self.model.state().working || !self.model.queue().messages.is_empty();
         self.sending.push(Sending {
             id,
             parts: parts.clone(),

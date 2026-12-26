@@ -8,7 +8,7 @@ use super::view::{COLUMN, ChatView};
 use crate::app::new_chat::OpensAs;
 use crate::widgets::icons::agent_mark;
 use crate::widgets::problem_box::{Tone, problem_box};
-use condr_core::chat::{ChatPhase, ChatProblem, ChatProblemKind, MessagePart};
+use condr_core::chat::{ChatProblemKind, MessagePart};
 use condr_core::protocol::ChatRequest;
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -18,28 +18,8 @@ use gpui_kit::*;
 use rust_i18n::t;
 
 impl ChatView {
-    fn problem(&self) -> Option<&ChatProblem> {
-        match &self.model.state().phase {
-            ChatPhase::Problem(problem) => Some(problem),
-            _ => None,
-        }
-    }
-
-    /// The problem that fills the Pane, if there is one.
-    pub(super) fn page(&self) -> Option<&ChatProblem> {
-        self.problem().filter(|problem| {
-            matches!(
-                problem.kind,
-                ChatProblemKind::FolderNotTrusted
-                    | ChatProblemKind::NotInstalled
-                    | ChatProblemKind::NotSignedIn
-                    | ChatProblemKind::TooOld
-            )
-        })
-    }
-
     pub(super) fn render_page(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let problem = self.page()?.clone();
+        let problem = self.model.problem_page()?.clone();
         let agent = self.facts.agent.label();
         let (title, mut detail) = match problem.kind {
             ChatProblemKind::FolderNotTrusted => {
@@ -190,7 +170,7 @@ impl ChatView {
                 again,
             )
         } else {
-            let problem = self.problem()?;
+            let problem = self.model.problem()?;
             let detail = Some(problem.message.clone()).filter(|message| !message.is_empty());
             match problem.kind {
                 ChatProblemKind::HeldElsewhere => match problem.pane {
@@ -234,6 +214,7 @@ impl ChatView {
             }
         };
         let back = self
+            .model
             .problem()
             .filter(|problem| {
                 self.watch_failed.is_none() && problem.kind == ChatProblemKind::SwitchFailed

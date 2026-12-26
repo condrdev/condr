@@ -568,6 +568,7 @@ fn encode_state(state: &ChatState) -> super::ChatState {
                 title: subagent.title.clone(),
             })
             .collect(),
+        working: state.working,
     }
 }
 
@@ -614,6 +615,7 @@ fn decode_state(state: super::ChatState) -> WireResult<ChatState> {
                 title: subagent.title,
             })
         })?,
+        working: state.working,
     })
 }
 
@@ -1578,6 +1580,7 @@ mod tests {
                     entry: EntryId::new("entry-5"),
                     title: "look".into(),
                 }],
+                working: true,
             })),
             queue: Some(ChatQueue {
                 messages: vec![QueuedMessage {

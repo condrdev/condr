@@ -22,6 +22,9 @@ pub struct ChatState {
     pub context: Option<ContextUse>,
     pub todo: Vec<TodoItem>,
     pub subagents: Vec<RunningSubagent>,
+    /// There is something to interrupt: a Turn, a message its CLI has not begun on, or a
+    /// subagent that outlasts its Turn.
+    pub working: bool,
 }
 
 impl Default for ChatState {
@@ -38,6 +41,7 @@ impl Default for ChatState {
             context: None,
             todo: Vec::new(),
             subagents: Vec::new(),
+            working: false,
         }
     }
 }
@@ -93,6 +97,26 @@ pub enum ChatProblemKind {
     ConversationGone,
     /// A switch to the Chat stopped halfway.
     SwitchFailed,
+}
+
+impl ChatProblemKind {
+    /// Shown in place of the whole Chat: nothing can be said to its Agent before that is
+    /// settled.
+    pub const fn fills_page(self) -> bool {
+        matches!(
+            self,
+            Self::FolderNotTrusted | Self::NotInstalled | Self::NotSignedIn | Self::TooOld
+        )
+    }
+
+    /// Whether a message can still go somewhere: not to a conversation that is gone, held by
+    /// another process, or stuck between a terminal and a Chat.
+    pub const fn can_write(self) -> bool {
+        !matches!(
+            self,
+            Self::HeldElsewhere | Self::ConversationGone | Self::SwitchFailed
+        )
+    }
 }
 
 /// What of the conversation can be read. Unknown values decode to `Whole`.

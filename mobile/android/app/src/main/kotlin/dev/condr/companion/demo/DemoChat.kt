@@ -262,7 +262,7 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
   }
 
   override fun interrupt() = change {
-    now = now.copy(turn = null, steers = false, switches = true)
+    now = now.copy(turn = null, working = false, steers = false, switches = true)
     requests = emptyList()
     next = emptyList()
     add(ChatRowContent.Outcome(TurnOutcome.INTERRUPTED, null, false, false))
@@ -367,7 +367,7 @@ internal object DemoTalk {
 
     /** What it was doing is done. */
     fun finish() {
-      now = now.copy(turn = null, steers = false, switches = true)
+      now = now.copy(turn = null, working = false, steers = false, switches = true)
       add(took)
       add(result)
       add(changes)
@@ -388,6 +388,7 @@ internal object DemoTalk {
       model = "large",
       effort = "high",
       context = if (empty) null else ChatContext(44_000u, 200_000u),
+      working = false,
       steers = false,
       switches = !empty,
       takesImages = true,
@@ -831,6 +832,7 @@ internal object DemoTalk {
       state.now.copy(
         turn = ChatTurn("now", start, 3u, doing),
         todo = todo,
+        working = true,
         steers = true,
         switches = false,
       )
@@ -848,7 +850,7 @@ internal object DemoTalk {
 
   private fun ended(vararg rows: ChatRowContent): State {
     val state = working()
-    state.now = state.now.copy(turn = null, steers = false, switches = true)
+    state.now = state.now.copy(turn = null, working = false, steers = false, switches = true)
     rows.forEach(state::add)
     return state
   }
@@ -859,7 +861,29 @@ internal object DemoTalk {
     needed: String? = null,
     found: String? = null,
     pane: ULong? = null,
-  ) = ChatPhase.Problem(kind, message, needed, found, pane)
+  ) =
+    ChatPhase.Problem(
+      kind,
+      message,
+      needed,
+      found,
+      pane,
+      fillsPage =
+        when (kind) {
+          ChatProblem.FOLDER_NOT_TRUSTED,
+          ChatProblem.NOT_INSTALLED,
+          ChatProblem.NOT_SIGNED_IN,
+          ChatProblem.TOO_OLD -> true
+          else -> false
+        },
+      canWrite =
+        when (kind) {
+          ChatProblem.HELD_ELSEWHERE,
+          ChatProblem.CONVERSATION_GONE,
+          ChatProblem.SWITCH_FAILED -> false
+          else -> true
+        },
+    )
 
   private fun outcome(
     outcome: TurnOutcome,

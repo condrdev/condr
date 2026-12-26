@@ -255,7 +255,7 @@ private fun ColumnScope.ChatBody(
   }
 
   val problem = now?.phase as? ChatPhase.Problem
-  if (problem != null && problem.kind in WHOLE_PAGE) {
+  if (problem != null && problem.fillsPage) {
     val agents = Sheet.Runs(RunsWith.AGENT)
     // Another Agent, chosen in a sheet, might ask for the folder first.
     LaunchedEffect(problem.kind) { if (sheet != agents) sheet = null }
@@ -321,7 +321,8 @@ private fun ColumnScope.ChatBody(
         .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
     ) {
       problems()
-      if (!squeezed && now != null && now.atWork) NowLine(now) { sheet = Sheet.Steps(now.turn?.id) }
+      if (!squeezed && now != null && (now.turn != null || now.subagents.isNotEmpty()))
+        NowLine(now) { sheet = Sheet.Steps(now.turn?.id) }
       if (!squeezed) QueueBox(chat, label)
       if (request != null)
         RequestBar(request, more, label) {
@@ -360,15 +361,6 @@ fun Modifier.atMost(share: Float): Modifier = layout { measurable, constraints -
     )
   layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
-
-/** Nothing can be said to the Agent before these are settled. */
-private val WHOLE_PAGE =
-  setOf(
-    ChatProblem.FOLDER_NOT_TRUSTED,
-    ChatProblem.NOT_INSTALLED,
-    ChatProblem.NOT_SIGNED_IN,
-    ChatProblem.TOO_OLD,
-  )
 
 @Composable
 private fun ProblemPage(

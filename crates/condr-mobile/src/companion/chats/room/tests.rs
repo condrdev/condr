@@ -148,6 +148,7 @@ fn state(turn: Option<&str>, requests: &[&str]) -> Option<Box<ChatState>> {
         phase: condr_core::chat::ChatPhase::Ready,
         empty: false,
         turn: turn.map(TurnId::new),
+        working: turn.is_some(),
         requests: requests.iter().copied().map(EntryId::new).collect(),
         ..ChatState::default()
     }))

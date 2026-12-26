@@ -42,7 +42,7 @@ impl ChatView {
             })
             .children(self.render_tags())
             .children(self.render_queue(cx));
-        if !self.can_write() {
+        if !self.model.can_write() {
             return column;
         }
         let written = match self.render_questions(window, cx) {
@@ -99,7 +99,7 @@ impl ChatView {
                 .border_1()
                 .border_color(theme.border)
                 .map(|this| {
-                    if self.can_write() {
+                    if self.model.can_write() {
                         this.border_b_0().rounded_t(px(9.))
                     } else {
                         this.rounded(px(9.))
@@ -133,7 +133,7 @@ impl ChatView {
             .debug_selector(|| "chat-queue-paused".into())
             .child(Icon::new(Glyph::Pause).size_3p5().flex_none())
             .child(one_line(text.into_owned()))
-            .when(self.can_write() && !self.turn_goes_on(), |this| {
+            .when(self.model.queue_goes_on(), |this| {
                 this.child(
                     Button::new("chat-queue-continue")
                         .debug_selector(|| "chat-queue-continue".into())
@@ -151,8 +151,7 @@ impl ChatView {
     fn render_queued(&self, message: &QueuedMessage, cx: &mut Context<Self>) -> Div {
         let id = message.id;
         let sender = (!message.sender.is_user_in_app()).then(|| sender_name(&message.sender));
-        let steers =
-            self.running_turn().is_some() && self.model.offer().abilities.steer && !message.command;
+        let steers = self.model.steers() && !message.command;
         let act = |name: &str, icon: Glyph, label: SharedString| {
             Button::new(SharedString::from(format!("chat-{name}-{id}")))
                 .debug_selector({

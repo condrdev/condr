@@ -22,7 +22,6 @@ import uniffi.condr_mobile.ChatNow
 import uniffi.condr_mobile.ChatOffer
 import uniffi.condr_mobile.ChatPart
 import uniffi.condr_mobile.ChatPhase
-import uniffi.condr_mobile.ChatProblem
 import uniffi.condr_mobile.ChatQuestion
 import uniffi.condr_mobile.ChatQueue
 import uniffi.condr_mobile.ChatRequest
@@ -85,7 +84,7 @@ class OpenChat(
 
   /** Whether a message can go anywhere: not where the conversation is gone or held elsewhere. */
   val canWrite: Boolean
-    get() = (now?.phase as? ChatPhase.Problem)?.kind !in NOTHING_GOES
+    get() = (now?.phase as? ChatPhase.Problem)?.canWrite != false
 
   init {
     writing.page = this
@@ -322,15 +321,5 @@ class OpenChat(
       // One the connection dropped goes up again as soon as the open Chat has caught up.
       writing.page?.changed()
     }
-  }
-
-  private companion object {
-    /** The conversation is gone, held elsewhere or stuck between a terminal and a Chat. */
-    val NOTHING_GOES =
-      setOf(
-        ChatProblem.HELD_ELSEWHERE,
-        ChatProblem.CONVERSATION_GONE,
-        ChatProblem.SWITCH_FAILED,
-      )
   }
 }

@@ -1856,6 +1856,26 @@ fn a_subagent_at_work_after_its_turn_keeps_the_chat_working() {
     assert_eq!(entry.unwrap().status, EntryStatus::Failed);
 }
 
+/// What a Client offers to interrupt by, also while the state of the Agent is Blocked.
+#[test]
+fn a_chat_is_working_from_its_message_until_the_last_subagent_is_done() {
+    let working = |rig: &Rig| rig.chat.talk.conversation.state().working;
+    let mut rig = Rig::running();
+    assert!(!working(&rig));
+    rig.send(1, "one").unwrap();
+    assert!(working(&rig), "its Agent has not begun on it");
+    rig.begin(1);
+    rig.say(json!({"type": "asks", "id": "r", "turn": "t1", "input": "ls"}));
+    assert_eq!(rig.state().0, AgentState::Blocked);
+    assert!(working(&rig));
+    rig.say(json!({"type": "subagent", "id": "s", "turn": "t1"}));
+    rig.finish(1, "completed");
+    rig.say(json!({"type": "subagent", "id": "s", "turn": "t1"}));
+    assert!(working(&rig));
+    rig.say(json!({"type": "subagent", "id": "s", "turn": "t1", "over": true}));
+    assert!(!working(&rig));
+}
+
 #[test]
 fn an_interrupt_stops_a_subagent_at_work_after_its_turn() {
     let interrupted = || {
