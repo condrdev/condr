@@ -810,6 +810,11 @@ impl Chat {
                 }
             }
             Event::Background(background) => self.background = background,
+            Event::SentFor { message, request } => {
+                if let Some(by) = self.actors.answers.get(&request).cloned() {
+                    self.remember(message, by);
+                }
+            }
             Event::Session(id) => {
                 // Without a message there is nothing to come back to.
                 let begun =

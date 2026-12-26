@@ -763,6 +763,52 @@ fn a_reason_goes_as_the_next_message_once_the_turn_is_over() {
 }
 
 #[test]
+fn every_reason_goes_and_says_whose_it_is() {
+    let mut chat = plain();
+    chat.say("go");
+    let mut asked = Vec::new();
+    for (rpc, tool, reason) in [("a", "t", "Ask me first."), ("b", "u", "Not there.")] {
+        chat.asks_permission(rpc, MAIN, json!({ "toolCallId": tool, "title": tool }));
+        asked.push(chat.waiting().unwrap().id.clone());
+        chat.answer(RequestAnswer::Deny {
+            reason: Some(reason.into()),
+        });
+    }
+    let answers = ["a", "b"].map(|_| chat.lines.remove(1).unwrap()["id"].clone());
+    assert_eq!(answers, ["a", "b"]);
+    let mut out = Output::default();
+    let prompt = chat.next();
+    let returned =
+        json!({ "jsonrpc": "2.0", "id": prompt["id"], "result": { "stopReason": "end_turn" } });
+    chat.adapter.receive(returned, &mut out);
+    let [line] = &out.lines[..] else {
+        panic!("one prompt for both: {:?}", out.lines);
+    };
+    let prompt: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(texts(&prompt["params"]), ["Ask me first.\n\nNot there."]);
+    let sent_for = out.events.iter().filter_map(|event| match event {
+        Event::SentFor { message, request } => Some((*message, request.clone())),
+        _ => None,
+    });
+    let sent_for: Vec<_> = sent_for.collect();
+    let requests: Vec<_> = sent_for
+        .iter()
+        .map(|(_, request)| request.clone())
+        .collect();
+    assert_eq!(requests, asked);
+    let said = out.events.iter().filter_map(|event| match event {
+        Event::Put(entry) => match &entry.content {
+            EntryContent::User(user) => Some((user.id.unwrap(), entry.summary.as_str())),
+            _ => None,
+        },
+        _ => None,
+    });
+    let reasons = ["Ask me first.", "Not there."];
+    let expected = sent_for.iter().zip(reasons);
+    assert!(said.eq(expected.map(|((message, _), text)| (*message, text))));
+}
+
+#[test]
 fn an_interrupt_takes_the_reason_and_the_questions_back() {
     let mut chat = plain();
     chat.say("go");

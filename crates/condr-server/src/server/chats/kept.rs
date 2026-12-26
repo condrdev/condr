@@ -117,7 +117,7 @@ impl Kept {
                 assert!(!gone, "its Turn's end said that the Agent had it");
                 self.undelivered.push(message);
             }
-            Event::Image { .. } => {}
+            Event::Image { .. } | Event::SentFor { .. } => {}
             Event::Unread(message) => {
                 assert!(self.turn.is_some(), "it comes before the Turn's end");
                 self.unread.push(message);

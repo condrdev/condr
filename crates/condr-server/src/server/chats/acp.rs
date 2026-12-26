@@ -160,8 +160,8 @@ struct Client {
     asked: Vec<Asked>,
     /// The request to trust the folder, which waits for the person.
     trust: Option<Value>,
-    /// What a refusal was given for a reason, which goes as the next message.
-    reason: Option<String>,
+    /// The Requests that were refused with a reason, which goes as the next message.
+    reasons: Vec<(EntryId, String)>,
 }
 
 impl Client {
@@ -192,7 +192,7 @@ impl Client {
             held: None,
             asked: Vec::new(),
             trust: None,
-            reason: None,
+            reasons: Vec::new(),
         }
     }
 
@@ -442,7 +442,7 @@ impl Client {
         for asked in &self.asked {
             out.event(Event::Put(Box::new(asked.entry.clone())));
         }
-        self.give_reason(out);
+        self.give_reasons(out);
     }
 
     /// The tokens in use, where the Agent has them only here.
@@ -458,35 +458,45 @@ impl Client {
         }
     }
 
-    /// No Turn is under way, so the reason a request was refused for can go.
-    fn give_reason(&mut self, out: &mut Output) {
-        let Some(said) = self.reason.take() else {
+    /// No Turn is under way, so the reasons requests were refused for can go, in one prompt:
+    /// the Agent is to know them all before it tries again.
+    fn give_reasons(&mut self, out: &mut Output) {
+        let reasons = std::mem::take(&mut self.reasons);
+        if reasons.is_empty() {
             return;
-        };
-        let id = MessageId::from_uuid(uuid::Uuid::now_v7());
+        }
+        let ids: Vec<_> = reasons
+            .iter()
+            .map(|_| MessageId::from_uuid(uuid::Uuid::now_v7()))
+            .collect();
+        for (&message, (request, _)) in ids.iter().zip(&reasons) {
+            let request = request.clone();
+            out.event(Event::SentFor { message, request });
+        }
+        let texts: Vec<_> = reasons.into_iter().map(|(_, text)| text).collect();
         self.prompt(
             Message {
-                id,
-                parts: vec![Part::Text(said.clone())],
+                id: ids[0],
+                parts: vec![Part::Text(texts.join("\n\n"))],
                 literal: true,
             },
             out,
         );
         // The Chat did not send it, so it has to be told that a Turn is on.
         self.transcript.heard(out);
-        let message = UserMessage {
-            id: Some(id),
-            sender: None,
-            parts: vec![MessagePart::Text(said.clone())],
-            steered: false,
-            unconfirmed: false,
-        };
-        let entry = self.transcript.place(None).entry(
-            id.to_string(),
-            summary_line(&said),
-            EntryContent::User(message),
-        );
-        out.event(Event::Put(Box::new(entry)));
+        for (id, text) in ids.into_iter().zip(texts) {
+            let summary = summary_line(&text);
+            let message = UserMessage {
+                id: Some(id),
+                sender: None,
+                parts: vec![MessagePart::Text(text)],
+                steered: false,
+                unconfirmed: false,
+            };
+            let place = self.transcript.place(None);
+            let entry = place.entry(id.to_string(), summary, EntryContent::User(message));
+            out.event(Event::Put(Box::new(entry)));
+        }
     }
 
     /// Takes back those of what waits for an answer that nobody can give any more.
@@ -694,7 +704,7 @@ impl Adapter for Client {
     }
 
     fn interrupt(&mut self, out: &mut Output) {
-        self.reason = None;
+        self.reasons.clear();
         if let Some(message) = self.held.take() {
             out.event(Event::Undelivered(message.id));
             return;
@@ -717,11 +727,11 @@ impl Adapter for Client {
         let asked = self.asked.remove(index);
         let (result, reason) = asked.result(answer);
         out.line(&json!({ "jsonrpc": "2.0", "id": asked.rpc, "result": result }));
-        if reason.is_some() {
-            self.reason = reason;
+        if let Some(reason) = reason {
+            self.reasons.push((request.clone(), reason));
             // A subagent's may wait after every Turn is over.
             if !self.is_prompted() && !self.transcript.is_by_itself() {
-                self.give_reason(out);
+                self.give_reasons(out);
             }
         }
     }

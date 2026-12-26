@@ -237,6 +237,12 @@ pub(in crate::server) enum Event {
         mime: String,
         base64: String,
     },
+    /// `message` is the adapter's own, sent for whoever answered `request`: before the Turn it
+    /// begins and its Entry.
+    SentFor {
+        message: MessageId,
+        request: EntryId,
+    },
     /// More of an Entry's growing text.
     Append {
         id: EntryId,

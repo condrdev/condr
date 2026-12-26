@@ -706,6 +706,38 @@ fn the_first_answer_to_a_request_counts_and_says_who_gave_it() {
     assert_eq!(rig.state(), (AgentState::Done, None));
 }
 
+/// Over ACP a refusal's reason is a message, which its adapter sends.
+#[test]
+fn a_message_that_stands_for_an_answer_is_from_whoever_gave_that() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.say(json!({"type": "asks", "id": "r1", "input": "ls"}));
+    let deny = RequestAnswer::Deny {
+        reason: Some("Not now.".into()),
+    };
+    let r1 = EntryId::new("r1");
+    rig.chat.answer(&r1, deny, agent("dev-1")).unwrap();
+    rig.finish(1, "completed");
+    let message = MessageId::from_u128(2).to_string();
+    rig.say(json!({"type": "sent_for", "message": message, "request": "r1"}));
+    rig.begin(2);
+    rig.say(
+        json!({"type": "hears", "id": "m", "message": message, "turn": "t2", "text": "Not now."}),
+    );
+    assert_eq!(rig.turn(2).sender, Some(agent("dev-1")));
+    let entry = rig
+        .chat
+        .talk
+        .conversation
+        .entry(&EntryId::new("m"))
+        .unwrap();
+    let EntryContent::User(said) = &entry.content else {
+        panic!("a message");
+    };
+    assert_eq!(said.sender, Some(agent("dev-1")));
+}
+
 #[test]
 fn a_request_that_holds_nothing_is_passed_over_by_a_message_and_outlives_its_process() {
     let mut rig = Rig::running();

@@ -221,6 +221,10 @@ impl Adapter for FakeAdapter {
                 mime: "image/png".into(),
                 base64: text("data"),
             },
+            "sent_for" => Event::SentFor {
+                message: message().unwrap(),
+                request: EntryId::new(text("request")),
+            },
             "undelivered" => Event::Undelivered(message().unwrap()),
             "unread" => Event::Unread(message().unwrap()),
             "background" => {

@@ -80,7 +80,8 @@ impl Talk {
             Event::Append { id, text } => self.conversation.append(&id, &text),
             Event::Image { id, mime, base64 } => self.keep_image(id, ToldImage { mime, base64 }),
             // The Chat's own, not the conversation's.
-            Event::Ready
+            Event::SentFor { .. }
+            | Event::Ready
             | Event::Loaded
             | Event::Problem(_)
             | Event::Undelivered(_)
