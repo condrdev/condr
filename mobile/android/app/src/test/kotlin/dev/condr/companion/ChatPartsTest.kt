@@ -63,7 +63,20 @@ class ChatPartsTest {
     val pieces = inPieces(text, lines = 40)
     assertEquals(3, pieces.size)
     assertEquals(text, pieces.joinToString("\n"))
-    assertEquals(listOf(4_000, 1_000), inPieces("x".repeat(5_000)).map { it.length })
+    // Lines stay whole however long the text is.
+    val wide = List(10) { "$it".repeat(1_500) }
+    assertEquals(wide.chunked(2) { it.joinToString("\n") }, inPieces(wide.joinToString("\n")))
+  }
+
+  /** A command that waits for a permission must not seem to have a line end it does not have. */
+  @Test
+  fun aLineTooLongForAPieceIsCutBetweenWords() {
+    val line = "word ".repeat(1_000).trim()
+    val pieces = inPieces("first\n$line\nlast", most = 4_002)
+    assertEquals("first\n$line\nlast", pieces[0] + "\n" + pieces.drop(1).joinToString(""))
+    assertTrue(pieces.drop(1).dropLast(1).all { it.endsWith("word ") })
+    val faces = "\uD83D\uDE00".repeat(3)
+    assertEquals(listOf(2, 2, 2), inPieces(faces, most = 3).map { it.length })
   }
 
   @Test

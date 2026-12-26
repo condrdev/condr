@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -48,10 +47,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.ui.theme.tint
+import kotlinx.coroutines.delay
 import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.ChatAnswer
 import uniffi.condr_mobile.ChatBlock
@@ -85,11 +87,18 @@ private enum class Fetch {
  * stay in sight, and folding it brings the composer back.
  */
 @Composable
-fun RequestDock(request: ChatRequest, chat: OpenChat, agent: String, fold: () -> Unit) {
+fun RequestDock(
+  request: ChatRequest,
+  /** How many wait after it. */
+  more: Int,
+  chat: OpenChat,
+  agent: String,
+  fold: () -> Unit,
+) {
   val content = request.content
   var fetch by remember(request.id) { mutableStateOf<Fetch?>(null) }
   var tries by remember(request.id) { mutableIntStateOf(0) }
-  LaunchedEffect(request.id, request.whole, tries) {
+  LaunchedEffect(request.id, request.whole, tries, chat.catchUps) {
     fetch = null
     if (request.whole) return@LaunchedEffect
     fetch = Fetch.UNDER_WAY
@@ -98,6 +107,19 @@ fun RequestDock(request: ChatRequest, chat: OpenChat, agent: String, fold: () ->
     } catch (_: MobileException) {
       fetch = Fetch.FAILED
     }
+  }
+  // It may take the place of another under a finger on its way down.
+  var settled by remember(request.id) { mutableStateOf(false) }
+  LaunchedEffect(request.id) {
+    delay(SETTLES)
+    settled = true
+  }
+  val busy = request.id in chat.answering || !settled
+  val focusManager = LocalFocusManager.current
+  fun answer(answer: ChatAnswer) {
+    // What was typed for it is said: the next one is not kept waiting by it.
+    focusManager.clearFocus()
+    chat.answer(request.id, answer)
   }
   val squeezed = isSqueezed()
   Surface(
@@ -144,6 +166,7 @@ fun RequestDock(request: ChatRequest, chat: OpenChat, agent: String, fold: () ->
               style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          MoreWait(more)
           IconButton(onClick = fold) {
             Icon(
               Icons.Filled.KeyboardArrowDown,
@@ -151,22 +174,31 @@ fun RequestDock(request: ChatRequest, chat: OpenChat, agent: String, fold: () ->
             )
           }
         }
-      val busy = request.id in chat.answering
       when (content) {
-        is ChatRequestContent.Permission ->
+        is ChatRequestContent.Permission -> {
+          val parts = remember(content) { inPieces(content.command()) }
+          val across = remember(request.id) { Across() }
           // Only the reason for a refusal is typed here, and what is asked was seen by then.
-          Asked({ permission(content) }, least = if (squeezed) 0f else LEAST_ASKED) {
+          Asked(
+            { permission(content, parts, wraps = true, across) },
+            least = if (squeezed) 0f else LEAST_ASKED,
+          ) {
             FetchLine(fetch) { tries += 1 }
-            Options(request, content.options, plan = false, busy) { chat.answer(request.id, it) }
+            Options(request, content.options, plan = false, busy, ::answer)
           }
+        }
         is ChatRequestContent.Plan ->
           Asked(planText(content.blocks), least = if (squeezed) 0f else LEAST_ASKED) {
             FetchLine(fetch) { tries += 1 }
-            Options(request, content.options, plan = true, busy) { chat.answer(request.id, it) }
+            Options(request, content.options, plan = true, busy, ::answer)
           }
         is ChatRequestContent.Question ->
-          if (form == null) FetchLine(fetch) { tries += 1 }
-          else QuestionPage(content.message, form, busy, squeezed) { chat.answer(request.id, it) }
+          when {
+            form != null -> QuestionPage(content.message, form, busy, squeezed, ::answer)
+            !request.whole -> FetchLine(fetch) { tries += 1 }
+            else ->
+              Asked({ item { Said(content.message.orEmpty()) } }) { MessageAnswers(busy, ::answer) }
+          }
         is ChatRequestContent.Unknown -> Asked({ item { Said(content.summary) } }) {}
       }
     }
@@ -235,23 +267,25 @@ private fun Said(text: String) {
     )
 }
 
-/** The diff, or the whole command or arguments, with what the Agent says about it. */
-private fun LazyListScope.permission(content: ChatRequestContent.Permission) {
+/** What is to be run, whole; an edit is asked for by its diff. */
+fun ChatRequestContent.Permission.command(): String =
+  if (diffs.isEmpty()) input.trimEnd().ifEmpty { title.trim() } else ""
+
+/**
+ * The diff, or the whole command or arguments, which are `parts`, with what the Agent says about
+ * it.
+ */
+fun LazyListScope.permission(
+  content: ChatRequestContent.Permission,
+  parts: List<String>,
+  wraps: Boolean,
+  across: Across,
+) {
   val input = content.input.trimEnd()
-  if (content.diffs.isEmpty()) {
-    val parts = inPieces(input.ifEmpty { content.title.trim() })
-    itemsIndexed(parts, key = { index, _ -> "input $index" }) { index, part ->
-      Mono(
-        part,
-        framed = true,
-        first = index == 0,
-        last = index == parts.lastIndex,
-      )
-    }
-  }
+  framed("asked", parts)
   for ((index, diff) in content.diffs.withIndex()) {
     item(key = "file $index") { DiffFile(diff) }
-    diffLines(diff, "$index", wraps = true, Across())
+    diffLines(diff, "$index", wraps, across)
   }
   val title = content.title.trim()
   // The title is the command itself, or the CLI's sentence about it.
@@ -437,9 +471,22 @@ private fun Denying(plan: Boolean, busy: Boolean, back: () -> Unit, deny: (Strin
   }
 }
 
+/** `+2`: how many Requests wait after the one on show. */
+@Composable
+private fun MoreWait(more: Int) {
+  if (more < 1) return
+  val said = stringResource(R.string.and_more, more)
+  Text(
+    "+$more",
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.semantics { contentDescription = said },
+  )
+}
+
 /** A Request folded, or one that arrived while something was written: one line to tap. */
 @Composable
-fun RequestBar(request: ChatRequest, agent: String, open: () -> Unit) {
+fun RequestBar(request: ChatRequest, more: Int, agent: String, open: () -> Unit) {
   val tint = AgentStatus.BLOCKED.tint
   Surface(
     onClick = open,
@@ -478,6 +525,7 @@ fun RequestBar(request: ChatRequest, agent: String, open: () -> Unit) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
+      MoreWait(more)
       Icon(
         Icons.Filled.KeyboardArrowUp,
         contentDescription = null,

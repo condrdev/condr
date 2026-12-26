@@ -3,7 +3,9 @@ package dev.condr.companion
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -11,12 +13,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.condr.companion.demo.DemoScene
 import org.junit.Rule
 import org.junit.Test
+import uniffi.condr_mobile.ChatAnswer
 
 /** Every demo scene opens on what it is for, as the iOS app's UI tests check (ADR 0048). */
 class ScenesTest {
@@ -26,12 +32,19 @@ class ScenesTest {
     scene: String,
     vararg extras: Pair<String, String>,
   ): ActivityScenario<MainActivity> {
+    // A scene that is open goes on where the test before left it.
+    onApp { it.stores(DemoScene.EMPTY) }
     val intent =
       Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
         .putExtra("scene", scene)
     for ((key, value) in extras) intent.putExtra(key, value)
     return ActivityScenario.launch(intent)
   }
+
+  private fun onApp(act: (CompanionApplication) -> Unit) =
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      act(ApplicationProvider.getApplicationContext())
+    }
 
   private fun shows(text: String, substring: Boolean = false) {
     compose.waitUntil(5_000) {
@@ -160,25 +173,103 @@ class ScenesTest {
       test()
     }
 
+  /** A Request takes no tap for a moment after it came. */
+  private fun tap(tag: String) {
+    compose.waitUntil(5_000) {
+      compose.onAllNodes(hasTestTag(tag) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag(tag).performClick()
+  }
+
   /** The sample Chat asks three things one after another, and what is answered stays answered. */
   @Test
   fun whatAChatWaitsForIsAnsweredInTheComposersPlace() {
     chat("asks") {
       shows("git push origin preview-reconnect", substring = true)
       compose.onNodeWithTag("message").assertDoesNotExist()
-      compose.onNodeWithTag("allow").performClick()
+      tap("allow")
       shows("How should stale content look?")
       compose.onNodeWithTag("next").assertIsNotEnabled()
       compose.onNodeWithText("Dimmed").performClick()
-      compose.onNodeWithTag("next").performClick()
+      tap("next")
       shows("Plan review")
-      compose.onNodeWithTag("deny").performClick()
+      tap("deny")
       compose.onNodeWithTag("reason").performTextInput("Shorter")
       compose.onNodeWithTag("deny now").performClick()
       compose.waitUntil(5_000) {
         compose.onAllNodesWithTag("request").fetchSemanticsNodes().isEmpty()
       }
       compose.onNodeWithTag("message").assertIsDisplayed()
+    }
+  }
+
+  /** One is answered elsewhere while its reason is typed, and another takes its place. */
+  @Test
+  fun aRequestThatComesWhileAReasonIsTypedTakesNoTap() {
+    chat("asks") {
+      tap("deny")
+      compose.onNodeWithTag("reason").performClick()
+      compose.onNodeWithTag("reason").performTextInput("Not")
+      onApp { it.current()?.session?.chat?.answer("push", ChatAnswer.Option("yes")) }
+      compose.waitUntil(5_000) {
+        compose.onAllNodesWithTag("request bar").fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithTag("next").assertDoesNotExist()
+      compose.onNodeWithTag("message").assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun aRequestThatTakesAnothersPlaceIsNotAnsweredAtOnce() {
+    chat("together") {
+      shows("+2")
+      tap("allow")
+      compose.onNodeWithTag("allow").assertIsNotEnabled()
+      tap("allow")
+      shows("How should stale content look?")
+      compose.onNodeWithText("+1").assertDoesNotExist()
+    }
+  }
+
+  @Test
+  fun aFormWithNothingToFillInIsAnsweredAllTheSame() {
+    chat("form") {
+      shows("Sign in in the browser", substring = true)
+      tap("next")
+      compose.waitUntil(5_000) {
+        compose.onAllNodesWithTag("request").fetchSemanticsNodes().isEmpty()
+      }
+    }
+  }
+
+  @Test
+  fun aSwitchThatFailedOffersTheWayBackAndNoComposer() {
+    chat("stuck") {
+      shows("The terminal kept the conversation open")
+      compose.onNodeWithText("Switch back to terminal").assertIsDisplayed()
+      compose.onNodeWithTag("message").assertDoesNotExist()
+    }
+  }
+
+  @Test
+  fun modelAloneOpensItsChoicesAndIsNotSent() {
+    chat("done") {
+      compose.onNodeWithTag("message").performTextInput("/model")
+      compose.onNodeWithTag("send").performClick()
+      shows("For hard problems")
+      compose.onNodeWithText("/model").assertDoesNotExist()
+    }
+  }
+
+  @Test
+  fun aRotationKeepsWhatIsOpen() {
+    open("chat", "chat" to "done").use { scenario ->
+      shows("9 steps", substring = true)
+      compose.onNodeWithText("9 steps", substring = true).performClick()
+      compose.onNodeWithText("cargo test -p condr-gui preview_pane").performClick()
+      shows("running 4 tests", substring = true)
+      scenario.recreate()
+      shows("running 4 tests", substring = true)
     }
   }
 
@@ -220,10 +311,22 @@ class ScenesTest {
   @Test
   fun aTurnsStepsOpenOneByOne() {
     chat("done") {
-      compose.onNodeWithText("8 steps", substring = true).performClick()
+      compose.onNodeWithText("9 steps", substring = true).performClick()
       shows("Thought")
       compose.onNodeWithText("cargo test -p condr-gui preview_pane").performClick()
       shows("running 4 tests", substring = true)
+    }
+  }
+
+  /** What was asked, and why it was refused. */
+  @Test
+  fun anAnsweredRequestIsReadAgain() {
+    chat("done") {
+      compose.onNodeWithText("9 steps", substring = true).performClick()
+      compose.onNodeWithTag("steps").performScrollToNode(hasText("git push", substring = true))
+      compose.onNodeWithText("git push", substring = true).performClick()
+      shows("Push the branch")
+      shows("Not before the tests pass on Linux.")
     }
   }
 

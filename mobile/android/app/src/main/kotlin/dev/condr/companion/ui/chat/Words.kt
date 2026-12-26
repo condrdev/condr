@@ -261,11 +261,14 @@ fun requestTitle(content: ChatRequestContent, agent: String): String =
         else -> stringResource(R.string.request_tool, content.tool)
       }
     is ChatRequestContent.Question ->
-      pluralStringResource(
-        R.plurals.request_asks,
-        content.questions.size,
-        content.questions.size,
-      )
+      // One with a message alone.
+      if (content.questions.isEmpty()) stringResource(R.string.step_question)
+      else
+        pluralStringResource(
+          R.plurals.request_asks,
+          content.questions.size,
+          content.questions.size,
+        )
     is ChatRequestContent.Plan -> stringResource(R.string.request_plan)
     is ChatRequestContent.Unknown -> stringResource(R.string.request_newer, agent)
   }

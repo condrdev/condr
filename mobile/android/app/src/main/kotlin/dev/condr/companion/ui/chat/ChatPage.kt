@@ -289,6 +289,7 @@ private fun ColumnScope.ChatBody(
     }
   }
   val request = chat.requests.firstOrNull()
+  val more = chat.requests.size - 1
   // One that comes while something is written waits as a line, so that no tap meant for a key
   // answers it.
   val keyboard = WindowInsets.isImeVisible
@@ -310,7 +311,7 @@ private fun ColumnScope.ChatBody(
   Column(Modifier.onFocusChanged { typing = it.hasFocus }) {
     if (request != null && !folded) {
       if (!squeezed) Column(Modifier.padding(horizontal = 12.dp)) { problems() }
-      RequestDock(request, chat, label) { folded = true }
+      RequestDock(request, more, chat, label) { folded = true }
       return@Column
     }
     Column(
@@ -323,7 +324,7 @@ private fun ColumnScope.ChatBody(
       if (!squeezed && now != null && now.atWork) NowLine(now) { sheet = Sheet.Steps(now.turn?.id) }
       if (!squeezed) QueueBox(chat, label)
       if (request != null)
-        RequestBar(request, label) {
+        RequestBar(request, more, label) {
           focusManager.clearFocus()
           folded = false
         }

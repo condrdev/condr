@@ -11,6 +11,8 @@ import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.ChangedFile
 import uniffi.condr_mobile.Chat
 import uniffi.condr_mobile.ChatAnswer
+import uniffi.condr_mobile.ChatAnswerOutcome
+import uniffi.condr_mobile.ChatAnswered
 import uniffi.condr_mobile.ChatBlock
 import uniffi.condr_mobile.ChatBlockContent
 import uniffi.condr_mobile.ChatChanges
@@ -74,6 +76,8 @@ enum class DemoChatState(val id: String) {
   EDIT("edit"),
   QUESTION("question"),
   SEVERAL("several"),
+  TOGETHER("together"),
+  FORM("form"),
   SECRET("secret"),
   PLAN("plan"),
   LONG("long"),
@@ -94,6 +98,7 @@ enum class DemoChatState(val id: String) {
   OLD("old"),
   HELD("held"),
   GONE("gone"),
+  STUCK("stuck"),
   FAILED_START("failedstart"),
   UPDATING("updating");
 
@@ -211,10 +216,12 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
   // What is done to it
 
   override fun answer(request: String, answer: ChatAnswer) = change {
-    if (requests.firstOrNull()?.id != request) return@change
+    if (requests.none { it.id == request }) return@change
     // What is refused leads nowhere, but a question put aside does.
     if (answer is ChatAnswer.Deny || (answer as? ChatAnswer.Option)?.id == "no")
       if (request != "question") next = emptyList()
+    requests = requests.filter { it.id != request }
+    if (requests.isNotEmpty()) return@change
     requests = next.take(1)
     next = next.drop(1)
     if (requests.isEmpty()) finish()
@@ -434,6 +441,7 @@ internal object DemoTalk {
     added: Int = 0,
     deleted: Int = 0,
     exit: Int? = null,
+    answer: ChatAnswered? = null,
   ) =
     ChatStep(
       id,
@@ -446,7 +454,7 @@ internal object DemoTalk {
       added.toUInt(),
       deleted.toUInt(),
       exit,
-      null,
+      answer,
     )
 
   val past: List<ChatStep> =
@@ -478,6 +486,13 @@ internal object DemoTalk {
         exit = 101,
       ),
       step("clippy2", ChatStepKind.RUN, "cargo clippy --all-targets", 9, exit = 0),
+      step(
+        "refused",
+        ChatStepKind.PERMISSION,
+        "git push origin preview-reconnect",
+        answer =
+          ChatAnswered(ChatAnswerOutcome.DENIED, null, "Not before the tests pass on Linux."),
+      ),
     )
 
   private val running =
@@ -536,6 +551,7 @@ internal object DemoTalk {
           input = "Look for other Panes that clear their content on a Bootstrap.",
           steps = past.subList(1, 3),
         )
+      ChatStepKind.PERMISSION -> content.copy(request = push)
       else -> content.copy(input = step.title)
     }
   }
@@ -896,6 +912,8 @@ internal object DemoTalk {
       DemoChatState.LONG -> asking(long)
       DemoChatState.QUESTION -> asking(questions(stale))
       DemoChatState.SEVERAL -> asking(questions(stale, panes))
+      DemoChatState.TOGETHER -> asking().also { it.requests = listOf(push, edit, questions(stale)) }
+      DemoChatState.FORM -> asking(questions(message = "Sign in in the browser, then go on here."))
       DemoChatState.SECRET ->
         asking(
           questions(
@@ -940,6 +958,8 @@ internal object DemoTalk {
       DemoChatState.OLD -> empty(trouble(ChatProblem.TOO_OLD, needed = "2.1.0", found = "1.9.3"))
       DemoChatState.HELD -> troubled(trouble(ChatProblem.HELD_ELSEWHERE, pane = 1u))
       DemoChatState.GONE -> troubled(trouble(ChatProblem.CONVERSATION_GONE))
+      DemoChatState.STUCK ->
+        troubled(trouble(ChatProblem.SWITCH_FAILED, "The terminal kept the conversation open"))
       DemoChatState.FAILED_START ->
         State(
           now(trouble(ChatProblem.START_FAILED, "The process ended at once with exit code 1")),

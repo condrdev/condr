@@ -32,18 +32,22 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +57,9 @@ import dev.condr.companion.R
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.theme.tint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
 import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.ChatDiff
 import uniffi.condr_mobile.ChatDiffLine
@@ -76,7 +83,8 @@ import uniffi.condr_mobile.ChatTodoStatus
 fun StepsSheet(chat: OpenChat, turn: String?, dismiss: () -> Unit) {
   val sheet = rememberBottomSheetState(SheetValue.Hidden)
   /** The steps opened one from another. */
-  val path = remember { mutableStateListOf<String>() }
+  var path by rememberSaveable { mutableStateOf(emptyList<String>()) }
+  val back = { path = path.dropLast(1) }
   var steps by remember { mutableStateOf<ChatSteps?>(null) }
   LaunchedEffect(turn, chat.stepsRevision, chat.now?.turn?.id) {
     steps = turn?.let { chat.steps(it) }
@@ -84,12 +92,12 @@ fun StepsSheet(chat: OpenChat, turn: String?, dismiss: () -> Unit) {
   ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet) {
     val id = path.lastOrNull()
     if (id != null) {
-      BackHandler { path.removeLastOrNull() }
-      StepPage(chat, id, open = { path.add(it) }, back = { path.removeLastOrNull() })
+      BackHandler(onBack = back)
+      StepPage(chat, id, open = { path += it }, back = back)
       return@ModalBottomSheet
     }
     if (turn == null) {
-      Subagents(chat.now?.subagents.orEmpty()) { path.add(it) }
+      Subagents(chat.now?.subagents.orEmpty()) { path += it }
       return@ModalBottomSheet
     }
     val shown = steps
@@ -101,13 +109,16 @@ fun StepsSheet(chat: OpenChat, turn: String?, dismiss: () -> Unit) {
     }
     // To-dos of a Turn that ended are its last to-do step.
     val todo = if (shown.running) chat.now?.todo.orEmpty() else emptyList()
-    SheetTitle(stepsText(shown.count.toInt(), took(shown.startedAt, shown.endedAt)))
-    LazyColumn(Modifier.fillMaxWidth()) {
+    val took =
+      if (shown.running) shown.startedAt?.let { sinceNow(it) }
+      else took(shown.startedAt, shown.endedAt)
+    SheetTitle(stepsText(shown.count.toInt(), took))
+    LazyColumn(Modifier.fillMaxWidth().testTag("steps")) {
       if (todo.isNotEmpty()) {
         todo(todo)
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
       }
-      items(shown.steps, key = { it.id }) { StepRow(it) { path.add(it.id) } }
+      items(shown.steps, key = { it.id }) { StepRow(it) { path += it.id } }
       item { Box(Modifier.padding(bottom = 24.dp)) }
     }
   }
@@ -156,7 +167,7 @@ fun SheetTitle(title: String, back: (() -> Unit)? = null, action: @Composable ()
       style = MaterialTheme.typography.titleMedium,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.weight(1f).semantics { heading() },
     )
     action()
   }
@@ -298,32 +309,72 @@ private fun StepNote(text: String) =
     maxLines = 1,
   )
 
+/** A step as its page draws it, its long texts in parts. */
+private class StepText(val content: ChatStepContent) {
+  val step = content.step
+  val asked = content.request?.content
+  val input = content.input.trimEnd()
+  val output = withoutEscapes(content.output).trimEnd()
+  val inputParts = inPieces(input)
+  val outputParts = inPieces(output)
+
+  /** What a Request asked in words, and what the answer to it said. */
+  val askedParts =
+    inPieces(
+      when (asked) {
+        is ChatRequestContent.Permission -> asked.command()
+        is ChatRequestContent.Question ->
+          (listOfNotNull(asked.message) + asked.questions.map { it.text }).joinToString("\n\n")
+        is ChatRequestContent.Unknown -> asked.summary
+        is ChatRequestContent.Plan,
+        null -> ""
+      },
+    )
+  val answer = step.answer?.text.orEmpty().trim()
+  val blocks = (asked as? ChatRequestContent.Plan)?.blocks ?: content.blocks
+  val hasDiffs =
+    content.diffs.isNotEmpty() ||
+      (asked as? ChatRequestContent.Permission)?.diffs?.isNotEmpty() == true
+
+  /** What it is about, where nothing else on the page says it. */
+  val title =
+    step.title.trim().takeUnless { title ->
+      title.isEmpty() ||
+        asked != null ||
+        step.kind == ChatStepKind.THOUGHT ||
+        title == input ||
+        content.diffs.any { title.endsWith(it.file.path) }
+    }
+}
+
 /** Everything one step did: its command and output, its diff, its text. */
 @Composable
 private fun StepPage(chat: OpenChat, id: String, open: (String) -> Unit, back: () -> Unit) {
   val session = LocalStores.current.session
-  var content by remember(id) { mutableStateOf<ChatStepContent?>(null) }
-  LaunchedEffect(id, chat.stepsRevision) { content = chat.step(id) }
-  val shown = content
-  if (shown == null) {
+  var shown by remember(id) { mutableStateOf<StepText?>(null) }
+  LaunchedEffect(id) {
+    snapshotFlow { chat.stepsRevision }
+      .conflate()
+      .collect { shown = chat.step(id)?.let { withContext(Dispatchers.Default) { StepText(it) } } }
+  }
+  val text = shown
+  if (text == null) {
     SheetTitle("", back)
     return
   }
-  val step = shown.step
+  val content = text.content
+  val step = text.step
   val took = took(step.startedAt, step.endedAt)
-  val input = shown.input.trimEnd()
-  val output = remember(shown.output) { withoutEscapes(shown.output).trimEnd() }
-  val lines = remember(output) { inPieces(output) }
-  var wraps by remember { mutableStateOf(true) }
+  var wraps by rememberSaveable { mutableStateOf(true) }
   SheetTitle(
     listOfNotNull(stepVerb(step), took?.takeIf { it >= 1000u }?.let { durationText(it) })
       .joinToString(" · "),
     back,
   ) {
-    if (shown.diffs.isNotEmpty()) WrapButton(wraps) { wraps = it }
-    val text = output.ifEmpty { input }
-    if (text.isNotEmpty())
-      IconButton(onClick = { session.copy(text) }) {
+    if (text.hasDiffs) WrapButton(wraps) { wraps = it }
+    val copied = text.output.ifEmpty { text.input }
+    if (copied.isNotEmpty())
+      IconButton(onClick = { session.copy(copied) }) {
         Icon(
           painterResource(R.drawable.ic_copy),
           contentDescription = stringResource(R.string.copy),
@@ -332,22 +383,21 @@ private fun StepPage(chat: OpenChat, id: String, open: (String) -> Unit, back: (
       }
   }
   BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val pieces = rememberPieces(shown.blocks, constraints.maxWidth)
+    val pieces = rememberPieces(text.blocks, constraints.maxWidth)
     val sideways = remember(id) { Sideways() }
     val across = remember(id) { Across() }
-    LazyColumn(Modifier.fillMaxWidth()) {
-      if (input.isNotEmpty()) item(key = "input") { Mono(input, framed = true) }
-      val said = step.title.trim()
-      val named = said == input || shown.diffs.any { said.endsWith(it.file.path) }
-      if (said.isNotEmpty() && !named && step.kind != ChatStepKind.THOUGHT)
+    LazyColumn(Modifier.fillMaxWidth().testTag("step")) {
+      framed("input", text.inputParts)
+      text.title?.let { title ->
         item(key = "title") {
           Text(
-            said,
+            title,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = MARGIN, vertical = 8.dp),
           )
         }
+      }
       step.exitCode
         ?.takeIf { it != 0 }
         ?.let { exit ->
@@ -360,19 +410,37 @@ private fun StepPage(chat: OpenChat, id: String, open: (String) -> Unit, back: (
             )
           }
         }
-      shown.request?.let { item(key = "request") { AskedText(it.content) } }
-      todo(shown.todo)
-      items(shown.images, key = { "image ${it.id}" }) {
+      if (text.asked is ChatRequestContent.Permission)
+        permission(text.asked, text.askedParts, wraps, across)
+      else
+        itemsIndexed(text.askedParts, key = { index, _ -> "asked $index" }) { _, part ->
+          Text(
+            part,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = MARGIN),
+          )
+        }
+      todo(content.todo)
+      items(content.images, key = { "image ${it.id}" }) {
         Picture(it, chat, 480.dp, Modifier.padding(horizontal = MARGIN, vertical = 6.dp))
       }
       pieces?.let { pieces(it, sideways) }
-      for ((index, diff) in shown.diffs.withIndex()) {
+      for ((index, diff) in content.diffs.withIndex()) {
         item(key = "file $index") { DiffFile(diff) }
         diffLines(diff, "$index", wraps, across)
       }
-      itemsIndexed(lines, key = { index, _ -> "output $index" }) { _, part -> Mono(part) }
-      items(shown.steps, key = { "step ${it.id}" }) { StepRow(it) { open(it.id) } }
-      shown.cut?.let { cut ->
+      if (text.answer.isNotEmpty())
+        item(key = "answer") {
+          MessageText(
+            AnnotatedString(text.answer),
+            Modifier.padding(start = 56.dp, end = MARGIN, top = 12.dp),
+          )
+        }
+      itemsIndexed(text.outputParts, key = { index, _ -> "output $index" }) { _, part ->
+        Mono(part)
+      }
+      items(content.steps, key = { "step ${it.id}" }) { StepRow(it) { open(it.id) } }
+      content.cut?.let { cut ->
         item(key = "cut") {
           Text(
             stringResource(R.string.chat_cut, sizeText(cut)),
@@ -387,23 +455,11 @@ private fun StepPage(chat: OpenChat, id: String, open: (String) -> Unit, back: (
   }
 }
 
-/** What an answered Request had asked. */
-@Composable
-private fun AskedText(content: ChatRequestContent) {
-  val text =
-    when (content) {
-      is ChatRequestContent.Permission -> content.input.ifBlank { content.title }
-      is ChatRequestContent.Question -> content.questions.joinToString("\n\n") { it.text }
-      is ChatRequestContent.Plan -> ""
-      is ChatRequestContent.Unknown -> content.summary
-    }
-  if (text.isNotBlank())
-    Text(
-      text,
-      style = MaterialTheme.typography.bodyMedium,
-      modifier = Modifier.padding(horizontal = MARGIN, vertical = 8.dp),
-    )
-}
+/** A command in one frame, which its `parts` share. */
+fun LazyListScope.framed(key: String, parts: List<String>) =
+  itemsIndexed(parts, key = { index, _ -> "$key $index" }) { index, part ->
+    Mono(part, framed = true, first = index == 0, last = index == parts.lastIndex)
+  }
 
 /** Output as it is, or a command in a frame, which its parts share. */
 @Composable
@@ -435,11 +491,36 @@ private fun mono() =
     lineHeight = 18.sp,
   )
 
-/** A long output in parts of some lines each, so that a list draws only those on screen. */
+/**
+ * A long text in parts of whole lines, so that a list draws only those on screen. A line longer
+ * than `most` is cut too, between two words.
+ */
 fun inPieces(text: String, lines: Int = 40, most: Int = 4_000): List<String> {
   if (text.isEmpty()) return emptyList()
-  return text.split('\n').chunked(lines).flatMap { it.joinToString("\n").chunked(most) }
+  val pieces = ArrayList<String>()
+  val piece = ArrayList<String>()
+  for (line in text.split('\n')) {
+    if (
+      piece.size == lines || piece.isNotEmpty() && piece.sumOf { it.length } + line.length > most
+    ) {
+      pieces += piece.joinToString("\n")
+      piece.clear()
+    }
+    var rest = line
+    while (rest.length > most) {
+      val end = cut(rest, most)
+      pieces += rest.take(end)
+      rest = rest.drop(end)
+    }
+    piece += rest
+  }
+  return pieces + piece.joinToString("\n")
 }
+
+/** Where a part of `line` ends, of at most `most` characters and not in the middle of one. */
+private fun cut(line: String, most: Int): Int =
+  (most downTo most / 2).firstOrNull { line[it - 1].isWhitespace() }
+    ?: if (line[most - 1].isHighSurrogate()) most - 1 else most
 
 /** `text` without a terminal's escape sequences, which some CLIs leave in an output. */
 fun withoutEscapes(text: String): String = if ('\u001b' in text) ESCAPES.replace(text, "") else text

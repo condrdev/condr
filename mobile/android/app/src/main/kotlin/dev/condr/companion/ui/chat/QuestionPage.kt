@@ -3,6 +3,7 @@ package dev.condr.companion.ui.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -123,14 +124,7 @@ private fun QuestionAnswers(form: QuestionForm, busy: Boolean, answer: (ChatAnsw
       FilledTonalButton(onClick = form::back, Modifier.weight(1f).heightIn(min = 48.dp)) {
         Text(stringResource(R.string.question_previous))
       }
-    else
-      FilledTonalButton(
-        enabled = !busy,
-        onClick = { answer(ChatAnswer.Deny(null)) },
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-      ) {
-        Text(stringResource(R.string.question_dismiss))
-      }
+    else Dismiss(busy, answer)
     Button(
       enabled = !busy && (form.answered || form.questions.size > 1),
       onClick = { form.next()?.let(answer) },
@@ -145,6 +139,35 @@ private fun QuestionAnswers(form: QuestionForm, busy: Boolean, answer: (ChatAnsw
           },
         ),
       )
+    }
+  }
+}
+
+@Composable
+private fun RowScope.Dismiss(busy: Boolean, answer: (ChatAnswer) -> Unit) {
+  FilledTonalButton(
+    enabled = !busy,
+    onClick = { answer(ChatAnswer.Deny(null)) },
+    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+  ) {
+    Text(stringResource(R.string.question_dismiss))
+  }
+}
+
+/** What answers a form that has a message and no question. */
+@Composable
+fun MessageAnswers(busy: Boolean, answer: (ChatAnswer) -> Unit) {
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+  ) {
+    Dismiss(busy, answer)
+    Button(
+      enabled = !busy,
+      onClick = { answer(ChatAnswer.Answers(emptyList())) },
+      modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("next"),
+    ) {
+      Text(stringResource(R.string.question_submit))
     }
   }
 }
