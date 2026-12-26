@@ -125,8 +125,7 @@ struct DeviceScreen: View {
                 case .connected:
                     if reordering { WorkspaceOrder(address: address) } else { workspaces(device) }
                 case .connecting, .suspended: ProgressView("Connecting to \(device.label)…")
-                case .failed(let reason): unreachable(device, reason: reason)
-                case .revoked: revoked(device)
+                case .failed, .revoked: Lost(device: device)
                 }
             }
             .navigationTitle(device.label)
@@ -243,7 +242,23 @@ struct DeviceScreen: View {
         .contentMargins(.top, 8, for: .scrollContent)
     }
 
-    private func unreachable(_ device: DeviceView, reason: String) -> some View {
+}
+
+/// A computer the phone gave up on, or that no longer knows it: why, and what to do.
+struct Lost: View {
+    let device: DeviceView
+    @Environment(Session.self) private var session
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        if case .failed(let reason) = device.status {
+            unreachable(reason)
+        } else {
+            revoked
+        }
+    }
+
+    private func unreachable(_ reason: String) -> some View {
         ContentUnavailableView {
             Gone(title: "Can't reach \(device.label)")
         } description: {
@@ -255,7 +270,7 @@ struct DeviceScreen: View {
         }
     }
 
-    private func revoked(_ device: DeviceView) -> some View {
+    private var revoked: some View {
         ContentUnavailableView {
             Gone(title: "\(device.label) doesn't know this iPhone")
         } description: {

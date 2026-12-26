@@ -46,6 +46,7 @@ enum class DemoScene(val id: String) {
   ERROR("error"),
   COMPUTER("computer"),
   TERMINAL("terminal"),
+  DROPPED("dropped"),
   QUESTION("question"),
   CODEX("codex"),
   SHELL("shell"),
@@ -290,6 +291,13 @@ object DemoWorld {
                 )
               }
             },
+        )
+    }
+    if (scene == DemoScene.DROPPED) {
+      val gone = DeviceStatus.Failed("No answer from macmini. Is Condr running there?")
+      world =
+        world.copy(
+          devices = world.devices.map { if (it.address == MACMINI) it.copy(status = gone) else it },
         )
     }
     if (scene == DemoScene.BANNER) {

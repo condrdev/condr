@@ -11,8 +11,9 @@ use condr_mobile::{
 };
 use condr_server::{BoundServer, ServerConfig};
 use std::io::Read as _;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -420,6 +421,113 @@ fn a_server_that_does_not_know_the_phone_marks_it_revoked() {
         )
     });
     assert_eq!(companion.devices()[0].status, DeviceStatus::Revoked);
+
+    companion.shutdown();
+    handle.stop();
+    server_thread.join().unwrap().unwrap();
+}
+
+/// A network between the phone and a Server that can be cut.
+struct Link {
+    address: std::net::SocketAddr,
+    up: AtomicBool,
+    dials: AtomicUsize,
+    sockets: Mutex<Vec<TcpStream>>,
+}
+
+impl Link {
+    fn to(server: String) -> Arc<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = Arc::new(Self {
+            address: listener.local_addr().unwrap(),
+            up: AtomicBool::new(true),
+            dials: AtomicUsize::new(0),
+            sockets: Mutex::default(),
+        });
+        let this = Arc::clone(&link);
+        std::thread::spawn(move || {
+            for phone in listener.incoming() {
+                let phone = phone.unwrap();
+                this.dials.fetch_add(1, Ordering::SeqCst);
+                if !this.up.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let server = TcpStream::connect(&server).unwrap();
+                for (from, to) in [(&phone, &server), (&server, &phone)] {
+                    let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+                    std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+                }
+                this.sockets.lock().unwrap().extend([phone, server]);
+            }
+        });
+        link
+    }
+
+    fn cut(&self) {
+        self.up.store(false, Ordering::SeqCst);
+        for socket in self.sockets.lock().unwrap().drain(..) {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    fn mend(&self) {
+        self.up.store(true, Ordering::SeqCst);
+    }
+}
+
+/// A connection that drops with the app on screen is made again by itself, as the desktop's
+/// is, but never from the background; one never made waits for the network or the person.
+#[test]
+fn a_dropped_connection_is_made_again_while_the_app_is_on_screen() {
+    let server =
+        BoundServer::bind(ServerConfig::ephemeral_tcp("127.0.0.1:0".parse().unwrap()).unwrap())
+            .unwrap();
+    let handle = server.handle();
+    let Endpoint::Tcp(tcp) = server.endpoint().clone() else {
+        panic!("an ephemeral TCP Server answers over TCP");
+    };
+    let link = Link::to(tcp.authority());
+    let server_thread = std::thread::spawn(move || server.run());
+    let companion = Companion::new(
+        tcp.client_key.seed().to_vec(),
+        "phone".into(),
+        vec![SavedDevice {
+            address: format!("tcp://{}@{}", tcp.server_key, link.address),
+            label: "desk".into(),
+        }],
+        Arc::new(Counter::default()),
+    )
+    .unwrap();
+    let status = || companion.devices()[0].status.clone();
+    let connected = || status() == DeviceStatus::Connected;
+
+    link.cut();
+    companion.resume();
+    wait_until("the first try to fail", || {
+        !matches!(status(), DeviceStatus::Suspended | DeviceStatus::Connecting)
+    });
+    link.mend();
+    companion.network_changed();
+    wait_until("the network to bring it back", connected);
+
+    link.cut();
+    wait_until("the drop", || !connected());
+    let dials = link.dials.load(Ordering::SeqCst);
+    wait_until("two more tries", || {
+        assert_eq!(status(), DeviceStatus::Connecting);
+        link.dials.load(Ordering::SeqCst) >= dials + 2
+    });
+    link.mend();
+    wait_until("the Device to be back by itself", connected);
+
+    link.cut();
+    wait_until("the drop", || !connected());
+    companion.suspend();
+    let dials = link.dials.load(Ordering::SeqCst);
+    companion.network_changed();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(status(), DeviceStatus::Suspended);
+    assert_eq!(link.dials.load(Ordering::SeqCst), dials);
 
     companion.shutdown();
     handle.stop();

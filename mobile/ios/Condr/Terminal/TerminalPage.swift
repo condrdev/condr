@@ -164,10 +164,14 @@ struct TerminalPage: View {
         if !device.connected {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
-                VStack(spacing: 10) {
-                    ProgressView()
-                    Text("Reconnecting to \(device.label)…")
-                        .font(.subheadline.weight(.medium))
+                switch device.status {
+                case .failed, .revoked: Lost(device: device)
+                default:
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("Reconnecting to \(device.label)…")
+                            .font(.subheadline.weight(.medium))
+                    }
                 }
             }
             .transition(.opacity)

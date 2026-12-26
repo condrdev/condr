@@ -92,6 +92,7 @@ import dev.condr.companion.ui.NoticeToast
 import dev.condr.companion.ui.agents.AgentMarks
 import dev.condr.companion.ui.devices.CloseTerminalDialog
 import dev.condr.companion.ui.devices.CloseTerminalItem
+import dev.condr.companion.ui.devices.Lost
 import dev.condr.companion.ui.devices.runsAgent
 import dev.condr.companion.ui.theme.DarkSystemBars
 import dev.condr.companion.ui.theme.StatusGlyph
@@ -99,6 +100,7 @@ import dev.condr.companion.ui.theme.tint
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import uniffi.condr_mobile.AgentStatus
+import uniffi.condr_mobile.DeviceStatus
 import uniffi.condr_mobile.Key
 
 /** The space either side of the grid. */
@@ -433,16 +435,21 @@ fun TerminalPage(ref: PaneRef) {
           Modifier.fillMaxSize().background(Color(TerminalPalette.BACKGROUND).copy(alpha = 0.75f)),
           contentAlignment = Alignment.Center,
         ) {
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            CircularProgressIndicator(color = Color.White)
-            Text(
-              stringResource(R.string.reconnecting_to, device.label),
-              color = Color.White,
-              fontWeight = FontWeight.Medium,
-            )
+          when (device.status) {
+            is DeviceStatus.Failed,
+            is DeviceStatus.Revoked -> Lost(device)
+            else ->
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                CircularProgressIndicator(color = Color.White)
+                Text(
+                  stringResource(R.string.reconnecting_to, device.label),
+                  color = Color.White,
+                  fontWeight = FontWeight.Medium,
+                )
+              }
           }
         }
       }

@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 mod workspaces;
 
@@ -37,6 +37,10 @@ pub use workspaces::{
 const MAX_EVENTS: usize = 64;
 /// Backpressure between a connection's reader and its pump, as the GUI's channel has.
 const INCOMING_CAPACITY: usize = 256;
+/// How long a Device whose connection dropped is tried again before the app says it can't be
+/// reached, as long as the desktop tries, and how often.
+const RECONNECT_TIMEOUT: Duration = Duration::from_secs(45);
+const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(uniffi::Object)]
 pub struct Companion {
@@ -89,6 +93,8 @@ struct Device {
     /// connection changes nothing.
     generation: u64,
     cancellation: Cancellation<RemoteStream>,
+    /// Its connection dropped, and until then it is made again; it says Connecting so long.
+    reconnect_deadline: Option<Instant>,
     io: Option<ConnectionIo>,
     /// What the last connect dialled, for the Stream connection images open.
     endpoint: Option<RemoteEndpoint>,
@@ -149,6 +155,7 @@ impl Device {
             model: SessionModel::default(),
             generation: 0,
             cancellation: Cancellation::default(),
+            reconnect_deadline: None,
             io: None,
             endpoint: None,
             image_link: None,
@@ -232,7 +239,16 @@ impl Device {
     /// The connection cannot go on: it ends, saying why.
     fn fail(&mut self, reason: String) {
         self.disconnect();
+        self.reconnect_deadline = None;
         self.status = DeviceStatus::Failed { reason };
+    }
+
+    /// The connection ended by itself: the Server restarted or the link dropped. The caller
+    /// makes it again after [`RECONNECT_DELAY`].
+    fn dropped(&mut self) {
+        self.disconnect();
+        self.reconnect_deadline = Some(Instant::now() + RECONNECT_TIMEOUT);
+        self.status = DeviceStatus::Connecting;
     }
 }
 
@@ -331,11 +347,8 @@ impl Companion {
             .devices
             .insert(address.clone(), Device::new(saved.label.clone()));
         state.mark(Change::Devices);
-        let suspended = state.suspended;
         drop(state);
-        if !suspended {
-            self.shared.connect(&address);
-        }
+        self.shared.connect(&address);
         self.shared.wake.notify_one();
         Ok(saved)
     }
@@ -471,26 +484,8 @@ impl Companion {
     /// The app came to the foreground: connect to every Device, each with a fresh
     /// Bootstrap (ADR 0040).
     pub fn resume(&self) {
-        // A Device still connected, or still being reached, is left alone: returning from
-        // an inactive moment, or retrying one Device, costs the others nothing.
-        let addresses: Vec<String> = {
-            let mut state = self.shared.lock();
-            state.suspended = false;
-            state
-                .devices
-                .iter()
-                .filter(|(_, device)| {
-                    !matches!(
-                        device.status,
-                        DeviceStatus::Connected | DeviceStatus::Connecting
-                    )
-                })
-                .map(|(address, _)| address.clone())
-                .collect()
-        };
-        for address in addresses {
-            self.shared.connect(&address);
-        }
+        self.shared.lock().suspended = false;
+        self.shared.connect_all();
     }
 
     /// The app is leaving the screen: close every connection and the Peer-to-peer
@@ -501,6 +496,7 @@ impl Companion {
             state.suspended = true;
             for device in state.devices.values_mut() {
                 device.disconnect();
+                device.reconnect_deadline = None;
                 device.status = DeviceStatus::Suspended;
             }
             state.mark(Change::Devices);
@@ -530,6 +526,8 @@ impl Companion {
         if let Some(node) = node {
             node.network_changed();
         }
+        // One given up on may be in reach again.
+        self.shared.connect_all();
     }
 
     /// Ends everything; the object is unusable afterwards. Named for what uniffi's Kotlin
@@ -908,7 +906,29 @@ impl Shared {
             .map_or(0, |terminal| terminal.view.display_offset)
     }
 
+    /// Connects to every Device. One still connected, or still being reached, is left alone:
+    /// returning from an inactive moment, or retrying one Device, costs the others nothing.
+    fn connect_all(self: &Arc<Self>) {
+        let addresses: Vec<String> = {
+            let state = self.lock();
+            let apart = state.devices.iter().filter(|(_, device)| {
+                !matches!(
+                    device.status,
+                    DeviceStatus::Connected | DeviceStatus::Connecting
+                )
+            });
+            apart.map(|(address, _)| address.clone()).collect()
+        };
+        for address in addresses {
+            self.connect(&address);
+        }
+    }
+
     fn connect(self: &Arc<Self>, address: &str) {
+        self.connect_after(address, Duration::ZERO);
+    }
+
+    fn connect_after(self: &Arc<Self>, address: &str, delay: Duration) {
         let endpoint = if address.starts_with("p2p://") {
             P2pEndpoint::parse(address).map(|p2p| RemoteEndpoint::P2p {
                 node: self.node(),
@@ -918,6 +938,10 @@ impl Shared {
             TcpEndpoint::parse(address, self.key.clone()).map(RemoteEndpoint::Tcp)
         };
         let mut state = self.lock();
+        // It holds connections only on screen (ADR 0040).
+        if state.suspended {
+            return;
+        }
         state.forget_events_of(address);
         let shown = state
             .shown
@@ -957,6 +981,8 @@ impl Shared {
         let spawned = thread::Builder::new()
             .name("condr-connect".into())
             .spawn(move || {
+                // Suspended or forgotten in the meantime, it is cancelled and dials nothing.
+                thread::sleep(delay);
                 let result = ClientConnection::connect_watching(
                     &endpoint,
                     shared.hello(),
@@ -1020,6 +1046,7 @@ impl Shared {
                 let visual = Arc::clone(&io.visual);
                 device.io = Some(io);
                 device.status = DeviceStatus::Connected;
+                device.reconnect_deadline = None;
                 // The phone opened or left a Pane while this connection was being made.
                 if let Some(panes) = device.model.watched().filter(|panes| *panes != watched) {
                     let panes = panes.clone();
@@ -1045,16 +1072,22 @@ impl Shared {
                 }
             }
             Err(error) => {
+                // One still stopping hangs up on the handshake as one that no longer knows this
+                // phone does, so which it is shows only in the end.
+                if (device.reconnect_deadline).is_some_and(|until| Instant::now() < until) {
+                    drop(state);
+                    self.connect_after(address, RECONNECT_DELAY);
+                    return;
+                }
                 // A Server that no longer knows this phone refuses it: over TCP in the
                 // Noise handshake, otherwise with `NotAuthorized` or `DeviceRevoked`, all
                 // `PermissionDenied` (ADR 0040). The app offers pairing again, not a retry.
-                device.status = if error.kind() == std::io::ErrorKind::PermissionDenied {
-                    DeviceStatus::Revoked
+                if error.kind() == std::io::ErrorKind::PermissionDenied {
+                    device.reconnect_deadline = None;
+                    device.status = DeviceStatus::Revoked;
                 } else {
-                    DeviceStatus::Failed {
-                        reason: error.to_string(),
-                    }
-                };
+                    device.fail(error.to_string());
+                }
             }
         }
         state.mark(Change::Devices);
@@ -1123,8 +1156,8 @@ impl Shared {
                 }
             }
             Incoming::TerminalResync => device.request_snapshot(),
-            Incoming::Disconnected(reason) => {
-                device.fail(reason);
+            Incoming::Disconnected(_) => {
+                device.dropped();
                 changes.push(Change::Devices);
             }
             Incoming::Message(message) => {
@@ -1151,6 +1184,7 @@ impl Shared {
                 message: failure.message,
             }),
         }
+        let dropped = device.reconnect_deadline.is_some();
         let touched = !changes.is_empty();
         for change in changes {
             state.mark(change);
@@ -1166,6 +1200,9 @@ impl Shared {
         }
         drop(state);
         self.wake.notify_one();
+        if dropped {
+            self.connect_after(address, RECONNECT_DELAY);
+        }
     }
 }
 
@@ -1283,10 +1320,7 @@ fn apply_message(
             });
         }
         ServerMessage::ServerStopping => {
-            device.disconnect();
-            device.status = DeviceStatus::Failed {
-                reason: "the device's Server is stopping".into(),
-            };
+            device.dropped();
             changes.push(Change::Devices);
         }
         // A message from a newer protocol: the Bootstrap carries what it would have said,
@@ -1477,6 +1511,49 @@ mod tests {
                 text: "here".into()
             }]
         );
+    }
+
+    struct Deaf;
+
+    impl Listener for Deaf {
+        fn changed(&self) {}
+    }
+
+    /// Past its deadline a dropped Device is said to be out of reach, with the last reason.
+    #[test]
+    fn a_dropped_device_is_given_up_on_in_the_end() {
+        let saved = SavedDevice {
+            address: "tcp://desk".into(),
+            label: "desk".into(),
+        };
+        let seed = crate::generate_seed().unwrap();
+        let companion = Companion::new(seed, "phone".into(), vec![saved], Arc::new(Deaf)).unwrap();
+        let shared = &companion.shared;
+        let refused = |deadline: Instant, kind: std::io::ErrorKind| {
+            let mut state = shared.lock();
+            let device = state.devices.get_mut("tcp://desk").unwrap();
+            device.dropped();
+            device.reconnect_deadline = Some(deadline);
+            let generation = device.generation;
+            drop(state);
+            let refused = Err(std::io::Error::new(kind, "refused"));
+            shared.connected("tcp://desk", generation, &HashSet::new(), refused);
+            companion.devices()[0].status.clone()
+        };
+        let now = Instant::now();
+        let reason = "refused".into();
+        for (kind, in_the_end) in [
+            (
+                std::io::ErrorKind::ConnectionRefused,
+                DeviceStatus::Failed { reason },
+            ),
+            // What a Server still stopping looks like too.
+            (std::io::ErrorKind::PermissionDenied, DeviceStatus::Revoked),
+        ] {
+            let still_trying = refused(now + RECONNECT_TIMEOUT, kind);
+            assert_eq!(still_trying, DeviceStatus::Connecting);
+            assert_eq!(refused(now, kind), in_the_end);
+        }
     }
 
     #[test]

@@ -162,7 +162,8 @@ struct Stores {
         case .settings: router.tab = .settings
         case .error:
             alerts.report("Couldn't reach macmini: the connection closed while opening the Pane.")
-        case .terminal: router.agentsPath = [.pane(PaneRef(address: DemoWorld.macmini, pane: 1))]
+        case .terminal, .dropped:
+            router.agentsPath = [.pane(PaneRef(address: DemoWorld.macmini, pane: 1))]
         case .terminalError:
             router.agentsPath = [.pane(PaneRef(address: DemoWorld.macmini, pane: 1))]
             alerts.report(
