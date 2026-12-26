@@ -40,8 +40,8 @@ pub use agent::{
     parse_version, shared_server_runs,
 };
 pub use clone::{
-    DirectoryNameError, MAX_CLONE_URL_BYTES, clone_directory_name, validate_clone_url,
-    validate_directory_name,
+    DirectoryNameError, MAX_CLONE_URL_BYTES, clone_directory_name, is_absolute_path,
+    validate_clone_url, validate_directory_name,
 };
 #[cfg(feature = "runtime")]
 pub use condr_ghostty_vt::codepoint_width;

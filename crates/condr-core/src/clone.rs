@@ -50,7 +50,8 @@ fn has_drive_prefix(path: &str) -> bool {
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
-fn is_absolute_path(path: &str) -> bool {
+/// Whether `path` is absolute on the system it names a file of, which need not be this one.
+pub fn is_absolute_path(path: &str) -> bool {
     path.starts_with('/')
         || path.starts_with('\\')
         || (has_drive_prefix(path) && matches!(path.as_bytes().get(2), Some(b'/' | b'\\')))

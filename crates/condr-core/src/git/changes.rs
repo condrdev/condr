@@ -25,6 +25,22 @@ pub struct GitDiffStat {
     pub deleted: u32,
 }
 
+impl std::ops::AddAssign for GitDiffStat {
+    fn add_assign(&mut self, other: Self) {
+        self.added = self.added.saturating_add(other.added);
+        self.deleted = self.deleted.saturating_add(other.deleted);
+    }
+}
+
+impl std::iter::Sum for GitDiffStat {
+    fn sum<I: Iterator<Item = Self>>(stats: I) -> Self {
+        stats.fold(Self::default(), |mut sum, stat| {
+            sum += stat;
+            sum
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct GitChangeEntry {
     /// Relative to the Workspace's Root Directory (ADR 0073).
