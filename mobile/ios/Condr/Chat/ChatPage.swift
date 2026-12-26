@@ -25,20 +25,17 @@ struct ChatPage: View {
     let device: DeviceView
     let workspace: WorkspaceView
     @Environment(Session.self) private var session
-    @Environment(Router.self) private var router
-    @Environment(Alerts.self) private var alerts
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var writer: ChatWriter?
     @State private var sheet: ChatPageSheet?
-    @State private var folded: Set<String> = []
+    @State private var adding: ChatAdding?
     @State private var closing = false
-    @FocusState private var writing: Bool
+    @FocusState private var field: ChatField?
 
     var body: some View {
         Group {
             // Another Chat's room is no room of this page.
-            if let room = session.chat, room.ref == ref, let writer {
-                GeometryReader { page in content(room, writer, page.size) }
+            if let room = session.chat, room.ref == ref {
+                GeometryReader { page in content(room, page.size) }
             } else {
                 Color.clear
             }
@@ -48,15 +45,12 @@ struct ChatPage: View {
         .toolbar { toolbar }
         .toolbarVisibility(.hidden, for: .tabBar)
         .overlay { SwitchVeil(ref: ref, step: pane.switching) }
-        .onAppear {
-            guard let room = session.enter(ref) else { return }
-            if writer == nil { writer = ChatWriter(room, drafts: session.drafts, alerts: alerts) }
-        }
+        .onAppear { session.enter(ref) }
         .onDisappear { session.leave(ref) }
     }
 
     @ViewBuilder
-    private func content(_ room: ChatRoom, _ writer: ChatWriter, _ size: CGSize) -> some View {
+    private func content(_ room: ChatRoom, _ size: CGSize) -> some View {
         let problem = ChatTrouble(
             room, agent: agent, folder: pane.directory ?? workspace.root, device: device.label)
         Group {
@@ -81,22 +75,26 @@ struct ChatPage: View {
                 NoticeToast()
                 ErrorToast()
                     .padding(.horizontal, -12)
-                if problem?.fills != true {
-                    dock(room, writer, problem, most: size.height * 0.42)
+                if case .failed(let reason) = device.status {
+                    Notice(
+                        title: localized("Can't reach \(device.label)"), detail: reason,
+                        tint: .red, action: "Try Again"
+                    ) { session.resume() }
+                } else if let problem, !problem.fills {
+                    TroubleCard(
+                        trouble: problem, room: room, ref: ref, workspace: workspace, agent: agent)
                 }
+                if problem?.fills != true { dock(room, most: size.height * 0.42) }
             }
             .padding(.horizontal, 12)
             .padding(.top, 6)
             .padding(.bottom, 6)
-            .animation(.snappy(duration: 0.25), value: folded)
+            .animation(.snappy(duration: 0.25), value: room.folded)
         }
         .onChange(of: size.width, initial: true) { lay(room, size) }
         .onChange(of: typeSize) { lay(room, size) }
-        .onChange(of: room.requests.map(\.id)) { was, now in
-            // One that comes while a message is being written waits on a bar.
-            if writing, !writer.isEmpty { folded.formUnion(Set(now).subtracting(was)) }
-            folded.formIntersection(now)
-        }
+        .onChange(of: field) { room.typing = field != nil }
+        .modifier(AddsToMessage(writer: room.writer, adding: $adding))
         .sheet(item: $sheet) { sheet in
             if sheet == .agent {
                 AgentSheet(ref: ref, room: room, agent: agent)
@@ -125,58 +123,55 @@ struct ChatPage: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(.rect)
-        .onTapGesture { writing = false }
+        .onTapGesture { field = nil }
         .accessibilityElement(children: .combine)
     }
 
     // MARK: The bottom
 
     @ViewBuilder
-    private func dock(
-        _ room: ChatRoom, _ writer: ChatWriter, _ problem: ChatTrouble?, most: CGFloat
-    ) -> some View {
-        if case .failed(let reason) = device.status {
-            Notice(
-                title: localized("Can't reach \(device.label)"), detail: reason, tint: .red,
-                action: "Try Again"
-            ) { session.resume() }
-        } else if let problem {
-            TroubleCard(trouble: problem, room: room, ref: ref, workspace: workspace, agent: agent)
-        }
-        if let now = room.now, let turn = now.turn, room.requests.isEmpty {
+    private func dock(_ room: ChatRoom, most: CGFloat) -> some View {
+        let request = room.requests.first
+        let folded = request.map { room.folded.contains($0.id) } == true
+        let asked = request != nil && !folded
+        let queued =
+            !room.queue.messages.isEmpty || room.writer.sending.contains(where: \.late)
+        if let now = room.now, let turn = now.turn {
             PresentStep(turn: turn, todo: now.todo, subagents: now.subagents.count) {
                 sheet = .steps(turn.id)
             }
         }
-        if let request = room.requests.first {
-            if folded.contains(request.id) {
-                if !room.queue.messages.isEmpty {
-                    QueueCard(room: room, writer: writer, agent: agent.label)
+        if queued {
+            QueueCard(
+                // A Request needs the room more.
+                most: asked ? 1 : 3, room: room, writer: room.writer, agent: agent.label)
+        }
+        if let request {
+            if folded {
+                RequestBar(
+                    request: request, behind: room.requests.count - 1, agent: agent.label
+                ) {
+                    field = nil
+                    room.folded.remove(request.id)
                 }
-                RequestBar(request: request, agent: agent.label) {
-                    writing = false
-                    folded.remove(request.id)
-                }
-                composer(room, writer)
             } else {
                 RequestCard(
                     request: request, behind: room.requests.count - 1, room: room,
-                    agent: agent.label, most: most
-                ) { folded.insert(request.id) }
+                    agent: agent.label, most: queued ? most - 70 : most, field: $field
+                ) {
+                    room.folded.insert(request.id)
+                }
                 // The next one begins anew, and takes no tap meant for this.
                 .id(request.id)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-        } else {
-            if !room.queue.messages.isEmpty {
-                QueueCard(room: room, writer: writer, agent: agent.label)
-            }
-            composer(room, writer)
         }
-    }
-
-    private func composer(_ room: ChatRoom, _ writer: ChatWriter) -> some View {
-        ChatComposer(room: room, writer: writer, agent: agent, focused: $writing) { sheet = $0 }
+        // One place for it whatever stands above, so that what is typed goes on.
+        if !asked, room.takesMessages {
+            ChatComposer(
+                room: room, writer: room.writer, agent: agent, field: $field, adding: $adding
+            ) { sheet = $0 }
+        }
     }
 
     // MARK: The top

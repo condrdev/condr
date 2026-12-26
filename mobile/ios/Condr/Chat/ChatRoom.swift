@@ -163,6 +163,17 @@ nonisolated func restNotShown(_ bytes: UInt64) -> String {
     return localized("The rest is not shown (\(size) in all)")
 }
 
+/// What was put into a Request's form so far.
+struct ChatForm {
+    var denying = false
+    var reason = ""
+    /// The question on show, and what was given to each by its id.
+    var at = 0
+    var replies: [String: ChatReply] = [:]
+    /// It was asked to go on without a right answer, so what is wrong is said.
+    var tried = false
+}
+
 /// The Chat on screen: what the library says of it, and what the person does there.
 @Observable
 @MainActor
@@ -178,7 +189,13 @@ final class ChatRoom {
     /// reading. Apart from `now`, which changes with each step.
     private(set) var updating = true
     private(set) var queue = ChatQueue(messages: [], paused: nil, goesOn: false)
+    /// Those that hold the Agent first, then the oldest; the one being written in stays.
     private(set) var requests: [ChatRequest] = []
+    /// The Requests put aside on a bar.
+    var folded: Set<String> = []
+    var forms: [String: ChatForm] = [:]
+    /// A field has the keyboard: what is typed next is meant for that.
+    @ObservationIgnored var typing = false
     private(set) var offer: ChatOffer?
     /// Counts the changes to each Turn's steps, for a page that shows them.
     private(set) var steps: [String: Int] = [:]
@@ -193,23 +210,39 @@ final class ChatRoom {
     private(set) var images: [String: UIImage] = [:]
 
     @ObservationIgnored let chat: Chat
+    @ObservationIgnored let writer: ChatWriter
     @ObservationIgnored private let reader: ChatReader
     @ObservationIgnored private let alerts: Alerts
-    @ObservationIgnored private var style: ChatStyle?
+    @ObservationIgnored private(set) var style: ChatStyle?
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var stale = false
     @ObservationIgnored private var fetching: Set<String> = []
-    @ObservationIgnored private var left = false
     @ObservationIgnored private var loadsEarlier = false
     /// Why the page before the first row did not come, which is not asked for again by itself.
     @ObservationIgnored private var notLoaded: String?
 
-    init(_ ref: PaneRef, chat: Chat, alerts: Alerts) {
+    init(_ ref: PaneRef, chat: Chat, writer: ChatWriter, alerts: Alerts) {
         self.ref = ref
         self.chat = chat
+        self.writer = writer
         self.alerts = alerts
         reader = ChatReader(chat)
+        writer.room = self
     }
+
+    /// A message can go somewhere: not to a conversation that is gone, that another holds, or
+    /// whose Agent did not come over from a terminal.
+    var takesMessages: Bool {
+        guard case .problem(let problem, _, _, _, _, _, _) = now?.phase else { return true }
+        return switch problem {
+        case .heldElsewhere, .conversationGone, .switchFailed: false
+        default: true
+        }
+    }
+
+    /// A message waits its turn: past a question the Agent does not stand still for, it goes at
+    /// once.
+    var queuesMessages: Bool { now?.turn != nil || requests.contains(where: \.blocking) }
 
     // MARK: Reading
 
@@ -247,18 +280,38 @@ final class ChatRoom {
             self.now = now
             // Connected again, it may come.
             if now.updating { notLoaded = nil }
-            if updating != now.updating { updating = now.updating }
+            if updating != now.updating {
+                updating = now.updating
+                if !updating { writer.caughtUp() }
+            }
         }
         if let queue = changes.queue { self.queue = queue }
         if let offer = changes.offer { self.offer = offer }
         if let requests = changes.requests {
-            self.requests = requests
+            show(requests)
             let waiting = Set(requests.map(\.id))
             answering.formIntersection(waiting)
+            folded.formIntersection(waiting)
             unread = unread.filter { waiting.contains($0.key) }
+            forms = forms.filter { waiting.contains($0.key) }
             for request in requests where !request.whole { fetchWhole(request.id) }
         }
         for turn in changes.steps { steps[turn, default: 0] += 1 }
+    }
+
+    /// The first is on show. One that comes there under a hand that types waits on its bar,
+    /// where the next letter or tap, meant for what was there, answers nothing.
+    private func show(_ requests: [ChatRequest]) {
+        var next = requests.filter(\.blocking) + requests.filter { !$0.blocking }
+        let shown = self.requests.first?.id
+        if typing, let shown, !folded.contains(shown),
+            let at = next.firstIndex(where: { $0.id == shown })
+        {
+            next.insert(next.remove(at: at), at: 0)
+        } else if typing, let first = next.first?.id, first != shown {
+            folded.insert(first)
+        }
+        self.requests = next
     }
 
     /// Brings the conversation to its end, and keeps it there.
@@ -286,24 +339,35 @@ final class ChatRoom {
 
     // MARK: Asking
 
-    func leave() {
-        left = true
-        chat.leave()
-    }
+    // What waits on the Device holds its thread, and Swift has one for each core alone: ten
+    // photos on their way would keep Interrupt waiting.
+    private static let calls = OperationQueue()
+    /// What carries much goes a few at a time.
+    private static let moves: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 3
+        return queue
+    }()
 
-    /// Waits until the phone, connected again, has the Chat as it is now; false when it was
-    /// left first. The connection that dropped may be news to the Chat yet.
-    func caughtUp() async -> Bool {
-        repeat { try? await Task.sleep(for: .seconds(1)) } while !left && now?.updating != false
-        return !left
-    }
+    func leave() { chat.leave() }
 
     /// A Call the library waits on, off the main thread.
     func ask<Answer: Sendable>(_ call: @escaping @Sendable (Chat) throws -> Answer) async throws
         -> Answer
-    {
+    { try await wait(on: Self.calls, call) }
+
+    /// An upload, or an image to fetch.
+    func move<Answer: Sendable>(_ call: @escaping @Sendable (Chat) throws -> Answer) async throws
+        -> Answer
+    { try await wait(on: Self.moves, call) }
+
+    private func wait<Answer: Sendable>(
+        on queue: OperationQueue, _ call: @escaping @Sendable (Chat) throws -> Answer
+    ) async throws -> Answer {
         let chat = chat
-        return try await Task.detached { try call(chat) }.value
+        return try await withCheckedThrowingContinuation { waiting in
+            queue.addOperation { waiting.resume(with: Result { try call(chat) }) }
+        }
     }
 
     /// One whose failure is said and nothing more.
@@ -332,9 +396,12 @@ final class ChatRoom {
         Task {
             do { try await ask { try $0.answer(request: request, answer: answer) } } catch {
                 answering.remove(request)
-                // Answered elsewhere first: it is gone from here in a moment.
-                if case .RequestClosed? = error as? MobileError { return }
-                alerts.report(error.words)
+                // It is gone from here in a moment.
+                if case .RequestClosed? = error as? MobileError {
+                    alerts.notify(localized("This request was already answered or withdrawn"))
+                } else {
+                    alerts.report(error.words)
+                }
             }
         }
     }
@@ -345,7 +412,7 @@ final class ChatRoom {
     func image(_ image: ChatImage) async -> UIImage? {
         if let known = images[image.id] { return known }
         // As large as a row shows it, not as it came: a conversation may have many.
-        let small = try? await ask { chat -> UIImage? in
+        let small = try? await move { chat -> UIImage? in
             let whole = UIImage(data: try chat.image(id: image.id))
             return whole?.preparingThumbnail(of: fitting(whole?.size ?? .zero, within: 700))
         }
@@ -363,7 +430,7 @@ final class ChatRoom {
     /// An image as it came, in a file of its own for the system's viewer.
     func file(of image: ChatImage) async -> URL? {
         do {
-            return try await ask { chat in
+            return try await move { chat in
                 let folder = Self.opened.appending(path: UUID().uuidString)
                 try FileManager.default.createDirectory(
                     at: folder, withIntermediateDirectories: true)

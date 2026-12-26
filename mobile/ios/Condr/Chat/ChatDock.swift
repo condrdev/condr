@@ -23,6 +23,7 @@ struct PresentStep: View {
     let todo: [ChatTodo]
     let subagents: Int
     let open: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: open) {
@@ -46,6 +47,10 @@ struct PresentStep: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 4)
+                // The drawer has it where the largest type leaves no room.
+                if let from = turn.startedAt, !typeSize.isAccessibilitySize {
+                    RunningTime(from: from).lineLimit(1)
+                }
                 if subagents > 0 {
                     Label("\(subagents)", systemImage: "person.2")
                         .labelStyle(.titleAndIcon)
@@ -73,9 +78,11 @@ struct PresentStep: View {
     }
 }
 
-/// The messages that wait their turn, and why they do not go where they do not.
+/// The messages that wait their turn, and why they do not go where they do not; then those on
+/// their way to the Device for longer than usual.
 struct QueueCard: View {
-    static let most = 3
+    /// How many are seen before the rest are asked for.
+    let most: Int
     let room: ChatRoom
     let writer: ChatWriter
     let agent: String
@@ -88,17 +95,21 @@ struct QueueCard: View {
                 HStack(spacing: 10) {
                     Text(verbatim: paused.title(agent)).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    if queue.goesOn {
-                        Button("Continue") { room.goOn() }
-                            .fontWeight(.semibold)
-                            .disabled(room.now?.updating != false)
+                    if queue.goesOn, room.takesMessages {
+                        Button {
+                            room.goOn()
+                        } label: {
+                            Text("Continue").reaches()
+                        }
+                        .fontWeight(.semibold)
+                        .disabled(room.updating)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 Divider().padding(.leading, 16)
             }
-            let shown = all ? queue.messages.count : min(Self.most, queue.messages.count)
+            let shown = all ? queue.messages.count : min(most, queue.messages.count)
             if all {
                 ScrollView { rows(queue.messages[...]) }
                     .frame(maxHeight: 260)
@@ -106,7 +117,7 @@ struct QueueCard: View {
             } else {
                 rows(queue.messages.prefix(shown))
             }
-            if queue.messages.count > Self.most {
+            if queue.messages.count > most {
                 Divider().padding(.leading, 16)
                 Button {
                     withAnimation(.snappy) { all.toggle() }
@@ -118,10 +129,26 @@ struct QueueCard: View {
                             Text("And \(queue.messages.count - shown) more")
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(.rect)
                 }
                 .foregroundStyle(.secondary)
+            }
+            let sending = writer.sending.filter(\.late)
+            ForEach(sending) { message in
+                if !queue.messages.isEmpty || message.id != sending.first?.id {
+                    Divider().padding(.leading, 40)
+                }
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.mini).frame(width: 22)
+                    Text(verbatim: title(message.parts)).lineLimit(1)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("sending")
             }
         }
         .buttonStyle(.plain)
@@ -146,7 +173,7 @@ struct QueueCard: View {
                 if let sender = message.sender {
                     Text(verbatim: sender.title).font(.caption).foregroundStyle(.secondary)
                 }
-                Text(verbatim: title(message)).lineLimit(1)
+                Text(verbatim: title(message.parts)).lineLimit(1)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 4)
@@ -155,7 +182,7 @@ struct QueueCard: View {
                 Button {
                     room.act { try $0.sendNow(message: message.id) }
                 } label: {
-                    Image(systemName: "arrow.up").frame(width: 40, height: 44).contentShape(.rect)
+                    Image(systemName: "arrow.up").frame(width: 44, height: 44).contentShape(.rect)
                 }
                 .accessibilityLabel("Send now")
                 .accessibilityIdentifier("sendNow")
@@ -163,21 +190,21 @@ struct QueueCard: View {
             Button {
                 writer.takeBack(message.id)
             } label: {
-                Image(systemName: "arrow.uturn.backward").frame(width: 40, height: 44)
+                Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .accessibilityLabel("Take back")
             .accessibilityIdentifier("takeBack")
         }
-        .disabled(room.now?.updating != false)
+        .disabled(room.updating)
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .frame(minHeight: 44)
     }
 
-    private func title(_ message: ChatQueued) -> String {
-        let text = message.parts.text.split(whereSeparator: \.isNewline).first.map(String.init)
-        return text ?? message.parts.files.first.map(fileName) ?? message.parts.images.first?.name
+    private func title(_ parts: [ChatPart]) -> String {
+        let text = parts.text.split(whereSeparator: \.isNewline).first.map(String.init)
+        return text ?? parts.files.first.map(fileName) ?? parts.images.first?.name
             ?? localized("Image")
     }
 }
@@ -185,6 +212,8 @@ struct QueueCard: View {
 /// A Request put aside, on the one line it takes.
 struct RequestBar: View {
     let request: ChatRequest
+    /// How many wait behind it.
+    let behind: Int
     let agent: String
     let open: () -> Void
 
@@ -197,6 +226,10 @@ struct RequestBar: View {
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                if behind > 0 {
+                    Text("And \(behind) more").font(.footnote).foregroundStyle(.secondary)
+                        .layoutPriority(2)
+                }
                 Image(systemName: "chevron.up").imageScale(.small).foregroundStyle(.secondary)
             }
             .lineLimit(1)

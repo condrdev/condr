@@ -134,6 +134,17 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(said("nothing was sent", in: app).waitForExistence(timeout: 5))
     }
 
+    /// What was written into a question is there again after it was put aside.
+    @MainActor func testAnAnswerBegunIsKept() {
+        let app = launch("question")
+        let own = app.descendants(matching: .any)["ownWords"]
+        tap(own)
+        own.typeText("Greyed")
+        tap(app.buttons["foldRequest"])
+        tap(app.buttons["requestBar"])
+        becomes(own, "value == %@", "Greyed")
+    }
+
     /// Send held down offers to send now instead of after the Turn.
     @MainActor func testSendHeldDownSteers() {
         let app = launch("working")

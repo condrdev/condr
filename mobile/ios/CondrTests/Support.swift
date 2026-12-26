@@ -315,14 +315,15 @@ enum Fixture {
     }
 
     @MainActor
-    static func session(_ client: FakeClient, saved: SavedDeviceStore? = nil) -> (
-        Session, Router, Alerts, SavedDeviceStore
-    ) {
+    static func session(
+        _ client: FakeClient, saved: SavedDeviceStore? = nil, drafts: ChatDrafts? = nil
+    ) -> (Session, Router, Alerts, SavedDeviceStore) {
         let router = Router()
         let alerts = Alerts()
         let store = saved ?? SavedDeviceStore(defaults: defaults())
         let session = Session(
-            client: client, fingerprint: "fp", saved: store, alerts: alerts, router: router)
+            client: client, fingerprint: "fp", saved: store, alerts: alerts, router: router,
+            drafts: drafts ?? ChatDrafts(defaults: defaults()))
         return (session, router, alerts, store)
     }
 }

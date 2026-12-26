@@ -1,6 +1,9 @@
 import CondrKit
 import SwiftUI
 
+/// The fields of a Chat's page that take the keyboard.
+enum ChatField { case message, reason, answer }
+
 /// What the Agent waits for, in the composer's place (ADR 0115): what it asks about scrolls by
 /// itself, and the buttons stay in sight.
 struct RequestCard: View {
@@ -11,12 +14,10 @@ struct RequestCard: View {
     let agent: String
     /// How tall what it asks about may get.
     let most: CGFloat
+    let field: FocusState<ChatField?>.Binding
     let fold: () -> Void
     @State private var armed = false
-    @State private var denying = false
-    @State private var reason = ""
     @State private var tall: CGFloat = 0
-    @FocusState private var writing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -25,23 +26,23 @@ struct RequestCard: View {
             case .question(let message, let questions):
                 Questions(
                     request: request, message: message, questions: questions, room: room,
-                    agent: agent, most: most)
+                    form: form, most: most, field: field, answer: answer)
             case .unknown(let summary):
                 Text(verbatim: summary).font(.subheadline).foregroundStyle(.secondary)
                     .padding(.horizontal, 16)
                 Button(.dismissQuestion) { answer(.deny(reason: nil)) }
-                    .modifier(Choice(main: false))
+                    .buttonStyle(ChoiceStyle(main: false))
+                    .disabled(room.holds(request))
                     .padding(.horizontal, 16)
             case .permission, .plan:
                 LaidOut(parts: request.parts, agent: agent, room: room) { tall = $0 }
                     .frame(height: min(most, max(40, tall + 8)))
-                if !request.whole { missing }
-                if denying { reasonLine } else { choices }
+                Missing(request: request, room: room)
+                if form.wrappedValue.denying { reasonLine } else { choices }
             }
         }
         .padding(.top, 8)
         .padding(.bottom, 14)
-        .disabled(busy)
         .glassEffect(.regular, in: .rect(cornerRadius: 30, style: .continuous))
         // A tap meant for what was here before is no answer.
         .allowsHitTesting(armed)
@@ -51,24 +52,29 @@ struct RequestCard: View {
         }
     }
 
-    private var busy: Bool { room.answering.contains(request.id) || room.now?.updating != false }
     private var isPlan: Bool { if case .plan = request.content { true } else { false } }
 
-    private func answer(_ answer: ChatAnswer) { room.answer(request.id, answer) }
+    /// The room has it, so that putting the card aside loses nothing.
+    private var form: Binding<ChatForm> {
+        Binding {
+            room.forms[request.id] ?? ChatForm()
+        } set: {
+            room.forms[request.id] = $0
+        }
+    }
+
+    private func answer(_ answer: ChatAnswer) {
+        // Nothing is being typed any more that the next one could be in the way of.
+        field.wrappedValue = nil
+        room.answer(request.id, answer)
+    }
 
     private var head: some View {
         VStack(spacing: 6) {
-            Button(action: fold) {
-                Capsule().fill(.tertiary).frame(width: 36, height: 5)
-                    .frame(maxWidth: .infinity, minHeight: 16)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Minimize")
-            .accessibilityIdentifier("foldRequest")
+            Capsule().fill(.tertiary).frame(width: 36, height: 5).frame(height: 16)
             HStack(alignment: .firstTextBaseline, spacing: 9) {
                 Image(systemName: request.symbol).foregroundStyle(.red)
-                Text(verbatim: request.title(agent))
+                Text(verbatim: request.title(agent, at: form.wrappedValue.at))
                 Spacer(minLength: 0)
                 if behind > 0 {
                     Text("And \(behind) more").font(.footnote).foregroundStyle(.secondary)
@@ -79,29 +85,21 @@ struct RequestCard: View {
             .accessibilityAddTraits(.isHeader)
             .padding(.horizontal, 18)
         }
+        .overlay(alignment: .top) {
+            // Over the title too, or it would be too small for a finger.
+            Button(action: fold) {
+                Color.clear.frame(maxWidth: .infinity).frame(height: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Minimize")
+            .accessibilityIdentifier("foldRequest")
+        }
         .contentShape(.rect)
-        .gesture(
+        // Else the button under the finger would keep the drag.
+        .simultaneousGesture(
             DragGesture(minimumDistance: 12).onEnded { drag in
                 if drag.translation.height > 24 { fold() }
             })
-    }
-
-    /// Nothing of it can be allowed before all of it was here to read.
-    @ViewBuilder
-    private var missing: some View {
-        if let reason = room.unread[request.id] {
-            Notice(
-                title: localized("The whole request could not be loaded"), detail: reason,
-                tint: .red, action: "Retry"
-            ) { room.fetchWhole(request.id) }
-            .padding(.horizontal, 16)
-        } else {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Loading the whole request").font(.footnote).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 18)
-        }
     }
 
     // MARK: Answers
@@ -111,15 +109,16 @@ struct RequestCard: View {
         let main = options.first { $0.meaning == .allowOnce }
         let no = options.first { $0.meaning == .denyOnce }
         let apart = options.filter { $0.id != main?.id && $0.id != no?.id }
+        let held = room.holds(request)
         return VStack(spacing: 12) {
             HStack(spacing: 10) {
                 Button {
-                    withAnimation(.snappy) { denying = true }
-                    writing = true
+                    withAnimation(.snappy) { form.wrappedValue.denying = true }
+                    field.wrappedValue = .reason
                 } label: {
                     Text(verbatim: no?.title(plan: isPlan) ?? localized("Deny"))
                 }
-                .modifier(Choice(main: false))
+                .buttonStyle(ChoiceStyle(main: false))
                 .accessibilityIdentifier("deny")
                 if let main {
                     Button {
@@ -127,8 +126,8 @@ struct RequestCard: View {
                     } label: {
                         Text(verbatim: main.title(plan: isPlan) ?? localized("Allow"))
                     }
-                    .modifier(Choice(main: true))
-                    .disabled(!request.whole)
+                    .buttonStyle(ChoiceStyle(main: true))
+                    .disabled(held || !request.whole)
                     .accessibilityIdentifier("allow")
                 }
             }
@@ -149,11 +148,11 @@ struct RequestCard: View {
                         }
                         .multilineTextAlignment(.center)
                         .lineLimit(3)
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
-                    .disabled(option.allows && !request.whole)
+                    .disabled(held || option.allows && !request.whole)
                     .accessibilityIdentifier("option-\(option.id)")
                 }
             }
@@ -164,26 +163,27 @@ struct RequestCard: View {
     private var reasonLine: some View {
         VStack(spacing: 10) {
             TextField(
-                isPlan ? "Comment on the plan" : "Tell \(agent) what to do instead", text: $reason,
-                axis: .vertical
+                isPlan ? "Comment on the plan" : "Tell \(agent) what to do instead",
+                text: form.reason, axis: .vertical
             )
             .lineLimit(1...4)
-            .focused($writing)
+            .focused(field, equals: .reason)
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
             .background(.fill.tertiary, in: .rect(cornerRadius: 20, style: .continuous))
             .accessibilityIdentifier("reason")
             HStack(spacing: 10) {
-                Button("Back") { withAnimation(.snappy) { denying = false } }
-                    .modifier(Choice(main: false))
+                Button("Back") { withAnimation(.snappy) { form.wrappedValue.denying = false } }
+                    .buttonStyle(ChoiceStyle(main: false))
                 Button {
-                    answer(.deny(reason: reason.nonEmpty))
+                    answer(.deny(reason: form.wrappedValue.reason.nonEmpty))
                 } label: {
                     Text(
                         verbatim: request.options.first { $0.meaning == .denyOnce }?
                             .title(plan: isPlan) ?? localized("Deny"))
                 }
-                .modifier(Choice(main: true))
+                .buttonStyle(ChoiceStyle(main: true))
+                .disabled(room.holds(request))
                 .accessibilityIdentifier("denyWithReason")
             }
         }
@@ -191,26 +191,45 @@ struct RequestCard: View {
     }
 }
 
-/// One of a Request's buttons: as wide as its neighbour, the main one in the accent.
-private struct Choice: ViewModifier {
-    let main: Bool
+extension ChatRoom {
+    /// No answer to it can go now.
+    fileprivate func holds(_ request: ChatRequest) -> Bool {
+        updating || answering.contains(request.id)
+    }
+}
 
-    func body(content: Content) -> some View {
-        let wide = content.font(.body.weight(.semibold)).controlSize(.large)
-        if main {
-            wide.buttonStyle(ChoiceStyle(main: true))
+/// That a Request is not all here, before which nothing of it can be allowed.
+private struct Missing: View {
+    let request: ChatRequest
+    let room: ChatRoom
+
+    var body: some View {
+        if request.whole {
+            EmptyView()
+        } else if let reason = room.unread[request.id] {
+            Notice(
+                title: localized("The whole request could not be loaded"), detail: reason,
+                tint: .red, action: "Retry"
+            ) { room.fetchWhole(request.id) }
+            .padding(.horizontal, 16)
         } else {
-            wide.buttonStyle(ChoiceStyle(main: false))
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Loading the whole request").font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 18)
         }
     }
 }
 
+/// One of a Request's buttons: as wide as its neighbour, the main one in the accent.
 private struct ChoiceStyle: ButtonStyle {
     let main: Bool
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .font(.body.weight(.semibold))
             .lineLimit(2)
             .minimumScaleFactor(0.8)
             .multilineTextAlignment(.center)
@@ -272,54 +291,53 @@ nonisolated struct ChatReply: Equatable {
     }
 }
 
-/// One question after the other, answered together.
+/// One question after the other, answered together. There may be none, only something to agree
+/// to.
 private struct Questions: View {
     let request: ChatRequest
     let message: String?
     let questions: [ChatQuestion]
     let room: ChatRoom
-    let agent: String
+    @Binding var form: ChatForm
     let most: CGFloat
-    @State private var at = 0
-    @State private var replies: [String: ChatReply] = [:]
+    let field: FocusState<ChatField?>.Binding
+    let answer: (ChatAnswer) -> Void
     @State private var tall: CGFloat = 0
-    @State private var tried = false
-    @FocusState private var writing: Bool
 
     var body: some View {
-        if questions.indices.contains(at) {
-            let question = questions[at]
-            VStack(alignment: .leading, spacing: 12) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if at == 0, let message = message?.nonEmpty { Text(verbatim: message) }
-                        // The title says it where there is no other.
-                        if at > 0, let header = question.header?.nonEmpty {
-                            Text(verbatim: header).font(.headline)
-                        }
-                        if at > 0 || question.header?.nonEmpty != nil {
-                            Text(verbatim: question.text)
-                        }
+        let at = form.at
+        let question = questions.indices.contains(at) ? questions[at] : nil
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if at == 0, let message = message?.nonEmpty {
+                        Text(verbatim: message).textSelection(.enabled)
+                    }
+                    if let question {
+                        // The card's title is the question itself where it has none.
+                        if question.header?.nonEmpty != nil { Text(verbatim: question.text) }
                         ForEach(question.options, id: \.id) { option($0, question) }
                         if question.ownWords || question.options.isEmpty { own(question) }
                     }
-                    .font(.subheadline)
-                    .padding(.horizontal, 16)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { tall = $0 }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(most, max(40, tall)))
-                if tried, let problem = reply(question).problem(question) {
-                    Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 18)
-                }
-                buttons(question).padding(.horizontal, 16)
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { tall = $0 }
             }
-            .id(question.id)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(most, max(40, tall)))
+            if form.tried, let question, let problem = reply(question).problem(question) {
+                Text(problem).font(.footnote).foregroundStyle(.red).padding(.horizontal, 18)
+            }
+            Missing(request: request, room: room)
+            buttons(question).padding(.horizontal, 16)
         }
+        .id(question?.id)
     }
 
     private func reply(_ question: ChatQuestion) -> ChatReply {
-        replies[question.id] ?? ChatReply()
+        form.replies[question.id] ?? ChatReply()
     }
 
     private func option(_ option: ChatQuestionOption, _ question: ChatQuestion) -> some View {
@@ -327,8 +345,8 @@ private struct Questions: View {
         let on = question.multiple ? "checkmark.square.fill" : "largecircle.fill.circle"
         let off = question.multiple ? "square" : "circle"
         return Button {
-            replies[question.id, default: ChatReply()].choose(option.id, question)
-            if !question.multiple { writing = false }
+            form.replies[question.id, default: ChatReply()].choose(option.id, question)
+            if !question.multiple { field.wrappedValue = nil }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 11) {
                 Image(systemName: chosen ? on : off)
@@ -363,9 +381,9 @@ private struct Questions: View {
         let words = Binding {
             reply(question).words
         } set: { typed in
-            replies[question.id, default: ChatReply()].words = typed
+            form.replies[question.id, default: ChatReply()].words = typed
             // One answer is either an option or one's own words.
-            if !question.multiple, !typed.isEmpty { replies[question.id]?.chosen = [] }
+            if !question.multiple, !typed.isEmpty { form.replies[question.id]?.chosen = [] }
         }
         let prompt: LocalizedStringKey = question.options.isEmpty ? "Your answer" : "Something else"
         return Group {
@@ -377,52 +395,56 @@ private struct Questions: View {
             }
         }
         .font(.body)
-        .focused($writing)
+        .focused(field, equals: .answer)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(.fill.tertiary, in: .rect(cornerRadius: 16, style: .continuous))
         .accessibilityIdentifier("ownWords")
     }
 
-    private func buttons(_ question: ChatQuestion) -> some View {
-        let last = at == questions.count - 1
-        return HStack(spacing: 10) {
-            if at > 0 {
-                Button("Back") {
-                    tried = false
-                    at -= 1
-                }
-                .modifier(Choice(main: false))
-            } else {
-                Button(.dismissQuestion) { room.answer(request.id, .deny(reason: nil)) }
-                    .modifier(Choice(main: false))
-                    .accessibilityIdentifier("dismissQuestion")
-            }
-            let skips = !question.required && reply(question).answers(question) == nil
-            Button(last ? "Submit" : skips ? "Skip" : "Next") {
-                tried = true
-                guard reply(question).problem(question) == nil else { return }
-                tried = false
-                writing = false
-                if last { submit() } else { at += 1 }
-            }
-            .modifier(Choice(main: true))
-            .accessibilityIdentifier("nextQuestion")
-        }
-        .overlay(alignment: .top) {
+    private func buttons(_ question: ChatQuestion?) -> some View {
+        let last = form.at >= questions.count - 1
+        let skips = question.map { !$0.required && reply($0).answers($0) == nil } == true
+        return VStack(spacing: 8) {
             if questions.count > 1 {
-                Text(verbatim: "\(at + 1) / \(questions.count)").font(.caption).monospacedDigit()
+                Text(verbatim: "\(form.at + 1) / \(questions.count)").font(.caption)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .offset(y: -14)
+            }
+            HStack(spacing: 10) {
+                if form.at > 0 {
+                    Button(.previousQuestion) {
+                        form.tried = false
+                        form.at -= 1
+                    }
+                    .buttonStyle(ChoiceStyle(main: false))
+                    .accessibilityIdentifier("previousQuestion")
+                } else {
+                    Button(.dismissQuestion) { answer(.deny(reason: nil)) }
+                        .buttonStyle(ChoiceStyle(main: false))
+                        .disabled(room.holds(request))
+                        .accessibilityIdentifier("dismissQuestion")
+                }
+                Button(last ? "Submit" : skips ? "Skip" : "Next") {
+                    form.tried = question.flatMap { reply($0).problem($0) } != nil
+                    guard !form.tried else { return }
+                    field.wrappedValue = nil
+                    if last { answer(questions.answer(form.replies)) } else { form.at += 1 }
+                }
+                .buttonStyle(ChoiceStyle(main: true))
+                .disabled(last && (room.holds(request) || !request.whole))
+                .accessibilityIdentifier("nextQuestion")
             }
         }
-        .padding(.top, questions.count > 1 ? 10 : 0)
     }
+}
 
-    private func submit() {
-        let answers = questions.compactMap { reply($0).answers($0) }
-        // Every one passed over is the question turned away.
-        room.answer(request.id, answers.isEmpty ? .deny(reason: nil) : .answers(answers: answers))
+extension [ChatQuestion] {
+    /// What is handed in. Every one passed over is the Request turned away, but there may be
+    /// none to pass over.
+    nonisolated func answer(_ replies: [String: ChatReply]) -> ChatAnswer {
+        let answers = compactMap { question in replies[question.id]?.answers(question) }
+        return answers.isEmpty && !isEmpty ? .deny(reason: nil) : .answers(answers: answers)
     }
 }
 

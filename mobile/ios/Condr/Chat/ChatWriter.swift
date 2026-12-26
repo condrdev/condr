@@ -5,63 +5,133 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The message being written in a Chat: its text, what goes with it, and what `/` and `@`
-/// list.
+/// list. A Chat has one as long as the app runs, since what was sent or chosen may come back
+/// after its page was left.
 @Observable
 @MainActor
 final class ChatWriter {
-    /// Something on its way to the Device.
-    struct Upload: Identifiable {
-        let id = UUID()
+    /// Something chosen to go along that is not on the Device yet.
+    struct Upload {
+        enum Source {
+            case photo(name: String?, read: () async throws -> Data?)
+            case file(URL)
+            /// Text too long for a message.
+            case text(String)
+        }
         let name: String
         var image: UIImage?
+        /// Why it did not go up. It stays, since it may be nowhere else.
+        fileprivate(set) var failed: String?
+        fileprivate let source: Source
+        fileprivate var tries = 0
+        /// The connection ended before it was there.
+        fileprivate var dropped = false
     }
 
-    var draft: ChatDraft {
-        didSet {
-            guard draft != oldValue else { return }
-            drafts[room.ref] = draft
-        }
+    /// A message the Server has not answered.
+    struct Sending: Identifiable {
+        let id = UUID()
+        let parts: [ChatPart]
+        /// It takes long enough to be said.
+        fileprivate(set) var late = false
     }
+
+    var draft: ChatDraft { didSet { if draft != oldValue { keep() } } }
     var selection: TextSelection?
-    private(set) var uploads: [Upload] = []
+    private(set) var sending: [Sending] = []
+    /// By the place they have in the draft.
+    private(set) var uploads: [UUID: Upload] = [:]
     /// What `@` found last, which stands until the next answer.
     private(set) var files: [ChatFile] = []
     private(set) var completion: ChatCompletion?
 
-    @ObservationIgnored private let room: ChatRoom
-    @ObservationIgnored private let drafts: ChatDrafts
+    /// The Chat as it is open now; none while its page is not there.
+    @ObservationIgnored weak var room: ChatRoom?
+    @ObservationIgnored private let ref: PaneRef
+    /// None once the Chat is gone, with what was written to it.
+    @ObservationIgnored private var drafts: ChatDrafts?
     @ObservationIgnored private let alerts: Alerts
     @ObservationIgnored private var search: Task<Void, Never>?
+    @ObservationIgnored private var sentAt: ContinuousClock.Instant?
 
-    init(_ room: ChatRoom, drafts: ChatDrafts, alerts: Alerts) {
-        self.room = room
+    init(_ ref: PaneRef, drafts: ChatDrafts, alerts: Alerts) {
+        self.ref = ref
         self.drafts = drafts
         self.alerts = alerts
-        draft = drafts[room.ref]
+        draft = drafts[ref]
     }
 
-    var isEmpty: Bool { draft.isEmpty && uploads.isEmpty }
+    /// Stores what the next launch begins with: a message counts as unsent until it is
+    /// answered, and what is not on the Device is nothing to store.
+    private func keep() {
+        var kept = sending.reversed().reduce(draft) { $0.after($1.parts) }
+        kept.attached.removeAll(where: \.isComing)
+        drafts?[ref] = kept
+    }
+
+    func forget() { drafts = nil }
 
     // MARK: Sending
 
+    /// An image the present model cannot see is not sent past it.
+    var imagesRefused: Bool {
+        room?.now?.takesImages == false && draft.attached.contains(where: \.isImage)
+    }
+
+    var isReady: Bool {
+        !draft.isEmpty && !draft.attached.contains(where: \.isComing) && !imagesRefused
+            && room?.updating == false
+    }
+
+    /// `/model` and `/effort` alone open their menus, which stand on the Agent's sheet; else
+    /// they would go as text.
+    func opensMenu() -> Bool {
+        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ["/model", "/effort"].contains(text), draft.attached.isEmpty,
+            room?.offer?.models.isEmpty == false
+        else { return false }
+        draft.text = ""
+        completion = nil
+        return true
+    }
+
     /// Sends what is written, which leaves the field at once and comes back if it did not go.
     func send(steer: Bool = false) {
-        let sent = draft
-        let parts = sent.parts
-        guard !parts.isEmpty else { return }
+        let message = Sending(parts: draft.parts)
+        guard let room, !message.parts.isEmpty else { return }
+        sentAt = .now
+        sending.append(message)
         draft = ChatDraft()
         completion = nil
         room.toEnd()
         Task {
-            do { _ = try await room.ask { try $0.send(parts: parts, steer: steer) } } catch {
-                draft = draft.after(parts)
+            do {
+                _ = try await room.ask { try $0.send(parts: message.parts, steer: steer) }
+                sending.removeAll { $0.id == message.id }
+                keep()
+            } catch {
+                sending.removeAll { $0.id == message.id }
+                draft = draft.after(message.parts)
                 alerts.report(error.words)
             }
         }
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard let at = sending.firstIndex(where: { $0.id == message.id }) else { return }
+            sending[at].late = true
+        }
+    }
+
+    /// Ends the Turn. Its button takes the place of Send, so the second tap of a double tap on
+    /// that lands on it.
+    func interrupt() {
+        if let sentAt, sentAt.duration(to: .now) < .milliseconds(500) { return }
+        room?.act { try $0.interrupt() }
     }
 
     /// A queued message goes back into the field, before what is there.
     func takeBack(_ message: String) {
+        guard let room else { return }
         Task {
             do {
                 draft = draft.after(try await room.ask { try $0.takeBack(message: message) })
@@ -75,95 +145,139 @@ final class ChatWriter {
 
     // MARK: Attaching
 
-    /// A photo, as a JPEG small enough for a phone's data (ADR 0115).
-    func attach(photo: Data, name: String?) {
-        upload(Upload(name: name ?? localized("Image"), image: nil)) { chat, shown in
-            guard let photo = smallPhoto(photo) else {
-                throw MobileError.Invalid(
-                    message: localized(
-                        "\(name ?? localized("Image")) is not an image that can be opened"))
-            }
-            let image = UIImage(data: photo)
-            let small = image?.preparingThumbnail(of: fitting(image?.size ?? .zero, within: 700))
-            shown(small)
-            return (try chat.uploadImage(image: photo, mime: "image/jpeg", name: name), small)
-        }
+    /// A photo, which may have to come from iCloud first. It goes up as a JPEG small enough
+    /// for a phone's data (ADR 0115).
+    func attach(photo name: String?, read: @escaping () async throws -> Data?) {
+        attach(Upload(name: name ?? localized("Image"), source: .photo(name: name, read: read)))
     }
 
     /// A file of this phone; an image among them goes as a photo does.
     func attach(file: URL) {
-        let kind = UTType(filenameExtension: file.pathExtension)
-        if kind?.conforms(to: .image) == true, room.now?.takesImages == true {
-            Task {
-                let data = await Task.detached {
-                    let opened = file.startAccessingSecurityScopedResource()
-                    defer { if opened { file.stopAccessingSecurityScopedResource() } }
-                    return try? Data(contentsOf: file)
-                }.value
-                attach(photo: data ?? Data(), name: file.lastPathComponent)
-            }
-            return
+        let name = file.lastPathComponent
+        guard UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true else {
+            return attach(Upload(name: name, source: .file(file)))
         }
-        upload(Upload(name: file.lastPathComponent)) { chat, _ in
-            let opened = file.startAccessingSecurityScopedResource()
-            defer { if opened { file.stopAccessingSecurityScopedResource() } }
-            return (try chat.uploadFile(path: file.path(percentEncoded: false)), nil)
+        attach(photo: name) {
+            try await Task.detached {
+                let opened = file.startAccessingSecurityScopedResource()
+                defer { if opened { file.stopAccessingSecurityScopedResource() } }
+                return try Data(contentsOf: file)
+            }.value
         }
     }
 
-    /// Text too long for a message goes as a file.
-    private func attach(text: String) {
-        upload(Upload(name: "pasted.txt")) { chat, _ in
-            let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: folder) }
-            let file = folder.appending(path: "pasted.txt")
-            try Data(text.utf8).write(to: file)
-            return (try chat.uploadFile(path: file.path(percentEncoded: false)), nil)
-        }
+    private func attach(_ upload: Upload) {
+        let id = UUID()
+        uploads[id] = upload
+        draft.attached.append(.coming(id))
+        bring(id)
     }
 
-    private func upload(
-        _ upload: Upload,
-        _ work:
-            @escaping @Sendable (Chat, @escaping @Sendable (UIImage?) -> Void) throws -> (
-                ChatPart, UIImage?
-            )
-    ) {
-        uploads.append(upload)
-        let shown: @Sendable (UIImage?) -> Void = { image in
-            Task { @MainActor in
-                guard let at = self.uploads.firstIndex(where: { $0.id == upload.id }) else {
-                    return
-                }
-                self.uploads[at].image = image
-            }
-        }
+    func attachAgain(_ id: UUID) {
+        uploads[id]?.tries = 0
+        bring(id)
+    }
+
+    /// The phone has the Chat as it is now, so what the connection dropped goes again.
+    func caughtUp() {
+        for (id, upload) in uploads where upload.dropped { attachAgain(id) }
+    }
+
+    func drop(_ attached: ChatDraft.Attached) {
+        if case .coming(let id) = attached { uploads[id] = nil }
+        draft.attached.removeAll { $0 == attached }
+    }
+
+    private func bring(_ id: UUID) {
+        guard let upload = uploads[id] else { return }
+        uploads[id]?.tries += 1
+        uploads[id]?.failed = nil
+        uploads[id]?.dropped = false
         Task {
-            var tries = 0
-            // Taken away, it is no longer among them.
-            while uploads.contains(where: { $0.id == upload.id }) {
-                do {
-                    let (part, image) = try await room.ask { try work($0, shown) }
-                    if case .image(let sent) = part, let image { room.keep(image, as: sent.id) }
-                    guard uploads.contains(where: { $0.id == upload.id }) else { return }
-                    if let attached = ChatDraft.Attached(part) { draft.attached.append(attached) }
-                } catch {
-                    // One the connection dropped, as in the background, goes up again.
-                    tries += 1
-                    if case .Connection? = error as? MobileError, tries < 3, await room.caughtUp() {
-                        continue
-                    }
-                    alerts.report(error.words)
-                }
-                uploads.removeAll { $0.id == upload.id }
+            do {
+                let part = try await put(id, upload.source)
+                // Taken away meanwhile, it has no place.
+                guard uploads.removeValue(forKey: id) != nil,
+                    let at = draft.attached.firstIndex(of: .coming(id)),
+                    let attached = ChatDraft.Attached(part)
+                else { return }
+                draft.attached[at] = attached
+            } catch MobileError.Invalid(let why) {
+                drop(.coming(id))
+                alerts.report(why)
+            } catch MobileError.Connection(let why) {
+                await dropped(id, why)
+            } catch {
+                failed(id, error.words)
             }
         }
     }
 
-    func drop(_ upload: Upload) { uploads.removeAll { $0.id == upload.id } }
+    /// It goes again once the phone has caught up; at once where it has, but not for ever.
+    private func dropped(_ id: UUID, _ why: String) async {
+        guard let tries = uploads[id]?.tries else { return }
+        uploads[id]?.dropped = true
+        // The connection that dropped may be news to the Chat yet.
+        try? await Task.sleep(for: .seconds(1))
+        guard let upload = uploads[id], upload.dropped, upload.tries == tries,
+            room?.updating == false
+        else { return }
+        if tries < 3 { bring(id) } else { failed(id, why) }
+    }
 
-    func drop(_ attached: ChatDraft.Attached) { draft.attached.removeAll { $0 == attached } }
+    private func failed(_ id: UUID, _ why: String) {
+        guard uploads[id] != nil else { return }
+        uploads[id]?.failed = why
+        alerts.report(why)
+    }
+
+    private func put(_ id: UUID, _ source: Upload.Source) async throws -> ChatPart {
+        func room() throws -> ChatRoom {
+            guard let room = self.room else { throw MobileError.Connection(message: "") }
+            return room
+        }
+        switch source {
+        case .photo(let name, let read):
+            guard let data = try await read(),
+                let (photo, image) = await Task.detached(operation: {
+                    smallPhoto(data).map { photo -> (Data, UIImage?) in
+                        let image = UIImage(data: photo)
+                        return (
+                            photo,
+                            image?.preparingThumbnail(
+                                of: fitting(image?.size ?? .zero, within: 700))
+                        )
+                    }
+                }).value
+            else {
+                throw MobileError.Invalid(
+                    message: localized(
+                        "\(name ?? localized("Image")) is not an image that can be opened"))
+            }
+            uploads[id]?.image = image
+            let part = try await room().move {
+                try $0.uploadImage(image: photo, mime: "image/jpeg", name: name)
+            }
+            if case .image(let sent) = part, let image { self.room?.keep(image, as: sent.id) }
+            return part
+        case .file(let file):
+            return try await room().move { chat in
+                let opened = file.startAccessingSecurityScopedResource()
+                defer { if opened { file.stopAccessingSecurityScopedResource() } }
+                return try chat.uploadFile(path: file.path(percentEncoded: false))
+            }
+        case .text(let text):
+            return try await room().move { chat in
+                let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+                try FileManager.default.createDirectory(
+                    at: folder, withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let file = folder.appending(path: "pasted.txt")
+                try Data(text.utf8).write(to: file)
+                return try chat.uploadFile(path: file.path(percentEncoded: false))
+            }
+        }
+    }
 
     // MARK: What `/` and `@` list
 
@@ -176,7 +290,7 @@ final class ChatWriter {
             let pasted = String(draft.text.dropFirst(kept).dropLast(tail))
             if chatTextIsFile(text: pasted) {
                 draft.text = old
-                attach(text: pasted)
+                attach(Upload(name: "pasted.txt", source: .text(pasted)))
                 return
             }
         }
@@ -199,7 +313,7 @@ final class ChatWriter {
         search = Task {
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
-            let found = try? await room.ask { try $0.searchFiles(query: next.query) }
+            let found = try? await room?.ask { try $0.searchFiles(query: next.query) }
             guard !Task.isCancelled, let found else { return }
             files = found
         }
@@ -216,7 +330,7 @@ final class ChatWriter {
 
     /// The commands that fit what follows the `/`, those that begin with it first.
     func commands(_ query: String) -> [ChatCommand] {
-        let all = room.offer?.commands ?? []
+        let all = room?.offer?.commands ?? []
         guard !query.isEmpty else { return all }
         let begins = { (command: ChatCommand) in
             command.name.range(of: query, options: [.caseInsensitive, .anchored]) != nil

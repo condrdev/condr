@@ -3929,6 +3929,28 @@
         }
       }
     },
+    "This request was already answered or withdrawn" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリクエストはすでに回答されたか、取り下げられました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个请求已被回答或撤销"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個請求已被回答或撤銷"
+          }
+        }
+      }
+    },
     "This terminal will close with its scrollback, and what else runs in it will end: %@." : {
       "localizations" : {
         "ja" : {

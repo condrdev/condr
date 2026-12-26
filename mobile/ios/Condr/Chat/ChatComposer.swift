@@ -8,22 +8,20 @@ struct ChatComposer: View {
     let room: ChatRoom
     @Bindable var writer: ChatWriter
     let agent: AgentView
-    @FocusState.Binding var focused: Bool
+    let field: FocusState<ChatField?>.Binding
+    @Binding var adding: ChatAdding?
     let open: (ChatPageSheet) -> Void
-    @State private var picking = false
-    @State private var picked: [PhotosPickerItem] = []
-    @State private var importing = false
-    @State private var shooting = false
+    @Environment(Preferences.self) private var preferences
     @State private var sends = 0
 
     var body: some View {
         VStack(spacing: 8) {
             if let completion = writer.completion { listed(completion) }
             VStack(spacing: 0) {
-                if !writer.draft.attached.isEmpty || !writer.uploads.isEmpty { attachments }
+                if !writer.draft.attached.isEmpty { attachments }
                 ComposerLayout {
                     add
-                    field
+                    text
                     settings
                     send
                 }
@@ -32,44 +30,9 @@ struct ChatComposer: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous))
         }
         .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: sends)
-        .photosPicker(
-            isPresented: $picking, selection: $picked, maxSelectionCount: 10, matching: .images
-        )
-        .onChange(of: picked) {
-            let items = picked
-            picked = []
-            for item in items {
-                Task {
-                    let data = try? await item.loadTransferable(type: Data.self)
-                    writer.attach(photo: data ?? Data(), name: nil)
-                }
-            }
-        }
-        .fileImporter(
-            isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true
-        ) { chosen in
-            for file in (try? chosen.get()) ?? [] { writer.attach(file: file) }
-        }
-        .fullScreenCover(isPresented: $shooting) {
-            Camera { photo in
-                shooting = false
-                if let photo { writer.attach(photo: photo, name: nil) }
-            }
-            .ignoresSafeArea()
-        }
     }
 
     private var working: Bool { room.now?.turn != nil }
-    private var updating: Bool { room.now?.updating != false }
-
-    /// An image the present model cannot see is not sent past it.
-    private var ready: Bool {
-        let images = writer.draft.attached.contains {
-            if case .image = $0 { true } else { false }
-        }
-        return !writer.draft.isEmpty && writer.uploads.isEmpty && !updating
-            && !(images && room.now?.takesImages == false)
-    }
 
     // MARK: Its parts
 
@@ -78,20 +41,20 @@ struct ChatComposer: View {
             let images = room.now?.takesImages != false
             Section {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("Take Photo", systemImage: "camera") { shooting = true }
+                    Button("Take Photo", systemImage: "camera") { adding = .camera }
                         .disabled(!images)
                 }
-                Button("Photos", systemImage: "photo.on.rectangle") { picking = true }
+                Button("Photos", systemImage: "photo.on.rectangle") { adding = .photos }
                     .disabled(!images)
             } header: {
                 if !images { Text("This model takes no images") }
             }
-            Button("Files", systemImage: "folder") { importing = true }
+            Button("Files", systemImage: "folder") { adding = .files }
             Button("Commands and Skills", systemImage: "command") {
                 writer.draft.text = "/" + writer.draft.text
                 let at = writer.draft.text.index(after: writer.draft.text.startIndex)
                 writer.selection = TextSelection(insertionPoint: at)
-                focused = true
+                field.wrappedValue = .message
                 writer.complete()
             }
         } label: {
@@ -102,16 +65,16 @@ struct ChatComposer: View {
         }
         .buttonStyle(.plain)
         .menuOrder(.fixed)
-        .disabled(updating)
+        .disabled(room.updating)
         .accessibilityLabel("Add")
         .accessibilityIdentifier("add")
     }
 
-    private var field: some View {
+    private var text: some View {
         TextField(prompt, text: $writer.draft.text, selection: $writer.selection, axis: .vertical)
             .lineLimit(1...8)
             .font(.body)
-            .focused($focused)
+            .focused(field, equals: .message)
             .padding(.vertical, 13)
             .onChange(of: writer.draft.text) { old, _ in writer.typed(from: old) }
             .onChange(of: writer.selection) { writer.complete() }
@@ -119,13 +82,12 @@ struct ChatComposer: View {
     }
 
     private var prompt: LocalizedStringKey {
-        working || !room.requests.isEmpty ? "Queue a message" : "Message \(agent.label)"
+        room.queuesMessages ? "Queue a message" : "Message \(agent.label)"
     }
 
     private var settings: some View {
         Button {
-            focused = false
-            open(.agent)
+            openAgent()
         } label: {
             HStack(spacing: 4) {
                 AgentMark(kind: agent.kind).frame(width: 19, height: 19)
@@ -142,18 +104,18 @@ struct ChatComposer: View {
 
     @ViewBuilder
     private var send: some View {
-        if working, writer.isEmpty {
+        if working, writer.draft.isEmpty {
             Button {
                 sends += 1
-                room.act { try $0.interrupt() }
+                writer.interrupt()
             } label: {
-                SendMark(symbol: "stop.fill", ready: !updating)
+                SendMark(symbol: "stop.fill", ready: !room.updating)
             }
             .buttonStyle(.plain)
-            .disabled(updating)
+            .disabled(room.updating)
             .accessibilityLabel("Interrupt")
             .accessibilityIdentifier("interrupt")
-        } else if working, room.now?.steers == true, ready {
+        } else if working, room.now?.steers == true, writer.isReady {
             Menu {
                 Button("Queue", systemImage: "clock") { submit() }
                 Button("Steer", systemImage: "bolt") { submit(steer: true) }
@@ -170,56 +132,71 @@ struct ChatComposer: View {
             Button {
                 submit()
             } label: {
-                SendMark(symbol: "arrow.up", ready: ready)
+                SendMark(symbol: "arrow.up", ready: writer.isReady)
             }
             .buttonStyle(.plain)
-            .disabled(!ready)
+            .disabled(!writer.isReady)
             .accessibilityLabel("Send")
             .accessibilityIdentifier("send")
         }
     }
 
     private func submit(steer: Bool = false) {
+        if writer.opensMenu() { return openAgent() }
+        // The first message fixes the Agent, which a new Chat gets from now on.
+        if room.now?.empty == true { preferences.lastAgent = agent.kind }
         sends += 1
         writer.send(steer: steer)
+    }
+
+    private func openAgent() {
+        field.wrappedValue = nil
+        open(.agent)
     }
 
     // MARK: What goes with the text
 
     private var attachments: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                ForEach(writer.draft.attached, id: \.self) { attached in
-                    Removable {
-                        writer.drop(attached)
-                    } content: {
-                        switch attached.part {
-                        case .image(let image): Picture(image: image, room: room, side: 60)
-                        case .file(let path): FileChip(name: fileName(path))
-                        default: EmptyView()
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 10) {
+                    ForEach(writer.draft.attached, id: \.self) { attached in
+                        Removable {
+                            writer.drop(attached)
+                        } content: {
+                            tile(attached)
                         }
                     }
                 }
-                ForEach(writer.uploads) { upload in
-                    Removable {
-                        writer.drop(upload)
-                    } content: {
-                        if let image = upload.image {
-                            Image(uiImage: image).resizable().scaledToFill()
-                                .frame(width: 60, height: 60)
-                                .overlay { Color.black.opacity(0.35) }
-                                .overlay { ProgressView().tint(.white) }
-                                .clipShape(.rect(cornerRadius: 14, style: .continuous))
-                        } else {
-                            FileChip(name: upload.name, uploading: true)
-                        }
-                    }
-                }
+                .padding([.horizontal, .top], 12)
             }
-            .padding([.horizontal, .top], 12)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            if writer.imagesRefused {
+                Text("This model takes no images").font(.footnote).foregroundStyle(.red)
+                    .padding(.horizontal, 16)
+            }
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    @ViewBuilder
+    private func tile(_ attached: ChatDraft.Attached) -> some View {
+        switch (attached, attached.part) {
+        case (.coming(let id), _):
+            if let upload = writer.uploads[id] {
+                UploadTile(upload: upload) { writer.attachAgain(id) }
+            }
+        case (_, .image(let image)):
+            Picture(image: image, room: room, side: Tile.side)
+                .overlay {
+                    if writer.imagesRefused {
+                        RoundedRectangle(cornerRadius: Tile.corner, style: .continuous)
+                            .strokeBorder(.red, lineWidth: 2)
+                    }
+                }
+        case (_, .file(let path)): FileChip(name: fileName(path)) { Image(systemName: "doc") }
+        default: EmptyView()
+        }
     }
 
     // MARK: What `/` and `@` list
@@ -231,7 +208,8 @@ struct ChatComposer: View {
         if !commands.isEmpty || !files.isEmpty {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(commands, id: \.name) { command in
+                    // An Agent may have two of one name.
+                    ForEach(Array(commands.enumerated()), id: \.offset) { _, command in
                         Button {
                             choose(command)
                         } label: {
@@ -282,8 +260,7 @@ struct ChatComposer: View {
     private func choose(_ command: ChatCommand) {
         guard command.fromCondr, command.name != "clear" else { return writer.choose(command) }
         writer.clearCommand()
-        focused = false
-        open(.agent)
+        openAgent()
     }
 }
 
@@ -301,7 +278,6 @@ private struct Listed: ViewModifier {
 private struct SendMark: View {
     let symbol: String
     let ready: Bool
-    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Image(systemName: symbol)
@@ -317,22 +293,69 @@ private struct SendMark: View {
     }
 }
 
-private struct FileChip: View {
+private enum Tile {
+    static let side: CGFloat = 72
+    static let corner: CGFloat = 14
+}
+
+private struct FileChip<Mark: View>: View {
     let name: String
-    var uploading = false
+    @ViewBuilder let mark: Mark
 
     var body: some View {
         HStack(spacing: 8) {
-            if uploading {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: "doc").foregroundStyle(.secondary)
-            }
+            mark.foregroundStyle(.secondary)
             Text(verbatim: name).font(.footnote).lineLimit(2).truncationMode(.middle)
         }
         .padding(.horizontal, 12)
-        .frame(maxWidth: 170, minHeight: 60)
-        .background(.fill.tertiary, in: .rect(cornerRadius: 14, style: .continuous))
+        .frame(maxWidth: 170, minHeight: Tile.side)
+        .background(.fill.tertiary, in: .rect(cornerRadius: Tile.corner, style: .continuous))
+    }
+}
+
+/// Something on its way to the Device, or that did not get there and goes again with a tap.
+private struct UploadTile: View {
+    let upload: ChatWriter.Upload
+    let again: () -> Void
+
+    var body: some View {
+        if let failed = upload.failed {
+            Button(action: again) { tile }
+                .buttonStyle(.plain)
+                .accessibilityLabel(upload.name)
+                .accessibilityValue(failed)
+                .accessibilityHint("Retry")
+                .accessibilityIdentifier("attachAgain")
+        } else {
+            tile
+        }
+    }
+
+    @ViewBuilder
+    private var tile: some View {
+        if let image = upload.image {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: Tile.side, height: Tile.side)
+                .overlay { Color.black.opacity(0.35) }
+                .overlay {
+                    if upload.failed == nil {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: "arrow.clockwise").fontWeight(.semibold)
+                            .foregroundStyle(.white)
+                    }
+                }
+                .clipShape(.rect(cornerRadius: Tile.corner, style: .continuous))
+                .contentShape(.rect)
+        } else {
+            FileChip(name: upload.name) {
+                if upload.failed == nil {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise").foregroundStyle(.red)
+                }
+            }
+        }
     }
 }
 
@@ -348,9 +371,11 @@ private struct Removable<Content: View>: View {
                 .font(.body)
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(Color(.systemBackground), Color(.label))
-                .frame(width: 36, height: 36, alignment: .topTrailing)
+                // Most of it beside the tile, which may take taps itself.
+                .padding([.top, .trailing], 4)
+                .frame(width: 44, height: 44, alignment: .topTrailing)
                 .contentShape(.rect)
-                .offset(x: 6, y: -6)
+                .offset(x: 10, y: -10)
         }
     }
 }
@@ -418,9 +443,57 @@ private struct ComposerLayout: Layout {
     }
 }
 
+/// What opens to add something to a message.
+enum ChatAdding { case photos, files, camera }
+
+/// Presents it over the page, since a Request may take the composer's place meanwhile.
+struct AddsToMessage: ViewModifier {
+    let writer: ChatWriter
+    @Binding var adding: ChatAdding?
+    @State private var picked: [PhotosPickerItem] = []
+
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(
+                isPresented: shows(.photos), selection: $picked, maxSelectionCount: 10,
+                matching: .images
+            )
+            .onChange(of: picked) {
+                for item in picked {
+                    writer.attach(photo: nil) { try await item.loadTransferable(type: Data.self) }
+                }
+                picked = []
+            }
+            .fileImporter(
+                isPresented: shows(.files), allowedContentTypes: [.item],
+                allowsMultipleSelection: true
+            ) { chosen in
+                for file in (try? chosen.get()) ?? [] { writer.attach(file: file) }
+            }
+            .fullScreenCover(isPresented: shows(.camera)) {
+                Camera { photo in
+                    adding = nil
+                    guard let photo else { return }
+                    writer.attach(photo: nil) {
+                        await Task.detached { photo.jpegData(compressionQuality: 0.95) }.value
+                    }
+                }
+                .ignoresSafeArea()
+            }
+    }
+
+    private func shows(_ what: ChatAdding) -> Binding<Bool> {
+        Binding {
+            adding == what
+        } set: { shown in
+            if !shown, adding == what { adding = nil }
+        }
+    }
+}
+
 /// The system's camera, for one photo.
 private struct Camera: UIViewControllerRepresentable {
-    let done: (Data?) -> Void
+    let done: (UIImage?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(done) }
 
@@ -436,14 +509,14 @@ private struct Camera: UIViewControllerRepresentable {
     final class Coordinator: NSObject, UIImagePickerControllerDelegate,
         UINavigationControllerDelegate
     {
-        private let done: (Data?) -> Void
-        init(_ done: @escaping (Data?) -> Void) { self.done = done }
+        private let done: (UIImage?) -> Void
+        init(_ done: @escaping (UIImage?) -> Void) { self.done = done }
 
         func imagePickerController(
             _ picker: UIImagePickerController,
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
-            done((info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.95))
+            done(info[.originalImage] as? UIImage)
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }

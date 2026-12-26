@@ -36,8 +36,9 @@ final class Session {
     /// The Chat on screen, when that is what the shown Pane holds (ADR 0115).
     private(set) var chat: ChatRoom?
     private(set) var switches: [PaneRef: PaneSwitch] = [:]
-    /// What is written in each Chat and not sent.
-    let drafts: ChatDrafts
+    /// What is written in each Chat and not sent, as it is stored and as it is at hand.
+    private let drafts: ChatDrafts
+    private var writers: [PaneRef: ChatWriter] = [:]
     /// This phone's key, as a Device's Pair device page shows it.
     let fingerprint: String
 
@@ -222,7 +223,7 @@ final class Session {
         }
         client.forget(address: address)
         saved.remove(address)
-        drafts.keep([], of: address)
+        keepDrafts([], of: address)
         devices = client.devices()
         workspaces[address] = nil
         needsYou = client.needsYou()
@@ -332,13 +333,12 @@ final class Session {
                 }
             } catch MobileError.OtherProcesses(let running) {
                 switches[ref]?.stop = .others(running)
-            } catch MobileError.Interrupted {
-                // Given up here, or cut off: the Pane shows which it is.
             } catch {
                 refresh()
+                let cut = if case .Interrupted? = error as? MobileError { true } else { false }
                 if pane(ref)?.chat != toChat {
-                    alerts.report(error.words)
-                } else if !toChat {
+                    if !cut || switches[ref]?.givenUp != true { alerts.report(error.words) }
+                } else if !toChat, !cut {
                     switches[ref]?.stop = .failed(error.words)
                 }  // A Chat says itself what went wrong with it.
             }
@@ -349,6 +349,7 @@ final class Session {
     func readStop(_ ref: PaneRef) { switches[ref]?.stop = nil }
 
     func cancelChange(_ ref: PaneRef) {
+        switches[ref]?.givenUp = true
         client.cancelSwitch(address: ref.address, pane: ref.pane)
         refresh()
     }
@@ -491,7 +492,9 @@ final class Session {
         chat = nil
         do {
             let opened = try client.openChat(address: ref.address, pane: ref.pane)
-            chat = ChatRoom(ref, chat: opened, alerts: alerts)
+            let writer = writers[ref] ?? ChatWriter(ref, drafts: drafts, alerts: alerts)
+            writers[ref] = writer
+            chat = ChatRoom(ref, chat: opened, writer: writer, alerts: alerts)
             shown = ref
             alerts.dismissBanner(for: ref)
         } catch {
@@ -502,8 +505,11 @@ final class Session {
 
     /// Watches it anew, after its Server stopped showing it.
     func enterAgain(_ ref: PaneRef) {
+        let style = chat?.style
         leave(ref)
-        enter(ref)
+        let room = enter(ref)
+        // Its page is as wide as before, and says so only when that changes.
+        if let style { room?.lay(style) }
     }
 
     func leave(_ ref: PaneRef) {
@@ -518,7 +524,16 @@ final class Session {
         guard device(address)?.connected == true, let workspaces = workspaces[address],
             !workspaces.isEmpty
         else { return }
-        drafts.keep(workspaces.flatMap(\.panes).map(\.id), of: address)
+        keepDrafts(workspaces.flatMap(\.panes).map(\.id), of: address)
+    }
+
+    /// Forgets what was written to the Device's Chats but these.
+    private func keepDrafts(_ panes: [UInt64], of address: String) {
+        for (ref, writer) in writers where ref.address == address && !panes.contains(ref.pane) {
+            writer.forget()
+            writers[ref] = nil
+        }
+        drafts.keep(panes, of: address)
     }
 
     /// A terminal image's PNG once the library fetched it (ADR 0065).

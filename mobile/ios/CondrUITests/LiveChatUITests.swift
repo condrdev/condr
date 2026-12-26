@@ -97,6 +97,12 @@ final class LiveChatUITests: XCTestCase {
         tap(app.buttons["send"])
     }
 
+    /// What the Agent asks after that, with the keyboard still up, waits on a bar.
+    @MainActor private func ask(_ words: String, in app: XCUIApplication) {
+        say(words, in: app)
+        tap(element("requestBar", in: app), 40)
+    }
+
     /// A Turn that is over leaves its steps, or an answer, and nothing under way.
     @MainActor private func ended(_ app: XCUIApplication) {
         expectation(
@@ -115,7 +121,7 @@ final class LiveChatUITests: XCTestCase {
         shot("step")
         tap(app.buttons["BackButton"].firstMatch)
         tap(app.buttons["Close"].firstMatch)
-        say("scenario edit", in: app)
+        ask("scenario edit", in: app)
         tap(app.buttons["allow"], 40)
         // It asks for each of its two edits.
         if app.buttons["allow"].waitForExistence(timeout: 5) { app.buttons["allow"].tap() }
@@ -125,20 +131,20 @@ final class LiveChatUITests: XCTestCase {
 
     @MainActor func testEachKindOfRequest() throws {
         let app = try newChat()
-        say("scenario permission-allow", in: app)
+        ask("scenario permission-allow", in: app)
         XCTAssertTrue(app.buttons["allow"].waitForExistence(timeout: 40))
         shot("permission")
         tap(app.buttons["allow"])
         ended(app)
 
-        say("scenario permission-deny", in: app)
+        ask("scenario permission-deny", in: app)
         tap(app.buttons["deny"], 40)
         tap(element("reason", in: app))
         element("reason", in: app).typeText("Use the other branch")
         tap(app.buttons["denyWithReason"])
         ended(app)
 
-        say("scenario question", in: app)
+        ask("scenario question", in: app)
         tap(
             app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'answer-'")).firstMatch,
             40)
@@ -148,7 +154,7 @@ final class LiveChatUITests: XCTestCase {
         tap(app.buttons["nextQuestion"])
         ended(app)
 
-        say("scenario plan", in: app)
+        ask("scenario plan", in: app)
         tap(app.buttons["deny"], 40)
         shot("plan")
         tap(element("reason", in: app))

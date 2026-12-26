@@ -16,6 +16,8 @@ struct PaneSwitch: Equatable {
     let agent: String
     /// What the person has to say something to.
     var stop: Stop?
+    /// Cancel was tapped, so that it did not happen is no news.
+    var givenUp = false
 }
 
 /// Over the side the Pane leaves, while that can still be given up; the new one shows

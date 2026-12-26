@@ -9,10 +9,12 @@ nonisolated struct ChatDraft: Codable, Equatable, Sendable {
         let folder: Bool
     }
 
-    /// What goes with the text and is on the Device already.
+    /// What goes with the text.
     enum Attached: Codable, Hashable, Sendable {
         case image(id: String, mime: String, name: String?, bytes: UInt64)
         case file(path: String)
+        /// The place of one that is not on the Device yet, by its upload.
+        case coming(UUID)
 
         init?(_ part: ChatPart) {
             switch part {
@@ -23,13 +25,18 @@ nonisolated struct ChatDraft: Codable, Equatable, Sendable {
             }
         }
 
-        var part: ChatPart {
+        /// None until it is on the Device.
+        var part: ChatPart? {
             switch self {
             case .image(let id, let mime, let name, let bytes):
                 .image(image: ChatImage(id: id, mime: mime, name: name, bytes: bytes))
             case .file(let path): .file(path: path)
+            case .coming: nil
             }
         }
+
+        var isComing: Bool { part == nil }
+        var isImage: Bool { if case .image = self { true } else { false } }
     }
 
     var text = ""
@@ -42,7 +49,7 @@ nonisolated struct ChatDraft: Codable, Equatable, Sendable {
 
     /// The message: images and files, then the text, cut where a name `@` gave stands in it.
     var parts: [ChatPart] {
-        attached.map(\.part) + textParts
+        attached.compactMap(\.part) + textParts
     }
 
     private var textParts: [ChatPart] {
@@ -146,7 +153,7 @@ nonisolated struct ChatDrafts {
         }
     }
 
-    /// Forgets what was written to the Device's Chats but these.
+    /// Forgets all of the Device's but these.
     func keep(_ panes: some Sequence<UInt64>, of address: String) {
         let kept = Set(panes.map { name(PaneRef(address: address, pane: $0)) })
         let all = all

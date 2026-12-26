@@ -489,6 +489,25 @@ struct ChatReplyTests {
         #expect(reply.answers(several)?.answers == ["b", "c", " mine "])
     }
 
+    /// Some only want to be agreed to.
+    @Test func aQuestionWithoutFieldsIsAgreedTo() {
+        #expect([ChatQuestion]().answer([:]) == .answers(answers: []))
+        #expect([question()].answer([:]) == .deny(reason: nil), "all of it was passed over")
+        #expect(
+            [question()].answer(["q": ChatReply(chosen: ["a"])])
+                == .answers(answers: [ChatQuestionAnswer(question: "q", answers: ["a"])]))
+    }
+
+    @Test func theTitleIsTheQuestionOnShow() {
+        var second = question()
+        second.header = "Panes"
+        let request = ChatRequest(
+            id: "r", content: .question(message: nil, questions: [question(), second]),
+            blocking: true, whole: true)
+        #expect(request.title("Claude") == "Which?")
+        #expect(request.title("Claude", at: 1) == "Panes")
+    }
+
     @Test func whatIsAskedForIsAskedForAgain() {
         #expect(ChatReply().problem(question()) == nil)
         #expect(ChatReply().answers(question()) == nil)
@@ -541,36 +560,57 @@ struct ChatWordsTests {
     }
 }
 
-/// A Chat the tests hold, which can refuse.
-nonisolated private final class RefusingChat: Chat, @unchecked Sendable {
-    let left = Mutex(0)
-    init() { super.init(noHandle: Chat.NoHandle()) }
-    @available(*, unavailable) required init(unsafeFromHandle handle: UInt64) { fatalError() }
-    override func send(parts: [ChatPart], steer: Bool) throws -> ChatSent {
-        throw MobileError.Refused(message: "not now")
+/// One the tests say what of it there is, and what becomes of what is asked of it.
+nonisolated private final class ScriptedChat: Chat, @unchecked Sendable {
+    struct State {
+        var now = current(earlier: .nothing)
+        var requests: [ChatRequest] = []
+        var offer: ChatOffer?
+        /// What the next Calls throw, first to last; one that throws nothing is taken.
+        var fails: [MobileError?] = []
+        var left = 0
+        var interrupted = 0
     }
-    override func leave() { left.withLock { $0 += 1 } }
-}
+    let state = Mutex(State())
+    /// Holds what is sent and what goes up until it is let go.
+    let gate = DispatchSemaphore(value: 0)
+    let held: Bool
 
-/// Whose connection drops `drops` uploads before one arrives.
-nonisolated private final class DroppingChat: Chat, @unchecked Sendable {
-    let drops: Mutex<Int>
-    init(_ drops: Int) {
-        self.drops = Mutex(drops)
+    init(held: Bool = false) {
+        self.held = held
         super.init(noHandle: Chat.NoHandle())
     }
     @available(*, unavailable) required init(unsafeFromHandle handle: UInt64) { fatalError() }
+
+    private func call() throws {
+        if held { gate.wait() }
+        let failure = state.withLock { $0.fails.isEmpty ? nil : $0.fails.removeFirst() }
+        if let failure { throw failure }
+    }
+    override func leave() { state.withLock { $0.left += 1 } }
+    override func interrupt() throws { state.withLock { $0.interrupted += 1 } }
     override func take() -> ChatChanges {
-        ChatChanges(
-            order: nil, rows: [], grown: [], now: current(earlier: .nothing), queue: nil,
-            requests: nil, offer: nil, steps: [])
+        state.withLock {
+            ChatChanges(
+                order: nil, rows: [], grown: [], now: $0.now, queue: nil, requests: $0.requests,
+                offer: $0.offer, steps: [])
+        }
+    }
+    override func send(parts: [ChatPart], steer: Bool) throws -> ChatSent {
+        try call()
+        return .delivered
+    }
+    override func answer(request: String, answer: ChatAnswer) throws {
+        try call()
     }
     override func uploadFile(path: String) throws -> ChatPart {
-        try drops.withLock { drops in
-            drops -= 1
-            if drops >= 0 { throw MobileError.Connection(message: "dropped") }
-        }
+        try call()
         return .file(path: path)
+    }
+    override func uploadImage(image: Data, mime: String, name: String?) throws -> ChatPart {
+        try call()
+        return .image(
+            image: ChatImage(id: name ?? "", mime: mime, name: name, bytes: UInt64(image.count)))
     }
 }
 
@@ -630,12 +670,41 @@ nonisolated private final class GrowingChat: Chat, @unchecked Sendable {
 
 /// The Chat on screen, and the terminal it takes the place of.
 struct ChatSessionTests {
-    private func session(_ chat: Chat) -> (Session, FakeClient, Alerts) {
+    private func session(_ chat: Chat, drafts: ChatDrafts? = nil) -> (
+        Session, FakeClient, Alerts
+    ) {
         var world = Fixture.world(.idle)
         world.chat = chat
         let client = FakeClient(world)
-        let (session, _, alerts, _) = Fixture.session(client)
+        let (session, _, alerts, _) = Fixture.session(client, drafts: drafts)
         return (session, client, alerts)
+    }
+
+    /// Its Chat, opened and read once.
+    private func open(_ session: Session) async throws -> ChatRoom {
+        let room = try #require(session.enter(Fixture.ref))
+        room.lay(ChatStyle(width: 402))
+        try await until { room.now != nil }
+        return room
+    }
+
+    /// Has the room read what `chat` became.
+    private func show(
+        _ room: ChatRoom, _ chat: ScriptedChat, _ change: (inout ScriptedChat.State) -> Void
+    ) async throws {
+        chat.state.withLock { change(&$0) }
+        let ids = chat.state.withLock { Set($0.requests.map(\.id)) }
+        let updating = chat.state.withLock { $0.now.updating }
+        room.refresh()
+        try await until { Set(room.requests.map(\.id)) == ids && room.updating == updating }
+    }
+
+    private func request(_ id: String, blocking: Bool = true) -> ChatRequest {
+        ChatRequest(id: id, content: .unknown(summary: ""), blocking: blocking, whole: true)
+    }
+
+    private let photo = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData {
+        $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
     }
 
     private func until(_ met: () -> Bool) async throws {
@@ -646,7 +715,7 @@ struct ChatSessionTests {
     /// A Pane that becomes a Chat gives its size back, and one that becomes a terminal ends
     /// the Chat's watch, whichever page comes or goes first.
     @Test func aPaneChangesFromOneToTheOther() throws {
-        let chat = RefusingChat()
+        let chat = ScriptedChat()
         let (session, client, _) = session(chat)
         session.show(Fixture.ref, rows: 40, columns: 50, cellWidth: 8, cellHeight: 16)
         let room = try #require(session.enter(Fixture.ref))
@@ -659,7 +728,7 @@ struct ChatSessionTests {
 
         session.show(Fixture.ref, rows: 40, columns: 50, cellWidth: 8, cellHeight: 16)
         #expect(session.chat == nil)
-        #expect(chat.left.withLock { $0 } == 1)
+        #expect(chat.state.withLock { $0.left } == 1)
         session.leave(Fixture.ref)
         #expect(session.shown == Fixture.ref, "nor does the Chat's page going hide the terminal")
     }
@@ -667,7 +736,7 @@ struct ChatSessionTests {
     /// The question stays with the direction that was asked for, and so does its yes.
     @Test(arguments: [true, false])
     func whatElseWouldEndIsAskedAbout(toChat: Bool) async throws {
-        let (session, client, _) = session(RefusingChat())
+        let (session, client, _) = session(ScriptedChat())
         client.update { $0.askFails = .OtherProcesses(message: "vite") }
         session.change(Fixture.ref, toChat: toChat)
         try await until { session.switches[Fixture.ref]?.stop != nil }
@@ -681,11 +750,23 @@ struct ChatSessionTests {
             client.state.withLock { $0.asked } == ["switch 7 \(side)", "switch 7 \(side) alone"])
     }
 
+    /// Nobody else would say that the connection ended it.
+    @Test(arguments: [true, false])
+    func aSwitchThatIsCutOffIsSaidUnlessItWasGivenUp(givenUp: Bool) async throws {
+        let (session, client, alerts) = session(ScriptedChat())
+        client.update { $0.askFails = .Interrupted(message: "cut off") }
+        session.change(Fixture.ref, toChat: true)
+        if givenUp { session.cancelChange(Fixture.ref) }
+        try await until { client.state.withLock { $0.asked.count } == 1 }
+        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(alerts.error == (givenUp ? nil : "cut off"))
+    }
+
     /// Whether the Pane is on its new side tells a switch that did not begin, which is an
     /// error, from an Agent that did not start there. A Chat says that itself.
     @Test(arguments: [(true, true), (true, false), (false, true), (false, false)])
     func aSwitchThatFailsIsSaidOnce(toChat: Bool, moved: Bool) async throws {
-        let (session, client, alerts) = session(RefusingChat())
+        let (session, client, alerts) = session(ScriptedChat())
         client.update { state in
             state.workspaces[Fixture.address]?[0].panes[0].chat = toChat == moved
             state.changes = [.device(address: Fixture.address)]
@@ -701,44 +782,308 @@ struct ChatSessionTests {
     }
 
     @Test func aNewChatStartsWithTheAgentLastUsedThatHasOne() async throws {
-        let (session, client, _) = session(RefusingChat())
+        let (session, client, _) = session(ScriptedChat())
         for (last, agent) in [("codex", "codex"), ("grok", "claude"), (nil, "claude")] {
             _ = try await session.createChat(Fixture.address, 1, preferring: last)
             #expect(client.state.withLock { $0.asked.last } == "chat 1 \(agent)")
         }
     }
 
-    @Test func aMessageThatDidNotGoIsBackInTheField() async throws {
-        let (session, _, alerts) = session(RefusingChat())
-        let room = try #require(session.enter(Fixture.ref))
-        let writer = ChatWriter(room, drafts: session.drafts, alerts: alerts)
-        writer.draft = ChatDraft()
+    /// Were iOS to end the app now, the text would be nowhere else.
+    @Test func aMessageIsKeptUntilItIsAnswered() async throws {
+        let chat = ScriptedChat(held: true)
+        let drafts = ChatDrafts(defaults: Fixture.defaults())
+        let (session, _, _) = session(chat, drafts: drafts)
+        let writer = try await open(session).writer
         writer.draft.text = "hello"
         writer.send()
         #expect(writer.draft.isEmpty, "it leaves the field at once")
-        try await until { !writer.draft.isEmpty }
-        #expect(writer.draft.text == "hello")
-        #expect(alerts.error != nil)
-        writer.draft = ChatDraft()
+        writer.draft.text = "and"
+        #expect(drafts[Fixture.ref].text == "hello\nand")
+        try await until { writer.sending.first?.late == true }
+        chat.gate.signal()
+        try await until { writer.sending.isEmpty }
+        #expect(drafts[Fixture.ref].text == "and")
+    }
+
+    /// The page may have been left and opened again since.
+    @Test func aMessageThatDidNotGoIsBackInTheField() async throws {
+        let chat = ScriptedChat(held: true)
+        chat.state.withLock { $0.fails = [.Refused(message: "not now")] }
+        let (session, _, alerts) = session(chat)
+        let left = try await open(session)
+        left.writer.draft.text = "hello"
+        left.writer.send()
+        session.leave(Fixture.ref)
+        let room = try await open(session)
+        #expect(room !== left)
+        #expect(room.writer.room === room, "what is asked next goes to the open one")
+        #expect(room.writer.draft.isEmpty)
+        chat.gate.signal()
+        try await until { !room.writer.draft.isEmpty }
+        #expect(room.writer.draft.text == "hello")
+        #expect(alerts.error == "not now")
     }
 
     /// In the background the phone loses its connections, and a file on its way with them.
-    @Test(arguments: [(1, 1), (9, 0)])
-    func aDroppedUploadGoesUpAgain(drops: Int, arrive: Int) async throws {
-        let (session, _, alerts) = session(DroppingChat(drops))
-        let room = try #require(session.enter(Fixture.ref))
-        room.lay(ChatStyle(width: 402))
-        let writer = ChatWriter(room, drafts: session.drafts, alerts: alerts)
-        writer.draft = ChatDraft()
+    @Test(arguments: [1, 3])
+    func aDroppedUploadGoesUpAgain(drops: Int) async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock {
+            $0.fails = Array(repeating: .Connection(message: "dropped"), count: drops)
+        }
+        let (session, _, alerts) = session(chat)
+        let room = try await open(session)
+        let writer = room.writer
         writer.attach(file: URL(filePath: "/notes.txt"))
-        #expect(writer.uploads.count == 1)
-        for _ in 0..<60 where !writer.uploads.isEmpty {
+        #expect(!writer.isReady, "nothing leaves without it")
+        let failed = { writer.uploads.values.first?.failed == "dropped" }
+        for _ in 0..<60 where writer.uploads.count == 1 && !failed() {
             try await Task.sleep(for: .milliseconds(100))
         }
-        #expect(writer.uploads.isEmpty)
-        #expect(writer.draft.attached.count == arrive)
-        #expect((alerts.error == nil) == (arrive == 1), "not for ever, and then it is said")
-        writer.draft = ChatDraft()
+        #expect(failed() == (drops == 3), "not for ever, and then it is said")
+        #expect((alerts.error == nil) == (drops == 1))
+        // Connected once more, what was given up goes too.
+        try await show(room, chat) { $0.now.updating = true }
+        try await show(room, chat) { $0.now.updating = false }
+        try await until { writer.uploads.isEmpty }
+        #expect(writer.draft.attached == [.file(path: "/notes.txt")])
+        #expect(writer.isReady)
+    }
+
+    /// Chosen while the phone catches up, it is sent once it has.
+    @Test func whatIsChosenWithoutAConnectionWaitsForIt() async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock {
+            $0.now.updating = true
+            $0.fails = [.Connection(message: "not connected")]
+        }
+        let (session, _, alerts) = session(chat)
+        let room = try await open(session)
+        room.writer.draft.text = String(repeating: "long ", count: 40_000)
+        room.writer.typed(from: "")
+        #expect(room.writer.draft.text.isEmpty)
+        try await until { chat.state.withLock { $0.fails.isEmpty } }
+        // Longer than it looks for a connection that is there already.
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(room.writer.uploads.count == 1)
+        try await show(room, chat) { $0.now.updating = false }
+        try await until { room.writer.uploads.isEmpty }
+        #expect(room.writer.draft.attached.count == 1)
+        #expect(alerts.error == nil)
+    }
+
+    /// It may be a photo just taken, which is nowhere else.
+    @Test func whatDidNotGoUpStaysToGoAgain() async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock { $0.fails = [.Refused(message: "disk full")] }
+        let (session, _, alerts) = session(chat)
+        let writer = try await open(session).writer
+        writer.attach(photo: nil) { [photo] in photo }
+        try await until { writer.uploads.values.first?.failed != nil }
+        #expect(alerts.error == "disk full")
+        #expect(!writer.isReady)
+        let id = try #require(writer.uploads.keys.first)
+        writer.attachAgain(id)
+        try await until { writer.uploads.isEmpty }
+        #expect(writer.draft.attached.count == 1)
+
+        writer.attach(photo: "notes.png") { Data("text".utf8) }
+        try await until { writer.uploads.isEmpty }
+        #expect(writer.draft.attached.count == 1, "one that is no image is not kept")
+    }
+
+    /// One from iCloud takes its time, which is no reason to leave without it.
+    @Test func photosKeepTheOrderTheyWereChosenIn() async throws {
+        let (session, _, _) = session(ScriptedChat())
+        let writer = try await open(session).writer
+        writer.draft.text = "look"
+        #expect(writer.isReady)
+        writer.attach(photo: "slow") { [photo] in
+            try await Task.sleep(for: .milliseconds(200))
+            return photo
+        }
+        writer.attach(photo: "quick") { [photo] in photo }
+        writer.attach(photo: "taken away") { [photo] in photo }
+        #expect(!writer.isReady)
+        writer.drop(writer.draft.attached[2])
+        try await until { writer.uploads.count == 1 }
+        #expect(!writer.isReady)
+        try await until { writer.isReady }
+        let names = writer.draft.parts.images.map(\.name)
+        #expect(names == ["slow", "quick"])
+    }
+
+    /// An image the model cannot see waits for another model, wherever it was chosen.
+    @Test func anImageTheModelDoesNotTakeIsNotSent() async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock { $0.now.takesImages = false }
+        let (session, _, _) = session(chat)
+        let room = try await open(session)
+        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+        try photo.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        room.writer.attach(file: file)
+        try await until { room.writer.uploads.isEmpty }
+        #expect(room.writer.draft.attached.first?.isImage == true)
+        #expect(room.writer.imagesRefused)
+        #expect(!room.writer.isReady)
+        try await show(room, chat) { $0.now.takesImages = true }
+        try await until { room.writer.isReady }
+    }
+
+    /// Ten photos on their way once held every thread Swift has.
+    @Test func uploadsHoldUpNothingElse() async throws {
+        let chat = ScriptedChat(held: true)
+        let (session, _, _) = session(chat)
+        let room = try await open(session)
+        for index in 0..<60 { room.writer.attach(file: URL(filePath: "/\(index).txt")) }
+        room.writer.interrupt()
+        try await until { chat.state.withLock { $0.interrupted } == 1 }
+        for _ in 0..<60 { chat.gate.signal() }
+        try await until { room.writer.uploads.isEmpty }
+    }
+
+    /// Its second tap lands on Interrupt, which Send became.
+    @Test func aDoubleTapOnSendInterruptsNothing() async throws {
+        let chat = ScriptedChat()
+        let (session, _, _) = session(chat)
+        let writer = try await open(session).writer
+        writer.draft.text = "hello"
+        writer.send()
+        writer.interrupt()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(chat.state.withLock { $0.interrupted } == 0)
+        writer.interrupt()
+        try await until { chat.state.withLock { $0.interrupted } == 1 }
+    }
+
+    @Test func whatOnlyOpensAMenuIsNoMessage() async throws {
+        let chat = ScriptedChat()
+        let (session, _, _) = session(chat)
+        let room = try await open(session)
+        room.writer.draft.text = "/model "
+        #expect(!room.writer.opensMenu(), "there is nothing to choose")
+        chat.state.withLock {
+            let model = ChatModelChoice(
+                id: "m", label: "M", description: nil, efforts: [], takesImages: true)
+            $0.offer = ChatOffer(modes: [], models: [model], commands: [], compacts: false)
+        }
+        room.refresh()
+        try await until { room.offer != nil }
+        #expect(room.writer.opensMenu())
+        #expect(room.writer.draft.isEmpty)
+        room.writer.draft.text = "/model opus"
+        #expect(!room.writer.opensMenu())
+    }
+
+    /// Its page keeps the width it told the one before.
+    @Test func aChatWatchedAnewIsRead() async throws {
+        let (session, _, _) = session(ScriptedChat())
+        let left = try await open(session)
+        session.enterAgain(Fixture.ref)
+        let room = try #require(session.chat)
+        #expect(room !== left)
+        try await until { room.now != nil }
+    }
+
+    /// Nothing of a Device that was forgotten is stored again.
+    @Test func aForgottenDevicesDraftsAreGone() async throws {
+        let chat = ScriptedChat(held: true)
+        chat.state.withLock { $0.fails = [.Refused(message: "no")] }
+        let drafts = ChatDrafts(defaults: Fixture.defaults())
+        let (session, _, alerts) = session(chat, drafts: drafts)
+        let writer = try await open(session).writer
+        writer.draft.text = "hello"
+        writer.send()
+        session.forget(Fixture.address)
+        chat.gate.signal()
+        try await until { alerts.error != nil }
+        #expect(drafts[Fixture.ref].isEmpty)
+    }
+
+    // MARK: Requests
+
+    @Test func whatHoldsTheAgentComesFirst() async throws {
+        let chat = ScriptedChat()
+        let (session, _, _) = session(chat)
+        let room = try await open(session)
+        #expect(!room.queuesMessages)
+        try await show(room, chat) { $0.requests = [self.request("q", blocking: false)] }
+        #expect(!room.queuesMessages, "a message goes past this one at once")
+        try await show(room, chat) {
+            $0.requests = [
+                self.request("q", blocking: false), self.request("a"), self.request("b"),
+            ]
+        }
+        #expect(room.requests.map(\.id) == ["a", "b", "q"])
+        #expect(room.queuesMessages)
+        #expect(room.folded.isEmpty)
+    }
+
+    /// A reason is written for one Request when it is answered elsewhere: the next letters and
+    /// taps are not for the one that comes.
+    @Test func aRequestThatComesUnderAHandThatTypesWaitsOnItsBar() async throws {
+        let chat = ScriptedChat()
+        let (session, _, _) = session(chat)
+        let room = try await open(session)
+        try await show(room, chat) { $0.requests = [self.request("a"), self.request("b")] }
+        room.typing = true
+        try await show(room, chat) { $0.requests = [self.request("b")] }
+        #expect(room.folded == ["b"])
+        room.typing = false
+        try await show(room, chat) { $0.requests = [self.request("c")] }
+        #expect(room.folded.isEmpty)
+
+        room.typing = true
+        try await show(room, chat) { $0.requests = [] }
+        try await show(room, chat) { $0.requests = [self.request("d")] }
+        #expect(room.folded == ["d"], "the field may be empty")
+    }
+
+    @Test func theRequestBeingWrittenInStays() async throws {
+        let chat = ScriptedChat()
+        let (session, _, _) = session(chat)
+        let room = try await open(session)
+        try await show(room, chat) { $0.requests = [self.request("q", blocking: false)] }
+        room.typing = true
+        room.forms["q"] = ChatForm(reason: "since")
+        try await show(room, chat) {
+            $0.requests = [self.request("q", blocking: false), self.request("a")]
+        }
+        #expect(room.requests.map(\.id) == ["q", "a"])
+        #expect(room.folded.isEmpty)
+        #expect(room.forms["q"]?.reason == "since")
+        try await show(room, chat) { $0.requests = [self.request("a")] }
+        #expect(room.forms.isEmpty)
+    }
+
+    @Test func whoAnswersSecondIsTold() async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock {
+            $0.requests = [self.request("a")]
+            $0.fails = [.RequestClosed(message: "it was answered already")]
+        }
+        let (session, _, alerts) = session(chat)
+        let room = try await open(session)
+        room.answer("a", .deny(reason: nil))
+        try await until { alerts.notice != nil }
+        #expect(alerts.error == nil)
+    }
+
+    @Test(arguments: [
+        (ChatProblem.heldElsewhere, false), (.conversationGone, false), (.switchFailed, false),
+        (.startFailed, true),
+    ])
+    func aMessageIsNotWrittenWhereNoneCanGo(problem: ChatProblem, takes: Bool) async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock {
+            $0.now.phase = .problem(
+                kind: problem, message: "", needed: nil, found: nil, pane: nil,
+                fillsPage: false, canWrite: takes)
+        }
+        let (session, _, _) = session(chat)
+        #expect(try await open(session).takesMessages == takes)
     }
 
     /// Near the top it is asked for with every scroll, so one that fails waits for a Retry.
