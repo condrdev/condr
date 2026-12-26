@@ -37,6 +37,8 @@ pub(super) enum Row {
         entries: Rc<[EntryId]>,
         depth: u8,
         open: bool,
+        /// What its subagent did stands below it, and need not be told again.
+        told: bool,
     },
     Request {
         id: EntryId,
@@ -53,6 +55,8 @@ pub(super) enum Row {
         turn: TurnId,
         /// It has Retry or Continue: it is the last Turn, and no message came after it.
         goes_on: bool,
+        /// The marker that says the same and who did it, which has no row.
+        marker: Option<EntryId>,
     },
     Running(TurnId),
 }
@@ -191,7 +195,7 @@ pub(super) fn rows(model: &ChatModel, folds: &Folds, sending: &[MessageId]) -> V
             .rev()
             .take_while(|row| !matches!(row, Row::User(_)))
             .find_map(|row| match row {
-                Row::Outcome { turn, goes_on } if *turn == last.id => Some(goes_on),
+                Row::Outcome { turn, goes_on, .. } if *turn == last.id => Some(goes_on),
                 _ => None,
             })
     {
@@ -253,6 +257,7 @@ fn turn_rows(
         .filter(|entry| is_step(entry))
         .map(|entry| &entry.id);
 
+    let mut outcome = None;
     for entry in entries {
         if folds_away(entry) {
             if !folded && steps > 0 {
@@ -287,6 +292,7 @@ fn turn_rows(
                     | (MarkerKind::Failed, TurnOutcome::Failed)
             )
         {
+            outcome = Some(entry.id.clone());
             continue;
         }
         shown.push(entry);
@@ -311,6 +317,7 @@ fn turn_rows(
         rows.push(Row::Outcome {
             turn: turn.id.clone(),
             goes_on: false,
+            marker: outcome,
         });
     }
 }
@@ -377,12 +384,18 @@ fn flush(
                     &Fold::Step(id.clone()),
                     at_work.is_some_and(|at_work| run.iter().any(|entry| entry.id == *at_work)),
                 );
+                let own = children.get(&id);
+                let subagent = matches!(
+                    &first.content,
+                    EntryContent::Tool(tool) if tool.category == ToolCategory::Subagent
+                );
                 rows.push(Row::Step {
                     entries: run.iter().map(|entry| entry.id.clone()).collect(),
                     depth,
                     open,
+                    told: subagent && own.is_some(),
                 });
-                if open && let Some(own) = children.get(&id) {
+                if open && let Some(own) = own {
                     flush(
                         rows,
                         &mut own.clone(),
@@ -427,8 +440,7 @@ fn changed_files(
         for diff in &tool.diffs {
             match files.iter_mut().find(|file| file.path == diff.path) {
                 Some(file) => {
-                    file.stat.added = file.stat.added.saturating_add(diff.stat.added);
-                    file.stat.deleted = file.stat.deleted.saturating_add(diff.stat.deleted);
+                    file.stat += diff.stat;
                     if diff.status == GitChangeStatus::Deleted {
                         file.status = GitChangeStatus::Deleted;
                     }
@@ -497,12 +509,24 @@ mod tests {
                         steps, open: is, ..
                     } => format!("fold {steps}{}", open(*is)),
                     Row::Step {
-                        depth, open: is, ..
-                    } => format!("step {} {depth}{}", ids.join("+"), open(*is)),
+                        depth,
+                        open: is,
+                        told,
+                        ..
+                    } => format!(
+                        "step {} {depth}{}{}",
+                        ids.join("+"),
+                        open(*is),
+                        if *told { " told" } else { "" }
+                    ),
                     Row::Request { open: is, .. } => format!("request {}{}", ids[0], open(*is)),
                     Row::Files { files, .. } => format!("files {}", files.len()),
-                    Row::Outcome { goes_on, .. } => {
-                        format!("outcome{}", if *goes_on { " goes on" } else { "" })
+                    Row::Outcome {
+                        goes_on, marker, ..
+                    } => {
+                        let by = marker.as_ref().map(|id| format!(" by {id}"));
+                        let goes_on = if *goes_on { " goes on" } else { "" };
+                        format!("outcome{goes_on}{}", by.unwrap_or_default())
                     }
                     Row::Running(_) => "running".into(),
                     other => format!("{other:?}"),
@@ -521,9 +545,9 @@ mod tests {
         }
     }
 
-    fn marker() -> EntryContent {
+    fn marker(kind: MarkerKind) -> EntryContent {
         EntryContent::Marker(Marker {
-            kind: MarkerKind::ModeChanged,
+            kind,
             text: "acceptEdits".into(),
             by: Some(Sender {
                 kind: SenderKind::Agent,
@@ -621,10 +645,15 @@ mod tests {
             assert_eq!(shown[1], "fold 5 open");
         }
 
+        let mut sample = work(TurnOutcome::Interrupted);
+        sample.push(marker(MarkerKind::Interrupted));
+        let shown = shape(&sample, &Folds::default());
+        assert_eq!(shown.last().unwrap(), "outcome by e7", "who it was");
+
         let mut sample = work(TurnOutcome::Failed);
         assert!(shape(&sample, &Folds::default()).ends_with(&["outcome goes on".into()]));
         // What is no message leaves it the last Turn.
-        sample.push(marker()).turn = None;
+        sample.push(marker(MarkerKind::ModeChanged)).turn = None;
         let shown = shape(&sample, &Folds::default());
         assert_eq!(shown[shown.len() - 2], "outcome goes on");
 
@@ -648,7 +677,7 @@ mod tests {
         sample.turn(TurnOutcome::Completed, 65);
         sample.user("run them");
         sample.tool(ToolCategory::Run, "cargo test", |_| {});
-        sample.push(marker());
+        sample.push(marker(MarkerKind::ModeChanged));
         sample.tool(ToolCategory::Run, "cargo clippy", |_| {});
         sample.answer("They pass");
         assert_eq!(
@@ -720,14 +749,14 @@ mod tests {
         sample.tool(ToolCategory::Search, "grep", |_| {}).parent = Some(call.clone());
         assert_eq!(
             shape(&sample, &Folds::default()),
-            ["user e1", "step e2 0 open", "step e3 1", "running"]
+            ["user e1", "step e2 0 open told", "step e3 1", "running"]
         );
         sample.request(permission("ls", "ls", None)).parent = Some(call.clone());
         let mut folds = Folds::default();
         folds.set(Fold::Step(call), false);
         assert_eq!(
             shape(&sample, &folds),
-            ["user e1", "step e2 0", "running", "request e4"],
+            ["user e1", "step e2 0 told", "running", "request e4"],
             "it is asked even with the call closed"
         );
     }

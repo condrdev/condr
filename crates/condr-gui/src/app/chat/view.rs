@@ -103,6 +103,9 @@ pub(in crate::app) struct ChatView {
     /// The rows built since the last look, for the tests that count them.
     #[cfg(feature = "test-support")]
     pub(in crate::app) rows_built: Vec<usize>,
+    /// How often all rows were made again.
+    #[cfg(feature = "test-support")]
+    pub(in crate::app) rows_made: usize,
     #[cfg(feature = "test-support")]
     pub(in crate::app) renders: usize,
 }
@@ -138,11 +141,9 @@ impl ChatView {
         list.set_item_measurement_readiness(move |ix, cx| {
             view.upgrade().is_none_or(|view| {
                 let view = view.read(cx);
-                view.rows.get(ix).is_none_or(|row| {
-                    !row.entries()
-                        .iter()
-                        .any(|id| view.texts.is_parsing(id.as_str(), cx))
-                })
+                view.rows
+                    .get(ix)
+                    .is_none_or(|row| !row.entries().iter().any(|id| view.texts.is_parsing(id, cx)))
             })
         });
         cx.on_release(|this, cx| this.images.release(cx)).detach();
@@ -188,6 +189,8 @@ impl ChatView {
             #[cfg(feature = "test-support")]
             rows_built: Vec::new(),
             #[cfg(feature = "test-support")]
+            rows_made: 0,
+            #[cfg(feature = "test-support")]
             renders: 0,
         }
     }
@@ -214,30 +217,23 @@ impl ChatView {
         update: ChatUpdate,
         cx: &mut Context<Self>,
     ) -> Result<(), MissedText> {
-        // Text grows within its row, so the rows stay as they are.
-        let only_text = !update.replace
-            && update.turns.is_empty()
-            && update.state.is_none()
-            && !update.changes.is_empty()
-            && update
-                .changes
-                .iter()
-                .all(|change| matches!(change, EntryChange::Append { .. }));
+        let puts = update
+            .changes
+            .iter()
+            .any(|change| matches!(change, EntryChange::Put(_)));
+        let (history, sending) = (self.model.state().history.clone(), self.sending.len());
         let changes = self.model.apply(update)?;
         self.watch_failed = None;
         for id in &changes.entries {
             if let Some(text) = self.model.entry(id).and_then(|entry| entry.growing_text()) {
-                self.texts.grown(id.as_str(), text, cx);
+                self.texts.grown(id, text, cx);
             }
         }
         if changes.replaced {
             self.loading = None;
             self.earlier_failed = None;
             let model = &self.model;
-            self.texts.retain(|key| {
-                let id = key.split('\n').next().unwrap_or_default();
-                model.entry(&EntryId::new(id)).is_some()
-            });
+            self.texts.retain(|entry| model.entry(entry).is_some());
         }
         if changes.state || changes.replaced {
             let waiting = &self.model.state().requests;
@@ -245,12 +241,22 @@ impl ChatView {
             self.whole.retain(|id, _| waiting.contains(id));
         }
         self.settle_sending();
-        if !only_text {
+        // Text grows within its row, and the rest of the state has none.
+        if changes.replaced
+            || puts
+            || !changes.turns.is_empty()
+            || self.model.state().history != history
+            || self.sending.len() != sending
+        {
             self.sync_rows();
         }
-        for id in &changes.entries {
-            if let Some(ix) = self.rows.iter().rposition(|row| row.entries().contains(id)) {
-                self.list.remeasure_items(ix..ix + 1);
+        if changes.replaced {
+            self.list.remeasure_items(0..self.rows.len());
+        } else {
+            for id in &changes.entries {
+                if let Some(ix) = self.rows.iter().rposition(|row| row.entries().contains(id)) {
+                    self.list.remeasure_items(ix..ix + 1);
+                }
             }
         }
         self.sync_clock(cx);
@@ -283,17 +289,8 @@ impl ChatView {
     /// Lets go of the messages the watch shows by now.
     fn settle_sending(&mut self) {
         let model = &self.model;
-        self.sending.retain(|sending| {
-            let shown = model
-                .queue()
-                .messages
-                .iter()
-                .any(|queued| queued.id == sending.id)
-                || model.entries().iter().rev().any(|entry| {
-                    matches!(&entry.content, EntryContent::User(user) if user.id == Some(sending.id))
-                });
-            !shown && !sending.answered
-        });
+        self.sending
+            .retain(|sending| !sending.answered && !is_shown(model, sending.id));
     }
 
     /// Makes the rows again and hands the list where they differ.
@@ -304,6 +301,10 @@ impl ChatView {
             .filter(|sending| !sending.queued)
             .map(|sending| sending.id)
             .collect();
+        #[cfg(feature = "test-support")]
+        {
+            self.rows_made += 1;
+        }
         let new = rows(&self.model, &self.folds, &sending);
         if let Some((range, count)) = difference(&self.rows, &new) {
             self.list.splice(range, count);
@@ -469,16 +470,7 @@ impl ChatView {
 
     fn settle_shown(&mut self, id: MessageId) {
         // Kept until the watch has moved on, unless it already shows it.
-        let shown = self
-            .model
-            .queue()
-            .messages
-            .iter()
-            .any(|queued| queued.id == id)
-            || self.model.entries().iter().rev().any(
-                |entry| matches!(&entry.content, EntryContent::User(user) if user.id == Some(id)),
-            );
-        if shown {
+        if is_shown(&self.model, id) {
             self.sending.retain(|sending| sending.id != id);
             self.sync_rows();
         }
@@ -667,12 +659,17 @@ impl ChatView {
                 entries,
                 depth,
                 open,
-            } => self.render_step(&entries, depth, open, window, cx),
+                told,
+            } => self.render_step(&entries, depth, open, told, window, cx),
             Row::Request { id, open } => self.render_request(&id, open, window, cx),
             Row::Marker(id) => self.render_marker(&id, cx),
             Row::Unknown(id) => self.render_unknown(&id, cx),
             Row::Files { turn, files } => self.render_files(&turn, &files, cx),
-            Row::Outcome { turn, goes_on } => self.render_outcome(&turn, goes_on, cx),
+            Row::Outcome {
+                turn,
+                goes_on,
+                marker,
+            } => self.render_outcome(&turn, goes_on, marker.as_ref(), cx),
             Row::Running(turn) => self.render_running(&turn, cx),
         };
         self.column(row, window)
@@ -796,6 +793,17 @@ impl ChatView {
                 None => !self.facts.started,
             }
     }
+}
+
+/// Whether the watch brought the message `id`, into the queue or the conversation.
+fn is_shown(model: &ChatModel, id: MessageId) -> bool {
+    let queued = &model.queue().messages;
+    queued.iter().any(|message| message.id == id)
+        || model
+            .entries()
+            .iter()
+            .rev()
+            .any(|entry| matches!(&entry.content, EntryContent::User(user) if user.id == Some(id)))
 }
 
 /// Tells Condr when the keyboard comes to a Chat and when it leaves.

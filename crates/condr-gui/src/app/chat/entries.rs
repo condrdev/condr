@@ -4,13 +4,12 @@
 
 use super::device::{BY, actor};
 use super::rows::{ChangedFile, Fold};
-use super::texts::markdown_view;
+use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
 use crate::widgets::format::file_size_text;
 use crate::widgets::git_marks::diff_stat;
 use crate::widgets::problem_box::{Tone, problem_box};
 use crate::widgets::spinner::spinner;
-use condr_core::GitDiffStat;
 use condr_core::chat::{
     self, ChatChoice, ChatHistory, ChatImage, Entry, EntryContent, EntryId, MarkerKind, MessageId,
     MessagePart, Origin, Sender, SenderKind, Turn, TurnId, TurnOutcome,
@@ -418,16 +417,23 @@ impl ChatView {
         else {
             return div().into_any_element();
         };
-        let (text, cut) = (SharedString::from(text.clone()), *cut);
-        let state = self
-            .texts
-            .markdown(id.as_str().to_owned().into(), &text, cx);
+        let cut = *cut;
+        let state = self.texts.markdown(TextKey::of(id), text, cx);
         let view = markdown_view(&state, &self.facts.places, self.facts.code_font_size, cx);
         let copy = Clipboard::new(SharedString::from(format!("chat-copy-{id}")))
             .xsmall()
             .tooltip(t!("chat.copy"))
             .accessibility_label(t!("chat.copy"))
-            .value(text);
+            .value_fn({
+                let (view, id) = (cx.weak_entity(), id.clone());
+                move |_, cx| {
+                    let text = view.read_with(cx, |this, _| {
+                        let text = this.model.entry(&id).and_then(Entry::growing_text);
+                        text.cloned().unwrap_or_default()
+                    });
+                    text.unwrap_or_default().into()
+                }
+            });
         let group = SharedString::from(format!("chat-answer-{id}"));
         div()
             .debug_selector(|| "chat-answer".into())
@@ -506,12 +512,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let total = files
-            .iter()
-            .fold(GitDiffStat::default(), |sum, file| GitDiffStat {
-                added: sum.added.saturating_add(file.stat.added),
-                deleted: sum.deleted.saturating_add(file.stat.deleted),
-            });
+        let total = files.iter().map(|file| file.stat).sum();
         let title = if files.len() == 1 {
             t!("chat.files.one", count = 1)
         } else {
@@ -570,6 +571,7 @@ impl ChatView {
         &self,
         id: &TurnId,
         goes_on: bool,
+        marker: Option<&EntryId>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(turn) = self.model.turn(id) else {
@@ -578,21 +580,11 @@ impl ChatView {
         let detail = turn.detail.clone().filter(|detail| !detail.is_empty());
         let (title, detail, action) = match turn.outcome {
             TurnOutcome::Interrupted => {
-                // The marker of who did it has no row of its own once the Turn has ended.
-                let by = self
-                    .model
-                    .entries()
-                    .iter()
-                    .rev()
-                    .find_map(|entry| match &entry.content {
-                        EntryContent::Marker(marker)
-                            if marker.kind == MarkerKind::Interrupted
-                                && entry.turn.as_ref() == Some(id) =>
-                        {
-                            marker.by.as_ref()
-                        }
-                        _ => None,
-                    });
+                let marker = marker.and_then(|id| self.model.entry(id));
+                let by = marker.and_then(|entry| match &entry.content {
+                    EntryContent::Marker(marker) => marker.by.as_ref(),
+                    _ => None,
+                });
                 let line = match by {
                     Some(by) => t!("chat.marker.interrupted_by", name = sender_name(by).1),
                     None => t!("chat.marker.interrupted"),

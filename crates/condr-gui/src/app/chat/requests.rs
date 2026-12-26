@@ -6,7 +6,8 @@
 use super::device::BY;
 use super::entries::{chevron, sender_name};
 use super::rows::Fold;
-use super::texts::markdown_view;
+use super::steps::{diff_box, output_box};
+use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
 use crate::widgets::problem_box::{Tone, problem_box};
 use crate::widgets::spinner::spinner;
@@ -269,11 +270,22 @@ impl ChatView {
             } => {
                 let (title, input) = (title.trim(), input.trim());
                 let what = if input.is_empty() { title } else { input };
-                for (ix, diff) in diffs.iter().enumerate() {
-                    body.push(self.diff_box(format!("{id}\n{ix}").into(), diff, window, cx));
+                for (part, diff) in diffs.iter().enumerate() {
+                    let key = TextKey {
+                        entry: id.clone(),
+                        part,
+                    };
+                    let (texts, places) = (&mut self.texts, &self.facts.places);
+                    body.push(diff_box(texts, places, key, diff, window, cx));
                 }
                 if diffs.is_empty() && !what.is_empty() {
-                    body.push(self.output_box(format!("chat-asked-{id}"), what, false, window, cx));
+                    body.push(output_box(
+                        format!("chat-asked-{id}"),
+                        what,
+                        false,
+                        window,
+                        cx,
+                    ));
                 }
                 let muted = cx.theme().muted_foreground;
                 let line = |text: &str| {
@@ -293,8 +305,11 @@ impl ChatView {
             }
             RequestKind::PlanReview { plan } => {
                 // The whole of one that came cut is another text, not a longer one.
-                let key = format!("{id}\n{}", plan.len());
-                let state = self.texts.markdown(key.into(), plan, cx);
+                let key = TextKey {
+                    entry: id.clone(),
+                    part: plan.len(),
+                };
+                let state = self.texts.markdown(key, plan, cx);
                 body.push(
                     markdown_view(&state, &self.facts.places, self.facts.code_font_size, cx)
                         .into_any_element(),

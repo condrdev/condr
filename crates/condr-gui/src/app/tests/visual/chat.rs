@@ -291,6 +291,41 @@ fn of_ten_thousand_entries_only_those_in_sight_are_built() {
     assert!(distinct(window).len() < 60);
 }
 
+/// ADR 0115, "Fluency": the rows are made again only for what can change one.
+#[test]
+fn a_change_of_no_row_makes_none_again() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    sample.user("Go on");
+    let step = sample.tool(ToolCategory::Run, "cargo test", |_| {});
+    step.status = EntryStatus::Running;
+    let mut step = step.clone();
+    let chat = show(window, &view, pane, &sample);
+    let made = |window: &mut VisualTestContext, update| {
+        let before = chat.read_with(window, |chat, _| chat.rows_made);
+        deliver(window, &chat, update);
+        chat.read_with(window, |chat, _| chat.rows_made) - before
+    };
+    let mut state = sample.state.clone();
+    state.effort = Some("max".into());
+    let update = ChatUpdate {
+        state: Some(Box::new(state)),
+        queue: Some(sample.queue.clone()),
+        offer: Some(Box::new(sample.offer.clone())),
+        ..more(Vec::new())
+    };
+    assert_eq!(made(window, update), 0);
+    assert_eq!(made(window, more(vec![append(&step.id, 0, "ok")])), 0);
+    step.status = EntryStatus::Completed;
+    let put = EntryChange::Put(Box::new(step));
+    assert_eq!(made(window, more(vec![put])), 1);
+}
+
 /// ADR 0115, "Where a problem is said": an earlier page that does not come says why where it
 /// would be, and is asked for again only by the person.
 #[test]

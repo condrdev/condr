@@ -2,6 +2,7 @@
 //! `Questionnaire` over the vendor's questions in the vendor's order, one at a time, with one
 //! answer, several or one's own words, masked where the answer is a secret.
 
+use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
 use condr_core::chat::{
     EntryId, Question, QuestionFormat, RequestAnswer, RequestContent, RequestKind,
@@ -270,16 +271,17 @@ impl ChatView {
             .enumerate()
             .map(|(option_ix, option)| {
                 let preview = option.preview.as_ref()?;
-                let key = format!("{request}\n{ix}\n{option_ix}");
-                let state = self.texts.markdown(key.into(), preview, cx);
+                let before = questions[..ix]
+                    .iter()
+                    .map(|question| question.options.len());
+                let key = TextKey {
+                    entry: request.clone(),
+                    part: before.sum::<usize>() + option_ix,
+                };
+                let state = self.texts.markdown(key, preview, cx);
                 Some(
-                    super::texts::markdown_view(
-                        &state,
-                        &self.facts.places,
-                        self.facts.code_font_size,
-                        cx,
-                    )
-                    .into_any_element(),
+                    markdown_view(&state, &self.facts.places, self.facts.code_font_size, cx)
+                        .into_any_element(),
                 )
             })
             .collect();

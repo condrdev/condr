@@ -84,15 +84,10 @@ impl Condr {
         let git = connection.model.workspace_git().get(&card.workspace_id);
         let own = git.and_then(WorkspaceGitSnapshot::root_repository);
         let branch = own.and_then(|own| own.branch.clone());
-        let changes = git.map_or(GitDiffStat::default(), |git| {
-            git.change_entries().filter_map(|entry| entry.stat).fold(
-                GitDiffStat::default(),
-                |total, stat| GitDiffStat {
-                    added: total.added + stat.added,
-                    deleted: total.deleted + stat.deleted,
-                },
-            )
-        });
+        let entries = git
+            .into_iter()
+            .flat_map(WorkspaceGitSnapshot::change_entries);
+        let changes = entries.filter_map(|entry| entry.stat).sum();
         Some(CardFacts {
             kind,
             title,

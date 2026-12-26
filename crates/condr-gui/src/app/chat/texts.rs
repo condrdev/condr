@@ -6,7 +6,8 @@ use super::view::ChatView;
 use crate::app::diff_pane::patch_text;
 use crate::app::preview_pane::{LinkTarget, UnreachableImages, link_target, markdown_style};
 use crate::app::syntax::{self, DiffHighlighter, language_for};
-use condr_core::chat::ToolDiff;
+use condr_core::chat::{EntryId, ToolDiff};
+use condr_core::is_absolute_path;
 use gpui_kit::base::text::{MarkdownExtensions, TextView, TextViewState};
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::diff::{Diff, DiffFile, DiffHunkSeparator, DiffMode, DiffState};
@@ -20,11 +21,33 @@ use std::sync::Arc;
 /// The most of a diff that is shown before it scrolls by itself, in rems.
 const DIFF_MAX_HEIGHT: f32 = 16.;
 
+/// A text by its Entry, and among that one's by a number of its own.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(super) struct TextKey {
+    pub(super) entry: EntryId,
+    pub(super) part: usize,
+}
+
+impl TextKey {
+    /// The Entry's one text, which may grow.
+    pub(super) fn of(entry: &EntryId) -> Self {
+        Self {
+            entry: entry.clone(),
+            part: 0,
+        }
+    }
+}
+
+impl std::fmt::Display for TextKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}-{}", self.entry, self.part)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Texts {
-    /// By the Entry's id, with what tells two texts of one Entry apart after it.
-    markdown: HashMap<SharedString, Markdown>,
-    diffs: HashMap<SharedString, DiffView>,
+    markdown: HashMap<TextKey, Markdown>,
+    diffs: HashMap<TextKey, DiffView>,
     /// The texts taken in, a new one or a grown one: what a piece of new text costs.
     #[cfg(feature = "test-support")]
     pub(super) built: usize,
@@ -48,7 +71,7 @@ impl Texts {
     /// The Markdown state of `key`, made of `text` the first time it is drawn.
     pub(super) fn markdown(
         &mut self,
-        key: SharedString,
+        key: TextKey,
         text: &str,
         cx: &mut Context<ChatView>,
     ) -> Entity<TextViewState> {
@@ -71,10 +94,10 @@ impl Texts {
         state
     }
 
-    /// `key`'s text is `text` now: what is new at its end goes in after the rest, and a
+    /// `entry`'s text is `text` now: what is new at its end goes in after the rest, and a
     /// selection in it stays.
-    pub(super) fn grown(&mut self, key: &str, text: &str, cx: &mut Context<ChatView>) {
-        if let Some(markdown) = self.markdown.get(key) {
+    pub(super) fn grown(&mut self, entry: &EntryId, text: &str, cx: &mut Context<ChatView>) {
+        if let Some(markdown) = self.markdown.get(&TextKey::of(entry)) {
             #[cfg(feature = "test-support")]
             {
                 self.built += 1;
@@ -85,23 +108,23 @@ impl Texts {
         }
     }
 
-    /// Whether `key`'s text is still being read, so its height is not known yet.
-    pub(super) fn is_parsing(&self, key: &str, cx: &App) -> bool {
+    /// Whether `entry`'s text is still being read, so its height is not known yet.
+    pub(super) fn is_parsing(&self, entry: &EntryId, cx: &App) -> bool {
         self.markdown
-            .get(key)
+            .get(&TextKey::of(entry))
             .is_some_and(|markdown| markdown.state.read(cx).is_parsing())
     }
 
     /// Forgets what is not of an Entry `keep` accepts.
-    pub(super) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
-        self.markdown.retain(|key, _| keep(key));
-        self.diffs.retain(|key, _| keep(key));
+    pub(super) fn retain(&mut self, keep: impl Fn(&EntryId) -> bool) {
+        self.markdown.retain(|key, _| keep(&key.entry));
+        self.diffs.retain(|key, _| keep(&key.entry));
     }
 
     /// `diff` as the Kit draws it, as high as its lines up to a limit; `None` if it cannot.
     pub(super) fn diff(
         &mut self,
-        key: SharedString,
+        key: TextKey,
         diff: &ToolDiff,
         window: &Window,
         cx: &mut Context<ChatView>,
@@ -238,7 +261,7 @@ impl Places {
     /// `path` as a file of the Workspace, when it is one.
     pub(super) fn file(&self, path: &str) -> Option<RelativePathBuf> {
         let path = slashed(path);
-        if is_absolute(&path) {
+        if is_absolute_path(&path) {
             return below(&self.root, &path).filter(|path| !path.as_str().is_empty());
         }
         let path = self.base.as_ref()?.join_normalized(path);
@@ -249,7 +272,7 @@ impl Places {
     /// not, with a line after it.
     fn link(&self, url: &str) -> LinkTarget {
         let file = without_line(url);
-        if is_absolute(&slashed(file)) {
+        if is_absolute_path(file) {
             return self
                 .file(file)
                 .map_or(LinkTarget::Nothing, LinkTarget::File);
@@ -284,19 +307,11 @@ fn without_line(path: &str) -> &str {
 
 /// A Windows path, which has a drive or is a share, with the separators of any other.
 fn slashed(path: &str) -> String {
-    if has_drive(path) || path.starts_with(r"\\") {
+    if is_absolute_path(path) && !path.starts_with('/') {
         path.replace('\\', "/")
     } else {
         path.to_owned()
     }
-}
-
-fn has_drive(path: &str) -> bool {
-    matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
-}
-
-fn is_absolute(path: &str) -> bool {
-    path.starts_with('/') || has_drive(path)
 }
 
 fn below(root: &str, path: &str) -> Option<RelativePathBuf> {
