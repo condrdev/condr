@@ -515,7 +515,7 @@ fn a_newer_servers_update_is_asked_for_again_whole_once() {
     assert!(room.lock().position().is_some());
     assert_eq!(room.receive(3, unreadable()), Received::Ended);
     assert_eq!(
-        room.lock().take().now.unwrap().ended.as_deref(),
-        Some(UNREADABLE)
+        room.lock().take().now.unwrap().ended,
+        Some(ChatEnded::Failed(UNREADABLE.to_owned()))
     );
 }

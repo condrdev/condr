@@ -161,10 +161,7 @@ fn a_connection_accepted_while_reconnecting_is_closed_at_once() {
     struct Reconnecting;
     impl StreamOpener for Reconnecting {
         fn open(&self, _: StreamTarget) -> Result<Stream, StreamFailure> {
-            Err(StreamFailure {
-                error: StreamError::Other,
-                detail: "reconnecting".into(),
-            })
+            Err(StreamFailure::disconnected("reconnecting"))
         }
     }
     let forward = Forward::bind(1, LocalPort::Exact(0), Arc::new(Reconnecting), |_| {}).unwrap();

@@ -19,12 +19,31 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Why a Stream operation did not happen: the Stream was refused or reset, or the whole
-/// Stream connection ended (`Other`, with its reason).
+/// Why a Stream operation did not happen.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StreamFailure {
     pub error: StreamError,
     pub detail: String,
+    /// The whole Stream connection ended or is not up, so nothing was said of the Stream
+    /// itself; `error` is `Other`.
+    pub disconnected: bool,
+}
+
+impl StreamFailure {
+    pub fn new(error: StreamError, detail: impl Into<String>) -> Self {
+        Self {
+            error,
+            detail: detail.into(),
+            disconnected: false,
+        }
+    }
+
+    pub fn disconnected(reason: impl Into<String>) -> Self {
+        Self {
+            disconnected: true,
+            ..Self::new(StreamError::Other, reason)
+        }
+    }
 }
 
 impl fmt::Display for StreamFailure {
@@ -147,10 +166,7 @@ impl Shared {
 
     fn failure(state: &State, id: u64) -> Option<StreamFailure> {
         if let Some(reason) = &state.closed {
-            return Some(StreamFailure {
-                error: StreamError::Other,
-                detail: reason.clone(),
-            });
+            return Some(StreamFailure::disconnected(reason));
         }
         state
             .streams
@@ -252,16 +268,10 @@ impl StreamConnection {
         );
         let mut state = self.shared.lock();
         if let Some(reason) = &state.closed {
-            return Err(StreamFailure {
-                error: StreamError::Other,
-                detail: reason.clone(),
-            });
+            return Err(StreamFailure::disconnected(reason));
         }
         if state.streams.len() >= MAX_STREAMS {
-            return Err(StreamFailure {
-                error: StreamError::TooManyStreams,
-                detail: String::new(),
-            });
+            return Err(StreamFailure::new(StreamError::TooManyStreams, ""));
         }
         state.highest += 1;
         let id = state.highest;
@@ -367,7 +377,7 @@ impl Stream {
         });
         if let Some(entry) = state.streams.get_mut(&self.id) {
             entry.outgoing.clear();
-            entry.failure = Some(StreamFailure { error, detail });
+            entry.failure = Some(StreamFailure::new(error, detail));
         }
         self.shared.wake.notify_all();
     }
@@ -386,10 +396,10 @@ impl Stream {
                     .get(&self.id)
                     .expect("a live handle has its entry");
                 if entry.finish_queued {
-                    return Err(StreamFailure {
-                        error: StreamError::Other,
-                        detail: "written after finish".into(),
-                    });
+                    return Err(StreamFailure::new(
+                        StreamError::Other,
+                        "written after finish",
+                    ));
                 }
                 let available = entry.limit.saturating_sub(entry.sent);
                 if available > 0 {
@@ -493,10 +503,7 @@ fn reset_entry(shared: &Shared, state: &mut State, id: u64, error: StreamError, 
         return;
     }
     entry.outgoing.clear();
-    entry.failure = Some(StreamFailure {
-        error,
-        detail: detail.clone(),
-    });
+    entry.failure = Some(StreamFailure::new(error, detail.clone()));
     if state.closed.is_none() {
         state.control.push_back(StreamMessage::Reset {
             stream: id,
@@ -732,7 +739,9 @@ fn receive(shared: &Arc<Shared>, message: StreamMessage) -> Result<(), String> {
         ) => {
             if let Some(entry) = live_entry(&mut state, stream)? {
                 entry.outgoing.clear();
-                entry.failure.get_or_insert(StreamFailure { error, detail });
+                entry
+                    .failure
+                    .get_or_insert(StreamFailure::new(error, detail));
                 Shared::remove_if_finished(&mut state, stream);
                 shared.wake.notify_all();
             }
@@ -775,7 +784,9 @@ fn receive(shared: &Arc<Shared>, message: StreamMessage) -> Result<(), String> {
         ) => {
             if let Some(entry) = live_entry(&mut state, stream)? {
                 entry.outgoing.clear();
-                entry.failure.get_or_insert(StreamFailure { error, detail });
+                entry
+                    .failure
+                    .get_or_insert(StreamFailure::new(error, detail));
                 Shared::remove_if_finished(&mut state, stream);
                 shared.wake.notify_all();
             }

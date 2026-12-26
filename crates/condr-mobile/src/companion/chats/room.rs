@@ -33,7 +33,7 @@ pub(super) struct Content {
     unread: bool,
     /// When a watch was last opened again for an update that could not be read.
     reopened: Option<Instant>,
-    pub(super) ended: Option<String>,
+    pub(super) ended: Option<ChatEnded>,
     left: bool,
     /// The conversation as it is now, and the answers in it.
     pub(super) rows: Vec<Row>,
@@ -95,7 +95,7 @@ impl Room {
             Ok(update) => content.apply(update),
             Err(failure) if failure.is(kind::UNDECODABLE) => false,
             Err(failure) => {
-                content.end(failure.message);
+                content.end(ChatEnded::Failed(failure.message));
                 self.settled.notify_all();
                 return Received::Ended;
             }
@@ -111,7 +111,7 @@ impl Room {
             Received::Reopen
         } else {
             // A Server that sends the same again would be asked for ever.
-            content.end(UNREADABLE.to_owned());
+            content.end(ChatEnded::Failed(UNREADABLE.to_owned()));
             Received::Ended
         };
         self.settled.notify_all();
@@ -119,7 +119,7 @@ impl Room {
     }
 
     /// The Server does not show the Chat, or no longer.
-    pub(super) fn end(&self, reason: String) {
+    pub(super) fn end(&self, reason: ChatEnded) {
         self.lock().end(reason);
         self.settled.notify_all();
     }
@@ -149,7 +149,7 @@ impl Room {
 }
 
 impl Content {
-    fn end(&mut self, reason: String) {
+    fn end(&mut self, reason: ChatEnded) {
         self.watch = None;
         self.ended = Some(reason);
         self.model.disconnected();

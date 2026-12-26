@@ -342,6 +342,15 @@ pub enum ChatTodoStatus {
     Completed,
 }
 
+/// Why the Server shows a Chat no longer.
+#[derive(Clone, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatEnded {
+    /// The Device's Condr has no Chats, or no longer.
+    Unsupported,
+    /// What went wrong, as it was said.
+    Failed(String),
+}
+
 /// How the Chat is, apart from its conversation.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ChatNow {
@@ -349,7 +358,7 @@ pub struct ChatNow {
     /// sending waits.
     pub updating: bool,
     /// The Server shows this Chat no longer, and why.
-    pub ended: Option<String>,
+    pub ended: Option<ChatEnded>,
     /// No message was sent yet, so its Agent may still be changed.
     pub empty: bool,
     pub earlier: ChatEarlier,

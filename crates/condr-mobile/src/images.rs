@@ -130,6 +130,12 @@ impl ImageLink {
         Ok(&self.link)
     }
 
+    /// The Device's connection ended: what is on its way over this one fails at once, not
+    /// only once nothing has been heard for a while.
+    pub(crate) fn close(&self) {
+        self.link.set_terminal_connected(false);
+    }
+
     /// The image's PNG, or `None` when it cannot be had now.
     pub(crate) fn fetch(&self, key: TerminalImageKey) -> Option<Vec<u8>> {
         let opener = self

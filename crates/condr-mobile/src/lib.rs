@@ -84,7 +84,12 @@ impl From<condr_core::protocol::Failure> for MobileError {
 
 impl From<condr_client::StreamFailure> for MobileError {
     fn from(failure: condr_client::StreamFailure) -> Self {
-        Self::Refused(failure.to_string())
+        let reason = failure.to_string();
+        if failure.disconnected {
+            Self::Connection(reason)
+        } else {
+            Self::Refused(reason)
+        }
     }
 }
 

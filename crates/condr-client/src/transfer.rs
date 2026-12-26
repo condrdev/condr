@@ -49,7 +49,7 @@ impl TransferCancel {
         let mut state = self.lock();
         if state.cancelled {
             stream.reset(StreamError::Cancelled, "");
-            return Err(failure(StreamError::Cancelled, ""));
+            return Err(StreamFailure::new(StreamError::Cancelled, ""));
         }
         state.stream = Some(Arc::clone(stream));
         Ok(Attached(self))
@@ -64,20 +64,13 @@ impl Drop for Attached<'_> {
     }
 }
 
-fn failure(error: StreamError, detail: impl Into<String>) -> StreamFailure {
-    StreamFailure {
-        error,
-        detail: detail.into(),
-    }
-}
-
 fn io_failure(error: &io::Error) -> StreamFailure {
     let kind = match error.kind() {
         io::ErrorKind::NotFound => StreamError::NotFound,
         io::ErrorKind::AlreadyExists => StreamError::AlreadyExists,
         _ => StreamError::Io,
     };
-    failure(kind, error.to_string())
+    StreamFailure::new(kind, error.to_string())
 }
 
 /// Downloads `file` to `destination`; `progress` hears bytes written so far and the size
@@ -91,7 +84,7 @@ pub fn download(
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> Result<u64, StreamFailure> {
     if !replace && fs::symlink_metadata(destination).is_ok() {
-        return Err(failure(
+        return Err(StreamFailure::new(
             StreamError::AlreadyExists,
             format!("{} already exists", destination.display()),
         ));
@@ -175,7 +168,7 @@ fn receive_image(
     while let Some(data) = stream.read()? {
         if image.len() + data.len() > most {
             stream.reset(StreamError::Other, "image too large");
-            return Err(failure(StreamError::Other, "image too large"));
+            return Err(StreamFailure::new(StreamError::Other, "image too large"));
         }
         image.extend_from_slice(&data);
     }
@@ -243,7 +236,7 @@ pub fn drop_file(
         .ok()
         .filter(|path| !path.is_empty())
         .map(RelativePathBuf::from)
-        .ok_or_else(|| failure(StreamError::Other, "the Device named no path"))
+        .ok_or_else(|| StreamFailure::new(StreamError::Other, "the Device named no path"))
 }
 
 /// Sends `source` through a Stream opened on `target`; answers the bytes sent and what the
@@ -258,7 +251,7 @@ fn send_file(
     // Looked at before opening: Windows refuses to open a directory at all.
     let meta = fs::metadata(source).map_err(|error| io_failure(&error))?;
     if !meta.is_file() {
-        return Err(failure(
+        return Err(StreamFailure::new(
             StreamError::NotAFile,
             "only files can be uploaded; archive a folder first",
         ));
@@ -298,7 +291,7 @@ fn send(
     while let Some(data) = stream.read()? {
         if answer.len() + data.len() > MAX_DROP_ANSWER {
             stream.reset(StreamError::Other, "answer too long");
-            return Err(failure(
+            return Err(StreamFailure::new(
                 StreamError::Other,
                 "the Device's answer is too long",
             ));

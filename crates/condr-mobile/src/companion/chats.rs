@@ -54,7 +54,7 @@ impl Device {
         }
         if !self.takes_chats {
             drop(content);
-            return room.end(NO_CHATS.to_owned());
+            return room.end(ChatEnded::Unsupported);
         }
         content.ended = None;
         let position = content.position();

@@ -843,10 +843,7 @@ fn run_transfer(
     events: &async_channel::Sender<()>,
 ) -> Result<Option<RelativePathBuf>, condr_client::StreamFailure> {
     link.retain()
-        .map_err(|detail| condr_client::StreamFailure {
-            error: StreamError::Other,
-            detail,
-        })?;
+        .map_err(condr_client::StreamFailure::disconnected)?;
     let _held = super::ports::Retained::new(Arc::clone(link));
     let report = |done: u64, total: Option<u64>| {
         *progress.lock().unwrap_or_else(PoisonError::into_inner) = (done, total);

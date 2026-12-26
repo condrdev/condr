@@ -521,10 +521,9 @@ impl StreamOpener for StreamLink {
         let connection = self.shared.lock().connection.clone();
         match connection {
             Some(connection) if !connection.is_closed() => connection.open(target),
-            _ => Err(StreamFailure {
-                error: StreamError::Other,
-                detail: "the Stream connection is reconnecting".into(),
-            }),
+            _ => Err(StreamFailure::disconnected(
+                "the Stream connection is reconnecting",
+            )),
         }
     }
 }

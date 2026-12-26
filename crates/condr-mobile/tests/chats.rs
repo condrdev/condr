@@ -10,7 +10,7 @@ use condr_core::chat::{
 use condr_core::protocol::{
     AgentSwitchProgress, ChatCall, ChatPage, ChatPlace, ChatRequestPart, ChatWatch, Conversations,
     Failure, LayoutApplied, LayoutCall, LayoutCommand, LayoutResult, PastConversation,
-    SessionEvent, StreamTarget, Watch, encode_chat_request, kind,
+    SessionEvent, StreamError, StreamTarget, Watch, encode_chat_request, kind,
 };
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatInterface, PaneId};
 use condr_mobile::{
@@ -649,6 +649,26 @@ fn images_and_files_go_over_the_stream_connection() {
     // Where the Device has it, in the Device's own spelling.
     let path = path.replace('\\', "/");
     assert!(path.ends_with("/code/.condr/drops/boom.log"), "{path}");
+}
+
+/// So the app knows to send it up again once the phone is back, and not after a refusal.
+#[test]
+fn an_upload_the_connection_dropped_is_no_refusal() {
+    let device = Device::with_chats();
+    let (app, connection, _watch) = App::with_chat(&device);
+    let upload = || {
+        let chat = app.chat();
+        let sent = aside(move || chat.upload_image(vec![0; 9], "image/png".into(), None));
+        let (stream, _) = device.streams.recv_timeout(PATIENCE).unwrap();
+        (stream, sent)
+    };
+    let (stream, refused) = upload();
+    stream.refuse(StreamError::NotFound, "no such Pane");
+    assert!(matches!(result(&refused), Err(MobileError::Refused(_))));
+    // The Stream connection beside it is still up.
+    let (_stream, dropped) = upload();
+    connection.cut();
+    assert!(matches!(result(&dropped), Err(MobileError::Connection(_))));
 }
 
 /// Whether or not the Chat is open: the lists name it, too.

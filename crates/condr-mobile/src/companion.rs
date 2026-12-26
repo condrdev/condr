@@ -247,7 +247,9 @@ impl Device {
         self.generation += 1;
         self.cancellation.cancel();
         self.io = None;
-        self.image_link = None;
+        if let Some(link) = self.image_link.take() {
+            link.close();
+        }
         self.looking = None;
         self.switches.clear();
         // Before those who wait hear of it: one sends its message again once its Chat has
