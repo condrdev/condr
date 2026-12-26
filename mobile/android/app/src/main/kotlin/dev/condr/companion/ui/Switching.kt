@@ -49,8 +49,6 @@ fun rememberSwitching(ref: PaneRef, pane: PaneView): () -> Unit {
         session.switchAgent(ref, toChat, endOthers)
       } catch (failure: MobileException.OtherProcesses) {
         others = failure.message
-      } catch (_: MobileException.Interrupted) {
-        // Given up here.
       } catch (failure: MobileException) {
         failure.message?.let(stores.alerts::report)
       }

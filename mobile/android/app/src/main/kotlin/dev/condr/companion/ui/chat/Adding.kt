@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,9 +68,10 @@ class Adding(
 @Composable
 fun rememberAdding(chat: OpenChat): Adding {
   val alerts = LocalStores.current.alerts
-  val context = LocalContext.current
+  val context = LocalContext.current.applicationContext
   val resources = LocalResources.current
-  val scope = rememberCoroutineScope()
+  // Decoding and copying go on without the page.
+  val scope = chat.writing.scope
   /** Where the camera puts its photo; the system may end the app while it is open. */
   var taken by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -97,7 +97,11 @@ fun rememberAdding(chat: OpenChat): Adding {
     rememberLauncherForActivityResult(
       ActivityResultContracts.PickMultipleVisualMedia(),
     ) { chosen ->
-      scope.launch { for (uri in chosen) attachPhoto(uri, context.contentResolver.nameOf(uri)) }
+      scope.launch {
+        for (uri in chosen) {
+          attachPhoto(uri, withContext(Dispatchers.IO) { context.contentResolver.nameOf(uri) })
+        }
+      }
     }
   val files =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { chosen ->
@@ -126,7 +130,7 @@ fun rememberAdding(chat: OpenChat): Adding {
             withContext(Dispatchers.IO) {
               newFile(context, "pasted-text.txt").apply { writeText(text) }
             }
-          chat.attach(Attachment(file.name, Attachment.Source.Copy(file)))
+          chat.attach(file(file))
         }
       },
     )
@@ -141,14 +145,25 @@ private fun CoroutineScope.attachFiles(
 ) = launch {
   for (uri in chosen) {
     try {
-      val file = withContext(Dispatchers.IO) { copied(context, uri) }
-      chat.attach(Attachment(file.name, Attachment.Source.Copy(file)))
+      chat.attach(
+        withContext(Dispatchers.IO) { image(context, uri) ?: file(copied(context, uri)) },
+      )
     } catch (failure: IOException) {
       report(failure.message.orEmpty())
     } catch (failure: SecurityException) {
       report(failure.message.orEmpty())
     }
   }
+}
+
+private fun file(copy: File) = Attachment(copy.name, Attachment.Source.Copy(copy))
+
+/** One chosen as a file is shown to the Agent all the same; none for what is no image. */
+private suspend fun image(context: Context, uri: Uri): Attachment? {
+  val resolver = context.contentResolver
+  if (resolver.getType(uri)?.startsWith("image/") != true) return null
+  val jpeg = resolver.photo(uri) ?: return null
+  return Attachment(resolver.nameOf(uri), Attachment.Source.Picture(jpeg))
 }
 
 private fun photoDirectory(context: Context) = File(context.cacheDir, "photos").apply { mkdirs() }
@@ -165,7 +180,13 @@ private fun copied(context: Context, uri: Uri): File {
 }
 
 private fun newFile(context: Context, name: String): File =
-  File(File(context.cacheDir, "chat/${UUID.randomUUID()}").apply { mkdirs() }, name)
+  File(File(copiesDirectory(context), "${UUID.randomUUID()}").apply { mkdirs() }, name)
+
+/** The copies left by an app that ended, which no draft names. */
+fun leftCopies(context: Context): List<File> =
+  copiesDirectory(context).listFiles().orEmpty().toList()
+
+private fun copiesDirectory(context: Context) = File(context.cacheDir, "chat")
 
 /** The name the app that has it gives, which may be anything, as a plain file name. */
 private fun ContentResolver.nameOf(uri: Uri): String? =

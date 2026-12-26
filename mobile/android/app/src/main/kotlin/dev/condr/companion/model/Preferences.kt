@@ -96,6 +96,15 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
     if (!draft.isEmpty) drafts[ref.key] = draft
     // A closed Pane's draft is not told apart from another's; the oldest make room.
     while (drafts.size > MOST_DRAFTS) drafts.remove(drafts.keys.first())
+    writeDrafts()
+  }
+
+  /** Those of a Device no longer paired here. */
+  fun forgetDrafts(address: String) {
+    if (drafts.keys.removeAll { it.substringBeforeLast('#') == address }) writeDrafts()
+  }
+
+  private fun writeDrafts() {
     val kept = LinkedHashMap(drafts)
     // One write once the typing pauses, so an older draft never lands on a newer one.
     keeping?.cancel()

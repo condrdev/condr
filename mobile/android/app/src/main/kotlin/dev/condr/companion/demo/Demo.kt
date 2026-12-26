@@ -85,7 +85,15 @@ object DemoWorld {
     AgentView(kind, labels[kind] ?: kind, status, detail)
 
   fun pane(id: Long, title: String, agent: AgentView? = null, chat: Boolean = false) =
-    PaneView(id.toULong(), title, agent, attention = false, exited = false, chat = chat)
+    PaneView(
+      id.toULong(),
+      title,
+      agent,
+      attention = false,
+      exited = false,
+      chat = chat,
+      empty = false,
+    )
 
   fun workspace(
     id: ULong,
@@ -704,7 +712,9 @@ class DemoClient(
           workspace.copy(
             panes =
               workspace.panes.map {
-                if (it.id == pane) it.copy(agent = it.agent?.copy(status = status)) else it
+                if (it.id == pane)
+                  it.copy(agent = it.agent?.copy(status = status), empty = chat?.empty == true)
+                else it
               },
           )
         }

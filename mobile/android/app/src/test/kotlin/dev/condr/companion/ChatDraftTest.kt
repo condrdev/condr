@@ -10,21 +10,32 @@ import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.Preferences
 import dev.condr.companion.model.Writing
 import dev.condr.companion.model.completing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import uniffi.condr_mobile.ChatFile
 import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatPart
 
 /** A message as it is written, kept, sent and given back (ADR 0115). */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatDraftTest {
   private val image = ChatPart.Image(ChatImage("i1", "image/jpeg", "a.jpg", 12u))
   private val app = DraftPart(DraftPart.Kind.FOLDER, "src/app")
   private val main = DraftPart(DraftPart.Kind.REFERENCE, "src/app/main.rs")
+
+  @Before fun main() = Dispatchers.setMain(StandardTestDispatcher())
+
+  @After fun reset() = Dispatchers.resetMain()
 
   private fun parts(text: String, vararg named: DraftPart) = Draft(text, named.toList()).parts()
 
@@ -111,8 +122,12 @@ class ChatDraftTest {
     writing.attachedChanged()
     assertTrue(writing.isWhole)
     assertEquals(listOf(image, ChatPart.Text("hello")), kept.last().parts())
-    assertEquals(kept.last().parts(), writing.take())
+    val parts = kept.last().parts()
+    assertEquals(parts, writing.take())
     assertTrue(writing.isEmpty)
+    val message = writing.sends(parts, queues = false)
+    assertEquals(parts, kept.last().parts())
+    writing.sent(message)
     assertEquals(Draft(), kept.last())
   }
 

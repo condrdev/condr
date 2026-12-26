@@ -21,7 +21,7 @@ import uniffi.condr_mobile.WorktreeOptions
 import uniffi.condr_mobile.WorktreeRemoval
 
 /** The library's shape with nothing behind it, for tests of what the app does around it. */
-class FakeClient(private val onPush: (Boolean) -> Unit = {}) : CompanionInterface {
+open class FakeClient(private val onPush: (Boolean) -> Unit = {}) : CompanionInterface {
   override fun clearSelection(address: String, pane: ULong) {}
 
   override fun click(address: String, pane: ULong, row: UShort, column: UShort) {}

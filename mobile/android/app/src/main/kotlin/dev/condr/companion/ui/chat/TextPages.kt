@@ -41,7 +41,9 @@ import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.LocalStores
+import dev.condr.companion.ui.PageToasts
 import uniffi.condr_mobile.ChatDiff
+import uniffi.condr_mobile.ChatRowContent
 
 /** A page of the Chat's own over it, which reads the same open Chat. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,7 +80,10 @@ private fun UnderChat(
       )
     },
   ) { insets ->
-    Box(Modifier.fillMaxSize().padding(insets)) { chat?.let { content(it) } }
+    Column(Modifier.fillMaxSize().padding(insets)) {
+      Box(Modifier.weight(1f).fillMaxWidth()) { chat?.let { content(it) } }
+      PageToasts()
+    }
   }
 }
 
@@ -107,7 +112,8 @@ fun ChatTextPage(route: DeviceRoute.ChatText) {
       Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("whole text"),
       ) {
-        for (part in inPieces(text.orEmpty())) Text(
+        // Whole lines, as a line end is copied between two parts.
+        for (part in inPieces(text.orEmpty(), most = Int.MAX_VALUE)) Text(
           part,
           style = MaterialTheme.typography.bodyLarge,
           modifier = Modifier.fillMaxWidth().padding(horizontal = MARGIN),
@@ -127,8 +133,15 @@ fun ChatFilePage(route: DeviceRoute.ChatFile) {
     fileName(route.path),
     actions = { WrapButton(wraps) { wraps = it } },
   ) { chat ->
+    // Its own row alone says that they changed, not a later answer that grows.
+    val row =
+      remember(chat.conversation, route) {
+        chat.conversation.rows.firstOrNull {
+          (it.content as? ChatRowContent.Files)?.turn == route.turn
+        }
+      }
     val diffs by
-      produceState<List<ChatDiff>?>(null, chat, chat.conversation) {
+      produceState<List<ChatDiff>?>(null, chat, row) {
         value = chat.changedFile(route.turn, route.path)
       }
     val shown = diffs

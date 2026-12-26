@@ -6,13 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.condr_mobile.ChatAnswer
 import uniffi.condr_mobile.ChatDiff
@@ -21,12 +21,17 @@ import uniffi.condr_mobile.ChatInterface
 import uniffi.condr_mobile.ChatNow
 import uniffi.condr_mobile.ChatOffer
 import uniffi.condr_mobile.ChatPart
+import uniffi.condr_mobile.ChatPhase
+import uniffi.condr_mobile.ChatProblem
 import uniffi.condr_mobile.ChatQuestion
 import uniffi.condr_mobile.ChatQueue
 import uniffi.condr_mobile.ChatRequest
 import uniffi.condr_mobile.ChatStepContent
 import uniffi.condr_mobile.ChatSteps
 import uniffi.condr_mobile.MobileException
+
+/** How often the connection may drop an attachment before the person is asked. */
+private const val MOST_DROPS = 3
 
 /**
  * The Chat on screen (ADR 0115): what the library last said of it, and what the person does in it.
@@ -36,14 +41,14 @@ import uniffi.condr_mobile.MobileException
 class OpenChat(
   val ref: PaneRef,
   private val chat: ChatInterface,
-  draft: Draft,
-  keepDraft: (Draft) -> Unit,
+  val writing: Writing,
   private val report: (String) -> Unit,
   private val waiting: CoroutineDispatcher = Dispatchers.IO,
   private val reading: CoroutineDispatcher = Dispatchers.Default,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val changes = Channel<Unit>(Channel.CONFLATED)
+  private val taking = Mutex()
 
   var conversation by mutableStateOf(Conversation())
     private set
@@ -55,7 +60,7 @@ class OpenChat(
   var queue: ChatQueue? by mutableStateOf(null)
     private set
 
-  /** The Requests that wait, oldest first. */
+  /** The Requests that wait: first those that hold the Agent up, the oldest before the others. */
   var requests: List<ChatRequest> by mutableStateOf(emptyList())
     private set
 
@@ -74,26 +79,17 @@ class OpenChat(
   var answering: Set<String> by mutableStateOf(emptySet())
     private set
 
-  val writing = Writing(draft, keepDraft)
+  /** Moves whenever the phone has caught up, for what could not be fetched before. */
+  var catchUps by mutableIntStateOf(0)
+    private set
+
+  /** Whether a message can go anywhere: not where the conversation is gone or held elsewhere. */
+  val canWrite: Boolean
+    get() = (now?.phase as? ChatPhase.Problem)?.kind !in NOTHING_GOES
 
   init {
-    scope.launch {
-      for (change in changes) {
-        val before = conversation
-        val (said, after) =
-          withContext(reading) { chat.take().let { said -> said to before.after(said) } }
-        conversation = after
-        said.queue?.let { queue = it }
-        said.requests?.let { requests = it }
-        said.offer?.let { offer = it }
-        if (said.steps.isNotEmpty()) stepsRevision += 1
-        said.now?.let {
-          val caughtUp = now?.updating != false && !it.updating
-          now = it
-          if (caughtUp) uploadRest()
-        }
-      }
-    }
+    writing.page = this
+    scope.launch { for (change in changes) take() }
     changed()
   }
 
@@ -102,8 +98,26 @@ class OpenChat(
     changes.trySend(Unit)
   }
 
+  private suspend fun take() = taking.withLock {
+    val before = conversation
+    val (said, after) =
+      withContext(reading) { chat.take().let { said -> said to before.after(said) } }
+    conversation = after
+    said.queue?.let { queue = it }
+    if (said.order != null || said.rows.isNotEmpty() || said.queue != null) writing.moved()
+    said.requests?.let { requests = it.sortedByDescending { request -> request.blocking } }
+    said.offer?.let { offer = it }
+    if (said.steps.isNotEmpty()) stepsRevision += 1
+    said.now?.let {
+      if (now?.updating != false && !it.updating) catchUps += 1
+      now = it
+    }
+    if (now?.updating == false) uploadRest()
+  }
+
   /** The page is gone: the phone no longer watches the Chat. */
   fun leave() {
+    if (writing.page === this) writing.page = null
     scope.cancel()
     chat.leave()
   }
@@ -136,12 +150,15 @@ class OpenChat(
 
   private fun send(parts: List<ChatPart>, steer: Boolean) {
     if (parts.isEmpty()) return
+    val waits = now?.turn != null || queue?.messages?.isNotEmpty() == true
+    val message = writing.sends(parts, queues = waits && !steer)
     sendings += 1
     moving {
       try {
         ask { send(parts, steer) }
+        writing.sent(message)
       } catch (failure: MobileException) {
-        writing.giveBack(parts)
+        writing.giveBack(message)
         throw failure
       }
     }
@@ -149,13 +166,11 @@ class OpenChat(
 
   /** For what is nowhere else meanwhile: leaving the page does not lose a message on its way. */
   private fun moving(message: suspend () -> Unit) {
-    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-      withContext(NonCancellable) {
-        try {
-          message()
-        } catch (failure: MobileException) {
-          failure.message?.let(report)
-        }
+    writing.scope.launch {
+      try {
+        message()
+      } catch (failure: MobileException) {
+        failure.message?.let(report)
       }
     }
   }
@@ -215,14 +230,25 @@ class OpenChat(
   /** Whether the page before the first row is on its way. */
   private var bringing = false
 
+  /** Moves whenever such a page came, one without a row of its own too. */
+  var earlierPages by mutableIntStateOf(0)
+    private set
+
+  /** Why it did not come, until it is asked for again. */
+  var earlierProblem: String? by mutableStateOf(null)
+    private set
+
   fun loadEarlier() {
     if (bringing) return
     bringing = true
+    earlierProblem = null
     scope.launch {
       try {
         ask { loadEarlier() }
+        take()
+        earlierPages += 1
       } catch (failure: MobileException) {
-        failure.message?.let(report)
+        earlierProblem = failure.message.orEmpty()
       } finally {
         bringing = false
       }
@@ -251,13 +277,18 @@ class OpenChat(
 
   // What goes with a message
 
+  /** It may be ready only after the page was left, or opened again. */
   fun attach(attachment: Attachment) {
     writing.attach(attachment)
-    if (now?.updating == false) upload(attachment)
+    val open = writing.page ?: this
+    if (open.now?.updating == false) open.upload(attachment)
   }
 
   /** One that did not go up, once more. */
-  fun attachAgain(attachment: Attachment) = upload(attachment)
+  fun attachAgain(attachment: Attachment) {
+    attachment.drops = 0
+    upload(attachment)
+  }
 
   /** Choosing a photo leaves the app, whose connections end meanwhile (ADR 0040). */
   private fun uploadRest() =
@@ -268,7 +299,7 @@ class OpenChat(
     if (attachment.goingUp) return
     attachment.goingUp = true
     attachment.problem = null
-    scope.launch {
+    writing.scope.launch {
       try {
         val part =
           withContext(waiting) {
@@ -276,20 +307,30 @@ class OpenChat(
               is Attachment.Source.Picture ->
                 chat.uploadImage(source.jpeg, "image/jpeg", attachment.name)
               is Attachment.Source.Copy ->
-                chat.uploadFile(source.file.path).also {
-                  source.file.parentFile?.deleteRecursively()
-                }
+                chat.uploadFile(source.file.path).also { attachment.dropCopy() }
             }
           }
         attachment.part = DraftPart.of(part)
         writing.attachedChanged()
       } catch (failure: MobileException) {
-        // One the connection dropped goes up again once the phone has caught up.
-        if (failure !is MobileException.Connection || now?.updating == false)
+        attachment.drops += 1
+        if (failure !is MobileException.Connection || attachment.drops == MOST_DROPS)
           attachment.problem = failure.message
       } finally {
         attachment.goingUp = false
       }
+      // One the connection dropped goes up again as soon as the open Chat has caught up.
+      writing.page?.changed()
     }
+  }
+
+  private companion object {
+    /** The conversation is gone, held elsewhere or stuck between a terminal and a Chat. */
+    val NOTHING_GOES =
+      setOf(
+        ChatProblem.HELD_ELSEWHERE,
+        ChatProblem.CONVERSATION_GONE,
+        ChatProblem.SWITCH_FAILED,
+      )
   }
 }

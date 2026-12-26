@@ -179,6 +179,7 @@
     <string name="sender_condr">Condr</string>
     <string name="sender_unknown">不明な送信者</string>
     <string name="history_loading">以前の内容を読み込み中</string>
+    <string name="history_not_loaded">以前の内容を読み込めませんでした</string>
     <string name="history_unreadable">以前の内容を読み取れませんでした</string>
     <string name="history_dropped">これより古い内容は読み込まれていません</string>
     <string name="marker_model">モデルを%1$sに変更</string>
@@ -301,6 +302,7 @@
     <string name="files">ファイル</string>
     <string name="remove_attachment">%1$sを削除</string>
     <string name="uploading">アップロード中</string>
+    <string name="sending">送信中</string>
     <string name="queue">キューに追加</string>
     <string name="steer">割り込む</string>
     <string name="select_text">テキストを選択</string>
@@ -331,6 +333,7 @@
     <string name="installed_version">現在のバージョン: %1$s</string>
     <string name="start_failed">%1$sを起動できませんでした</string>
     <string name="switch_failed">切り替えが完了しませんでした</string>
+    <string name="switch_back">ターミナルに戻す</string>
     <string name="held">この会話は別のターミナルで使用中です</string>
     <string name="held_by_pane">この会話は別のPaneで使用中です</string>
     <string name="go_to_pane">そのPaneへ移動</string>

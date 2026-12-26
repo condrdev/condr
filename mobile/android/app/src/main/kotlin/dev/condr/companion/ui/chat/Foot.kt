@@ -3,6 +3,7 @@ package dev.condr.companion.ui.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,10 +26,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
@@ -42,6 +46,10 @@ import uniffi.condr_mobile.ChatPhase
 import uniffi.condr_mobile.ChatProblem
 import uniffi.condr_mobile.ChatQueue
 import uniffi.condr_mobile.ChatQueued
+import uniffi.condr_mobile.ChatSender
+
+/** How long what took another's place under a finger takes no tap, in milliseconds. */
+const val SETTLES = 600L
 
 // What stands between the conversation and the composer (ADR 0115).
 
@@ -85,13 +93,13 @@ fun NowLine(now: ChatNow, open: () -> Unit) {
           doing != null && now.subagents.size > 1 -> subagentsText(now)
           else -> null
         }
-      if (aside != null)
-        Text(
-          aside,
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-        )
+      for (text in
+        listOfNotNull(aside, now.turn?.startedAt?.let { durationText(sinceNow(it)) })) Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+      )
       Icon(
         Icons.Filled.KeyboardArrowUp,
         contentDescription = null,
@@ -116,30 +124,35 @@ private fun LineText(text: String) =
 
 /** The messages that wait for their Turn, and why they do where they are held. */
 @Composable
-fun QueueBox(queue: ChatQueue, chat: OpenChat, agent: String) {
+fun QueueBox(chat: OpenChat, agent: String) {
   val now = chat.now
+  val queue = chat.queue ?: ChatQueue(emptyList(), null, false)
+  val sending = chat.writing.sending.filter { it.queues }
+  if (queue.messages.isEmpty() && sending.isEmpty()) return
   Surface(
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surfaceContainer,
     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("queue"),
   ) {
     Column {
-      queue.paused?.let { pause ->
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp),
-        ) {
-          Text(
-            pauseText(pause, agent),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-          )
-          if (queue.goesOn)
-            TextButton(onClick = chat::goOn) { Text(stringResource(R.string.go_on)) }
+      queue.paused
+        ?.takeIf { queue.messages.isNotEmpty() }
+        ?.let { pause ->
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp),
+          ) {
+            Text(
+              pauseText(pause, agent),
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.weight(1f),
+            )
+            if (queue.goesOn && chat.canWrite)
+              TextButton(onClick = chat::goOn) { Text(stringResource(R.string.go_on)) }
+          }
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      }
       LazyColumn(Modifier.heightIn(max = 156.dp)) {
         items(queue.messages, key = { it.id }) { message ->
           QueuedRow(
@@ -149,16 +162,27 @@ fun QueueBox(queue: ChatQueue, chat: OpenChat, agent: String) {
             chat,
           )
         }
+        items(sending) { message ->
+          QueueRow(null, message.parts, Modifier.sending(stringResource(R.string.sending)))
+        }
       }
     }
   }
 }
 
+/** How a message looks that is still on its way. */
+fun Modifier.sending(said: String): Modifier = alpha(0.6f).semantics { stateDescription = said }
+
 @Composable
-private fun QueuedRow(message: ChatQueued, sendsNow: Boolean, chat: OpenChat) {
+private fun QueueRow(
+  sender: ChatSender?,
+  parts: List<ChatPart>,
+  modifier: Modifier = Modifier,
+  actions: @Composable () -> Unit = {},
+) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp),
+    modifier = modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp),
   ) {
     Icon(
       painterResource(R.drawable.ic_clock),
@@ -167,7 +191,7 @@ private fun QueuedRow(message: ChatQueued, sendsNow: Boolean, chat: OpenChat) {
       modifier = Modifier.size(18.dp),
     )
     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-      message.sender?.let {
+      sender?.let {
         Text(
           senderName(it),
           style = MaterialTheme.typography.labelSmall,
@@ -176,12 +200,19 @@ private fun QueuedRow(message: ChatQueued, sendsNow: Boolean, chat: OpenChat) {
         )
       }
       Text(
-        queuedText(message.parts, stringResource(R.string.image)),
+        queuedText(parts, stringResource(R.string.image)),
         style = MaterialTheme.typography.bodyMedium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
     }
+    actions()
+  }
+}
+
+@Composable
+private fun QueuedRow(message: ChatQueued, sendsNow: Boolean, chat: OpenChat) {
+  QueueRow(message.sender, message.parts) {
     if (sendsNow)
       IconButton(onClick = { chat.sendNow(message.id) }) {
         Icon(
@@ -219,6 +250,7 @@ fun ProblemLine(
   phase: ChatPhase.Problem,
   chat: OpenChat,
   agent: String,
+  switchBack: () -> Unit,
   goTo: (pane: ULong) -> Unit,
 ) {
   val pane = phase.pane
@@ -230,8 +262,17 @@ fun ProblemLine(
       ChatProblem.SWITCH_FAILED -> stringResource(R.string.switch_failed)
       else -> stringResource(R.string.start_failed, agent)
     }
-  FootProblem(title, phase.message) {
+  val under: (@Composable () -> Unit)? =
+    if (phase.kind != ChatProblem.SWITCH_FAILED) null
+    else {
+      {
+        TextButton(onClick = switchBack) { Text(stringResource(R.string.switch_back)) }
+        TextButton(onClick = chat::goOn) { Text(stringResource(R.string.retry)) }
+      }
+    }
+  FootProblem(title, phase.message, under) {
     when {
+      under != null -> {}
       phase.kind == ChatProblem.HELD_ELSEWHERE && pane != null ->
         TextButton(onClick = { goTo(pane) }) { Text(stringResource(R.string.go_to_pane)) }
       phase.kind == ChatProblem.CONVERSATION_GONE ->
@@ -244,34 +285,46 @@ fun ProblemLine(
 }
 
 @Composable
-fun FootProblem(title: String, detail: String?, action: @Composable () -> Unit) {
+fun FootProblem(
+  title: String,
+  detail: String?,
+  /** Where one action does not do. */
+  under: (@Composable () -> Unit)? = null,
+  action: @Composable () -> Unit,
+) {
   Surface(
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surfaceContainer,
     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("problem"),
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp),
-    ) {
-      Icon(
-        Icons.Filled.Warning,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.error,
-        modifier = Modifier.size(18.dp),
-      )
-      Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium.phrased)
-        if (!detail.isNullOrBlank())
-          Text(
-            detail.trim(),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 6,
-            overflow = TextOverflow.Ellipsis,
-          )
+    Column(Modifier.padding(start = 14.dp, end = 4.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
+        Icon(
+          Icons.Filled.Warning,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier.size(18.dp),
+        )
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 10.dp)) {
+          Text(title, style = MaterialTheme.typography.bodyMedium.phrased)
+          if (!detail.isNullOrBlank())
+            Text(
+              detail.trim(),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 6,
+              overflow = TextOverflow.Ellipsis,
+            )
+        }
+        action()
       }
-      action()
+      if (under != null)
+        FlowRow(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+          under()
+        }
     }
   }
 }

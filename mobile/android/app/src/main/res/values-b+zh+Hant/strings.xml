@@ -179,6 +179,7 @@
     <string name="sender_condr">Condr</string>
     <string name="sender_unknown">未知的傳送者</string>
     <string name="history_loading">正在載入先前的內容</string>
+    <string name="history_not_loaded">無法載入先前的內容</string>
     <string name="history_unreadable">無法讀取先前的內容</string>
     <string name="history_dropped">更早的內容未載入</string>
     <string name="marker_model">模型已改為 %1$s</string>
@@ -301,6 +302,7 @@
     <string name="files">檔案</string>
     <string name="remove_attachment">移除 %1$s</string>
     <string name="uploading">正在上傳</string>
+    <string name="sending">傳送中</string>
     <string name="queue">排入佇列</string>
     <string name="steer">插話</string>
     <string name="select_text">選取文字</string>
@@ -331,6 +333,7 @@
     <string name="installed_version">目前版本 %1$s</string>
     <string name="start_failed">%1$s 未能啟動</string>
     <string name="switch_failed">切換未完成</string>
+    <string name="switch_back">切換回終端機</string>
     <string name="held">這段對話正在另一個終端機中使用</string>
     <string name="held_by_pane">這段對話正在另一個 Pane 中使用</string>
     <string name="go_to_pane">前往該 Pane</string>

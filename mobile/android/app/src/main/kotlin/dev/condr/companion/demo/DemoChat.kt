@@ -126,6 +126,9 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
         }
       }
 
+  val empty: Boolean
+    get() = synchronized(lock) { state.now.empty }
+
   private fun <T> change(change: DemoTalk.State.() -> T): T {
     val answer = synchronized(lock) { state.change() }
     changed(status)

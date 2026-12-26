@@ -8,6 +8,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -35,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,17 +138,11 @@ private fun MessageRow(
   chat: OpenChat,
   actions: RowActions,
 ) {
-  val images = message.parts.filterIsInstance<ChatPart.Image>()
-  val text = messageText(message.parts, MaterialTheme.colorScheme.primary)
-  Column(
-    horizontalAlignment = Alignment.End,
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-    modifier =
-      Modifier.fillMaxWidth()
-        .pointerInput(line.key) {
-          detectTapGestures(onLongPress = { actions.hold(line.key, line.row.id, it) })
-        }
-        .padding(start = 56.dp, end = MARGIN, top = 24.dp, bottom = 12.dp),
+  val label = stringResource(R.string.actions)
+  MessageColumn(
+    Modifier.pointerInput(line.key) {
+      detectTapGestures(onLongPress = { actions.hold(line.key, line.row.id, it) })
+    },
   ) {
     message.sender?.let {
       Text(
@@ -155,31 +151,16 @@ private fun MessageRow(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    for (part in images) {
-      Picture(part.image, chat, 176.dp, Modifier.widthIn(max = 240.dp))
-    }
-    if (text.isNotBlank()) {
-      Surface(
-        shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-      ) {
-        val label = stringResource(R.string.actions)
-        Text(
-          text,
-          // The spacing of an answer's text.
-          style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp),
-          color = MaterialTheme.colorScheme.onSecondaryContainer,
-          modifier =
-            Modifier.semantics {
-                onLongClick(label) {
-                  actions.hold(line.key, line.row.id, Offset.Zero)
-                  true
-                }
-              }
-              .padding(horizontal = 14.dp, vertical = 10.dp),
-        )
-      }
-    }
+    MessageParts(
+      message.parts,
+      chat,
+      Modifier.semantics {
+        onLongClick(label) {
+          actions.hold(line.key, line.row.id, Offset.Zero)
+          true
+        }
+      },
+    )
     val id = message.message
     if (message.unconfirmed) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -197,6 +178,52 @@ private fun MessageRow(
   }
 }
 
+/** A message the computer has not answered yet. */
+@Composable
+fun SendingRow(parts: List<ChatPart>, chat: OpenChat) =
+  MessageColumn(Modifier.sending(stringResource(R.string.sending))) { MessageParts(parts, chat) }
+
+@Composable
+private fun MessageColumn(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) =
+  Column(
+    horizontalAlignment = Alignment.End,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier =
+      modifier.fillMaxWidth().padding(start = 56.dp, end = MARGIN, top = 24.dp, bottom = 12.dp),
+    content = content,
+  )
+
+@Composable
+private fun MessageParts(parts: List<ChatPart>, chat: OpenChat, modifier: Modifier = Modifier) {
+  for (part in parts.filterIsInstance<ChatPart.Image>()) {
+    Picture(part.image, chat, 176.dp, Modifier.widthIn(max = 240.dp))
+  }
+  val text = messageText(parts, MaterialTheme.colorScheme.primary)
+  if (text.isNotBlank()) MessageText(text, textModifier = modifier)
+}
+
+/** What a person wrote, on a tint. */
+@Composable
+fun MessageText(
+  text: AnnotatedString,
+  modifier: Modifier = Modifier,
+  textModifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
+    color = MaterialTheme.colorScheme.secondaryContainer,
+    modifier = modifier,
+  ) {
+    Text(
+      text,
+      // The spacing of an answer's text.
+      style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp),
+      color = MaterialTheme.colorScheme.onSecondaryContainer,
+      modifier = textModifier.padding(horizontal = 14.dp, vertical = 10.dp),
+    )
+  }
+}
+
 /** An image of the conversation, fetched from the Device as it comes into view. */
 @Composable
 fun Picture(image: ChatImage, chat: OpenChat, height: Dp, modifier: Modifier = Modifier) {
@@ -205,8 +232,9 @@ fun Picture(image: ChatImage, chat: OpenChat, height: Dp, modifier: Modifier = M
     produceState<Result<ImageBitmap>?>(
       Pictures.known(image.id)?.let { Result.success(it) },
       image.id,
+      chat.catchUps,
     ) {
-      if (value != null) return@produceState
+      if (value?.isSuccess == true) return@produceState
       value =
         try {
           Pictures.decoded(image.id, chat.image(image.id))?.let { Result.success(it) }
@@ -265,7 +293,7 @@ private const val MOST_FILES = 8
 
 @Composable
 private fun FilesCard(content: ChatRowContent.Files, actions: RowActions) {
-  var all by remember { mutableStateOf(false) }
+  var all by rememberSaveable { mutableStateOf(false) }
   Card(
     shape = RoundedCornerShape(16.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -362,7 +390,7 @@ private fun OutcomeRow(content: ChatRowContent.Outcome, chat: OpenChat) {
     content.detail,
     failed = content.outcome == TurnOutcome.FAILED,
   ) {
-    if (content.goesOn)
+    if (content.goesOn && chat.canWrite && chat.writing.sending.isEmpty())
       OutlinedButton(onClick = { chat.goOn() }) {
         Text(
           stringResource(

@@ -3,10 +3,13 @@ package dev.condr.companion.ui.chat
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.condr.companion.R
 import dev.condr.companion.model.fileName
+import kotlinx.coroutines.delay
 import uniffi.condr_mobile.ChatAnswerOutcome
 import uniffi.condr_mobile.ChatAnswered
 import uniffi.condr_mobile.ChatMarker
@@ -43,6 +46,21 @@ fun durationText(ms: ULong): String {
 /** How long something took that has ended. */
 fun took(startedAt: ULong?, endedAt: ULong?): ULong? =
   if (startedAt == null || endedAt == null || endedAt < startedAt) null else endedAt - startedAt
+
+/** How long it is since `at`, counted on each second. */
+@Composable
+fun sinceNow(at: ULong): ULong {
+  // The computer's clock may be ahead of the phone's.
+  fun since() = maxOf(0, System.currentTimeMillis() - at.toLong())
+  val since by
+    produceState(since(), at) {
+      while (true) {
+        value = since()
+        delay(1_000 - value % 1_000)
+      }
+    }
+  return since.toULong()
+}
 
 @Composable
 fun stepsText(count: Int, took: ULong?): String =

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -17,11 +18,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,11 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -65,17 +70,19 @@ import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.connected
 import dev.condr.companion.model.pane
-import dev.condr.companion.ui.ErrorToast
 import dev.condr.companion.ui.LocalStores
-import dev.condr.companion.ui.NoticeToast
+import dev.condr.companion.ui.PageToasts
 import dev.condr.companion.ui.PaneTitle
 import dev.condr.companion.ui.SwitchItem
+import dev.condr.companion.ui.agents.AgentMarks
 import dev.condr.companion.ui.devices.ClosePaneDialog
 import dev.condr.companion.ui.devices.ClosePaneItem
 import dev.condr.companion.ui.devices.runsAgent
 import dev.condr.companion.ui.rememberSwitching
 import dev.condr.companion.ui.theme.phrased
 import kotlinx.coroutines.launch
+import uniffi.condr_mobile.AgentView
+import uniffi.condr_mobile.ChatEnded
 import uniffi.condr_mobile.ChatPhase
 import uniffi.condr_mobile.ChatProblem
 import uniffi.condr_mobile.MobileException
@@ -85,8 +92,8 @@ import uniffi.condr_mobile.WorkspaceView
 /** How much of the height a Request or a long message may take from the conversation. */
 const val FOOT_SHARE = 0.72f
 
-/** Which sheet stands over the page. */
-private sealed interface Sheet {
+/** Which sheet stands over the page, a rotation later too. */
+private sealed interface Sheet : java.io.Serializable {
   /** None for the subagents that still work after their Turn. */
   data class Steps(val turn: String?) : Sheet
 
@@ -100,15 +107,18 @@ private sealed interface Sheet {
 fun HoldChat(ref: PaneRef) {
   val stores = LocalStores.current
   val activity = LocalActivity.current
+  val router = stores.router
   DisposableEffect(ref) {
-    stores.session.showChat(ref, stores.preferences)
     onDispose {
       val stays =
         activity?.isChangingConfigurations == true ||
-          stores.router.path.any { it.pane == ref } && stores.session.pane(ref)?.chat == true
+          router.path.lastOrNull()?.pane == ref && stores.session.pane(ref)?.chat == true
       if (!stays) stores.session.leaveChat(ref)
     }
   }
+  // A page over it may go again before this one has left the screen.
+  val onTop = router.path.lastOrNull()?.pane == ref
+  LaunchedEffect(ref, onTop) { if (onTop) stores.session.showChat(ref) }
 }
 
 /** A Pane's Chat (ADR 0115): the conversation, and at the bottom all that is done in it. */
@@ -159,8 +169,7 @@ fun ChatPage(ref: PaneRef) {
               }
             ClosePaneItem(chat = true) {
               menu = false
-              if (pane.runsAgent && chat?.now?.empty != true) closing = true
-              else session.closeTerminal(ref)
+              if (pane.runsAgent) closing = true else session.closeTerminal(ref)
             }
           }
         },
@@ -177,18 +186,32 @@ fun ChatPage(ref: PaneRef) {
           end = insets.calculateEndPadding(direction),
         ),
     ) {
-      if (chat == null) NotLoaded(null) { session.showChat(ref, stores.preferences) }
-      else ChatBody(chat, pane, workspace)
+      val problem = session.chatProblem
+      when {
+        chat != null -> ChatBody(chat, pane, workspace, switch)
+        problem != null -> {
+          Column(Modifier.padding(horizontal = 12.dp)) {
+            NotLoaded(problem, device.label) { session.showChat(ref) }
+          }
+          Spacer(Modifier.weight(1f))
+          PageToasts()
+          Spacer(Modifier.navigationBarsPadding())
+        }
+      }
     }
   }
 }
 
+/** Why the computer does not show the Chat, or no longer. */
 @Composable
-private fun NotLoaded(detail: String?, again: () -> Unit) {
-  Column(Modifier.padding(horizontal = 12.dp)) {
-    FootProblem(stringResource(R.string.chat_not_loaded), detail) {
-      TextButton(onClick = again) { Text(stringResource(R.string.retry)) }
+private fun NotLoaded(reason: ChatEnded, device: String, again: () -> Unit) {
+  val detail =
+    when (reason) {
+      is ChatEnded.Unsupported -> stringResource(R.string.update_condr_first, device)
+      is ChatEnded.Failed -> reason.v1
     }
+  FootProblem(stringResource(R.string.chat_not_loaded), detail) {
+    TextButton(onClick = again) { Text(stringResource(R.string.retry)) }
   }
 }
 
@@ -198,6 +221,7 @@ private fun ColumnScope.ChatBody(
   chat: OpenChat,
   pane: PaneView,
   workspace: WorkspaceView,
+  switch: () -> Unit,
 ) {
   val stores = LocalStores.current
   val session = stores.session
@@ -209,8 +233,9 @@ private fun ColumnScope.ChatBody(
   val adding = rememberAdding(chat)
   val focus = remember { FocusRequester() }
   val focusManager = LocalFocusManager.current
+  /** A field of the composer or of a Request has the keyboard. */
   var typing by remember { mutableStateOf(false) }
-  var sheet by remember { mutableStateOf<Sheet?>(null) }
+  var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
 
   when (val open = sheet) {
     is Sheet.Steps -> StepsSheet(chat, open.turn) { sheet = null }
@@ -231,15 +256,20 @@ private fun ColumnScope.ChatBody(
 
   val problem = now?.phase as? ChatPhase.Problem
   if (problem != null && problem.kind in WHOLE_PAGE) {
+    val agents = Sheet.Runs(RunsWith.AGENT)
     // Another Agent, chosen in a sheet, might ask for the folder first.
-    LaunchedEffect(problem.kind) { sheet = null }
-    ProblemPage(problem, label, pane.directory ?: workspace.root, chat, ref)
+    LaunchedEffect(problem.kind) { if (sheet != agents) sheet = null }
+    Box(Modifier.weight(1f)) {
+      ProblemPage(problem, agent, pane.directory ?: workspace.root, chat) { sheet = agents }
+    }
+    PageToasts()
+    Spacer(Modifier.navigationBarsPadding())
     return
   }
   Box(Modifier.weight(1f).fillMaxWidth()) {
     when {
       now == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-      now.empty && chat.conversation.rows.isEmpty() ->
+      now.empty && chat.conversation.rows.isEmpty() && chat.writing.sending.isEmpty() ->
         Text(
           stringResource(R.string.chat_empty, label),
           style = MaterialTheme.typography.headlineSmall.phrased,
@@ -263,50 +293,52 @@ private fun ColumnScope.ChatBody(
   // answers it.
   val keyboard = WindowInsets.isImeVisible
   var folded by rememberSaveable(request?.id) { mutableStateOf(typing && keyboard) }
-  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    NoticeToast()
-    ErrorToast()
-  }
-  if (request != null && !folded) {
-    RequestDock(request, chat, label) { folded = true }
-    return
-  }
+  PageToasts()
   val squeezed = isSqueezed()
-  Column(
-    Modifier.navigationBarsPadding()
-      .imePadding()
-      .atMost(if (squeezed) 1f else FOOT_SHARE)
-      .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-  ) {
+  val problems: @Composable () -> Unit = {
     now?.ended?.let { reason ->
-      NotLoaded(reason) {
+      NotLoaded(reason, session.device(ref.address)?.label.orEmpty()) {
         session.leaveChat(ref)
-        session.showChat(ref, stores.preferences)
+        session.showChat(ref)
       }
     }
     if (problem != null)
-      ProblemLine(problem, chat, label) { path.add(DeviceRoute.Pane(PaneRef(ref.address, it))) }
-    if (!squeezed && now != null && now.atWork) NowLine(now) { sheet = Sheet.Steps(now.turn?.id) }
-    chat.queue
-      ?.takeIf { !squeezed && (it.messages.isNotEmpty() || it.paused != null && it.goesOn) }
-      ?.let { QueueBox(it, chat, label) }
-    if (request != null)
-      RequestBar(request, label) {
-        focusManager.clearFocus()
-        folded = false
+      ProblemLine(problem, chat, label, switch) {
+        path.add(DeviceRoute.Pane(PaneRef(ref.address, it)))
       }
-    if (problem?.kind !in NOTHING_GOES)
-      Composer(
-        chat,
-        agent,
-        ComposerActions(
-          add = { sheet = Sheet.Add },
-          runsWith = { sheet = Sheet.Runs(it) },
-          attachText = adding.text,
-          typing = { typing = it },
-        ),
-        focus,
-      )
+  }
+  Column(Modifier.onFocusChanged { typing = it.hasFocus }) {
+    if (request != null && !folded) {
+      if (!squeezed) Column(Modifier.padding(horizontal = 12.dp)) { problems() }
+      RequestDock(request, chat, label) { folded = true }
+      return@Column
+    }
+    Column(
+      Modifier.navigationBarsPadding()
+        .imePadding()
+        .atMost(if (squeezed) 1f else FOOT_SHARE)
+        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+    ) {
+      problems()
+      if (!squeezed && now != null && now.atWork) NowLine(now) { sheet = Sheet.Steps(now.turn?.id) }
+      if (!squeezed) QueueBox(chat, label)
+      if (request != null)
+        RequestBar(request, label) {
+          focusManager.clearFocus()
+          folded = false
+        }
+      if (chat.canWrite)
+        Composer(
+          chat,
+          agent,
+          ComposerActions(
+            add = { sheet = Sheet.Add },
+            runsWith = { sheet = Sheet.Runs(it) },
+            attachText = adding.text,
+          ),
+          focus,
+        )
+    }
   }
 }
 
@@ -337,22 +369,16 @@ private val WHOLE_PAGE =
     ChatProblem.TOO_OLD,
   )
 
-/** No message can go anywhere: the conversation is gone, held elsewhere or stuck in between. */
-private val NOTHING_GOES =
-  setOf(
-    ChatProblem.HELD_ELSEWHERE,
-    ChatProblem.CONVERSATION_GONE,
-    ChatProblem.SWITCH_FAILED,
-  )
-
 @Composable
 private fun ProblemPage(
   problem: ChatPhase.Problem,
-  agent: String,
+  agent: AgentView?,
   folder: String,
   chat: OpenChat,
-  ref: PaneRef,
+  chooseAgent: () -> Unit,
 ) {
+  val ref = chat.ref
+  val label = agent?.label.orEmpty()
   val stores = LocalStores.current
   val session = stores.session
   val scope = rememberCoroutineScope()
@@ -371,11 +397,11 @@ private fun ProblemPage(
     Text(
       when (problem.kind) {
         ChatProblem.FOLDER_NOT_TRUSTED -> stringResource(R.string.trust_title)
-        ChatProblem.NOT_INSTALLED -> stringResource(R.string.not_installed, agent)
-        ChatProblem.NOT_SIGNED_IN -> stringResource(R.string.not_signed_in, agent)
+        ChatProblem.NOT_INSTALLED -> stringResource(R.string.not_installed, label)
+        ChatProblem.NOT_SIGNED_IN -> stringResource(R.string.not_signed_in, label)
         else ->
-          if (needed != null) stringResource(R.string.too_old, agent, needed)
-          else stringResource(R.string.too_old_unknown, agent)
+          if (needed != null) stringResource(R.string.too_old, label, needed)
+          else stringResource(R.string.too_old_unknown, label)
       },
       style = MaterialTheme.typography.headlineSmall.phrased,
       textAlign = TextAlign.Center,
@@ -429,6 +455,20 @@ private fun ProblemPage(
         }
       }
     }
+    // Another Agent may know the folder, or be here.
+    if (chat.now?.empty == true)
+      TextButton(onClick = chooseAgent, Modifier.heightIn(min = 48.dp).testTag("agent")) {
+        Icon(
+          painterResource(AgentMarks.resource(agent?.kind) ?: R.drawable.ic_chat),
+          contentDescription = null,
+          modifier = Modifier.size(20.dp),
+        )
+        Text(
+          label.ifEmpty { stringResource(R.string.agent) },
+          modifier = Modifier.padding(start = 10.dp, end = 4.dp),
+        )
+        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, Modifier.size(18.dp))
+      }
   }
 }
 

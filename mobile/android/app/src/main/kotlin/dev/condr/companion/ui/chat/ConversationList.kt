@@ -2,6 +2,7 @@ package dev.condr.companion.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,14 +20,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -40,7 +42,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
+import dev.condr.companion.model.Conversation
 import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.Outgoing
 import dev.condr.companion.ui.LocalStores
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +62,17 @@ private val LazyListState.atEnd: Boolean
 
 /** Where a long press asked what can be done with a row. */
 private data class Held(val key: String, val row: String, val at: Offset)
+
+/** What the list draws: the lines of `conversation`, then the messages on their way into it. */
+private class Drawn(
+  val conversation: Conversation,
+  val lines: List<Line>,
+  val sending: List<Outgoing>,
+) {
+  /** Every row but the one of what comes before. */
+  val rows: Int
+    get() = lines.size + sending.size
+}
 
 /**
  * The conversation, its end at the bottom (ADR 0115). It follows the end until a finger moves it
@@ -81,33 +96,58 @@ fun ConversationList(
     snapshotFlow { list.isScrollInProgress to list.atEnd }
       .collect { (moving, atEnd) -> if (moving || atEnd) following = atEnd }
   }
-  LaunchedEffect(chat) { snapshotFlow { chat.sendings }.collect { if (it > 0) following = true } }
+  LaunchedEffect(chat) {
+    snapshotFlow { chat.sendings }
+      .collect {
+        if (it > 0) {
+          following = true
+          list.requestScrollToItem(0)
+        }
+      }
+  }
   // Only the width: the keyboard changes the height at every frame of its way in.
   var width by remember { mutableIntStateOf(0) }
   Box(modifier.onSizeChanged { width = it.width }) {
     if (width == 0) return@Box
     val paper = rememberPaper(width)
-    var lines by remember(chat) { mutableStateOf<List<Line>?>(null) }
+    var laid by remember(chat) { mutableStateOf<Drawn?>(null) }
     LaunchedEffect(chat, paper) {
       val layouts = Layouts(paper)
-      snapshotFlow { chat.conversation }
+      // Together, so that a message is never in neither.
+      snapshotFlow { chat.conversation to chat.writing.sending.filterNot { it.queues } }
         .conflate()
-        .collect { conversation ->
-          val laid = withContext(Dispatchers.Default) { lines(conversation, layouts) }
-          lines = laid
-          // The list keeps its first visible row in place, which would leave the end behind.
-          if (following) list.requestScrollToItem(0)
+        .collect { (conversation, sending) ->
+          val lines = withContext(Dispatchers.Default) { lines(conversation, layouts) }
+          laid = Drawn(conversation, lines, sending)
         }
     }
-    val shown = lines ?: return@Box
+    val drawn = laid ?: return@Box
+    // The list keeps its first visible row in place, which would leave the end behind. Asked for
+    // once the new rows are the list's: before that it is the end of the old ones.
+    DisposableEffect(drawn) {
+      if (following) list.requestScrollToItem(0)
+      onDispose {}
+    }
+    val shown = drawn.lines
+    val sending = drawn.sending
     val earlier = chat.now?.earlier ?: ChatEarlier.Nothing
-    val now by rememberUpdatedState(chat.now)
     LaunchedEffect(chat, list) {
       snapshotFlow {
         val info = list.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
         val near = last >= info.totalItemsCount - NEAR_THE_TOP
-        (near && now?.earlier is ChatEarlier.More && now?.updating == false) to info.totalItemsCount
+        // What came is on screen before it is told whether it was enough.
+        val settled = laid?.let {
+          it.conversation === chat.conversation && it.rows + 1 == info.totalItemsCount
+        }
+        val wanted =
+          near &&
+            settled == true &&
+            chat.now?.earlier is ChatEarlier.More &&
+            chat.now?.updating == false &&
+            chat.earlierProblem == null
+        // A page may bring nothing of its own to see: the next is asked for all the same.
+        wanted to chat.earlierPages
       }
         .distinctUntilChanged()
         .collect { (wanted, _) -> if (wanted) chat.loadEarlier() }
@@ -122,6 +162,9 @@ fun ConversationList(
       contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
       modifier = Modifier.fillMaxSize().testTag("conversation"),
     ) {
+      items(count = sending.size, key = { "sending ${sending.lastIndex - it}" }) {
+        SendingRow(sending[sending.lastIndex - it].parts, chat)
+      }
       items(
         count = shown.size,
         key = { shown[shown.lastIndex - it].key },
@@ -143,7 +186,7 @@ fun ConversationList(
           held?.takeIf { it.key == line.key }?.let { RowMenu(it, chat, select) { held = null } }
         }
       }
-      if (earlier !is ChatEarlier.Nothing) item(key = "earlier") { Earlier(earlier) }
+      if (earlier !is ChatEarlier.Nothing) item(key = "earlier") { Earlier(earlier, chat) }
     }
     if (!following) {
       SmallFloatingActionButton(
@@ -193,11 +236,17 @@ private fun RowMenu(held: Held, chat: OpenChat, select: (String) -> Unit, dismis
 
 /** What stands before the first row. */
 @Composable
-private fun Earlier(earlier: ChatEarlier) {
-  when (earlier) {
-    is ChatEarlier.Unreadable ->
+private fun Earlier(earlier: ChatEarlier, chat: OpenChat) {
+  val problem = chat.earlierProblem
+  when {
+    earlier is ChatEarlier.Unreadable ->
       Problem(stringResource(R.string.history_unreadable), earlier.reason, failed = false)
-    is ChatEarlier.Dropped -> MarkerRow(stringResource(R.string.history_dropped))
+    earlier is ChatEarlier.Dropped -> MarkerRow(stringResource(R.string.history_dropped))
+    problem != null ->
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Problem(stringResource(R.string.history_not_loaded), problem, failed = false)
+        TextButton(onClick = chat::loadEarlier) { Text(stringResource(R.string.retry)) }
+      }
     else ->
       Row(
         verticalAlignment = Alignment.CenterVertically,

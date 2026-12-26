@@ -8,6 +8,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dev.condr.companion.demo.DemoChatState
 import dev.condr.companion.demo.DemoScene
+import dev.condr.companion.ui.chat.leftCopies
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,9 @@ class CompanionApplication : Application() {
     super.onCreate()
     // What demo scenes of earlier launches left behind.
     cacheDir.listFiles { file -> file.name.startsWith("demo-") }?.forEach { it.delete() }
+    // Named now: a copy made from here on is a message's.
+    val left = leftCopies(this)
+    scope.launch(Dispatchers.IO) { left.forEach { it.deleteRecursively() } }
     dev.condr.companion.push.Notifications.createChannel(this)
     ProcessLifecycleOwner.get()
       .lifecycle

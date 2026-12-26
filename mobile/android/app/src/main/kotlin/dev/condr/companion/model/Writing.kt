@@ -7,17 +7,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import uniffi.condr_mobile.ChatFile
 import uniffi.condr_mobile.ChatPart
 
-/** What is being written to a Chat (ADR 0115); every change goes to `keep`. */
-class Writing(draft: Draft, private val keep: (Draft) -> Unit) {
+/**
+ * What is being written to a Chat (ADR 0115), the same however often its page opens; every change
+ * goes to `keep`.
+ */
+class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
+  /** Outlives the Chat's page, so that nothing on its way is lost with it. */
+  val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  /** The Chat open for it. */
+  var page: OpenChat? = null
+
   var typed by mutableStateOf(at(draft.text))
     private set
 
   /** Files and images that go before the text. */
   val attached = mutableStateListOf<Attachment>()
   private var named: List<DraftPart> = draft.named
+
+  /** The messages on their way, first to last. */
+  val sending = mutableStateListOf<Outgoing>()
+
+  /** Counts how often the conversation or its queue changed. */
+  private var moves = 0
 
   init {
     draft.attached.mapTo(attached) { Attachment(it) }
@@ -37,7 +57,7 @@ class Writing(draft: Draft, private val keep: (Draft) -> Unit) {
   fun type(value: TextFieldValue) {
     val changed = value.text != typed.text
     typed = value
-    if (changed) keep(draft)
+    if (changed) keep()
   }
 
   fun set(text: String) = type(at(text))
@@ -63,22 +83,48 @@ class Writing(draft: Draft, private val keep: (Draft) -> Unit) {
 
   fun attach(attachment: Attachment) {
     attached.add(attachment)
-    keep(draft)
+    keep()
   }
 
-  /** `attachment` is on the Device now, or gone. */
-  fun attachedChanged() = keep(draft)
+  /** An attachment is on the Device now. */
+  fun attachedChanged() = keep()
 
   fun remove(attachment: Attachment) {
     attached.remove(attachment)
-    keep(draft)
+    scope.launch(Dispatchers.IO) { attachment.dropCopy() }
+    keep()
   }
 
-  /** The message as it is sent; nothing of it stays here. */
+  /** What is written, as a message that is about to be sent. */
   fun take(): List<ChatPart> {
     val parts = draft.parts()
     become(Draft())
     return parts
+  }
+
+  /** `parts` are on their way, and kept until they are there. */
+  fun sends(parts: List<ChatPart>, queues: Boolean): Outgoing =
+    Outgoing(parts, queues, moves).also {
+      sending.add(it)
+      keep()
+    }
+
+  /** `message` is there. It stays in sight until the conversation has it. */
+  fun sent(message: Outgoing) {
+    if (message.moves == moves) message.isThere = true else sending.remove(message)
+    keep()
+  }
+
+  /** The conversation or its queue is not as it was. */
+  fun moved() {
+    moves += 1
+    sending.removeAll { it.isThere }
+  }
+
+  /** `message` did not go. */
+  fun giveBack(message: Outgoing) {
+    sending.remove(message)
+    giveBack(message.parts)
   }
 
   /** A message that was not sent, or was taken back, before what is written. */
@@ -86,19 +132,44 @@ class Writing(draft: Draft, private val keep: (Draft) -> Unit) {
     val going = attached.filter { it.part == null }
     become(draft.with(parts))
     attached.addAll(going)
+    keep()
   }
+
+  /** Its Device is no longer paired here. */
+  fun forget() {
+    scope.cancel()
+    CoroutineScope(Dispatchers.IO).launch { attached.toList().forEach { it.dropCopy() } }
+  }
+
+  /** What is on its way is written again if the app ends before it is there. */
+  private fun keep() =
+    keepDraft(
+      sending
+        .filterNot { it.isThere }
+        .foldRight(draft) { message, rest -> rest.with(message.parts) },
+    )
 
   private fun become(draft: Draft) {
     named = draft.named
     attached.clear()
     draft.attached.mapTo(attached) { Attachment(it) }
     typed = at(draft.text)
-    keep(draft)
   }
 
   private companion object {
     fun at(text: String) = TextFieldValue(text, TextRange(text.length))
   }
+}
+
+/** A message on its way to the Device. */
+class Outgoing(
+  val parts: List<ChatPart>,
+  /** It joins the queue, not the conversation. */
+  val queues: Boolean,
+  /** What the conversation had moved to as it went. */
+  val moves: Int,
+) {
+  var isThere = false
 }
 
 /** An image or a file chosen for a message, on its way to the Device or there. */
@@ -132,6 +203,14 @@ private constructor(
 
   var goingUp = false
 
+  /** How often the connection dropped it. */
+  var drops = 0
+
   /** Why it did not go up. */
   var problem: String? by mutableStateOf(null)
+
+  /** Removes the copy made to send it, with its directory. */
+  fun dropCopy() {
+    (source as? Source.Copy)?.file?.parentFile?.deleteRecursively()
+  }
 }

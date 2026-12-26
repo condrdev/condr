@@ -2,11 +2,13 @@ package dev.condr.companion
 
 import dev.condr.companion.ui.chat.Answers
 import dev.condr.companion.ui.chat.LONGEST_PHOTO
+import dev.condr.companion.ui.chat.RunsWith
 import dev.condr.companion.ui.chat.atWork
 import dev.condr.companion.ui.chat.fitted
 import dev.condr.companion.ui.chat.halvings
 import dev.condr.companion.ui.chat.inPieces
 import dev.condr.companion.ui.chat.matching
+import dev.condr.companion.ui.chat.opened
 import dev.condr.companion.ui.chat.plainName
 import dev.condr.companion.ui.chat.withoutEscapes
 import org.junit.Assert.assertEquals
@@ -15,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.condr_mobile.ChatCommand
+import uniffi.condr_mobile.ChatOffer
 import uniffi.condr_mobile.ChatOption
 import uniffi.condr_mobile.ChatOptionMeaning
 import uniffi.condr_mobile.ChatSubagent
@@ -61,6 +64,19 @@ class ChatPartsTest {
     assertEquals(3, pieces.size)
     assertEquals(text, pieces.joinToString("\n"))
     assertEquals(listOf(4_000, 1_000), inPieces("x".repeat(5_000)).map { it.length })
+  }
+
+  @Test
+  fun condrsOwnCommandsAloneOpenWhatTheyName() {
+    val commands =
+      listOf("model" to false, "model" to true, "effort" to true, "clear" to true).map {
+        ChatCommand(it.first, null, null, fromCondr = it.second)
+      }
+    val offer = ChatOffer(emptyList(), emptyList(), commands, compacts = false)
+    assertEquals(RunsWith.MODEL, opened("/model", offer))
+    assertEquals(RunsWith.EFFORT, opened(" /effort ", offer))
+    for (sent in listOf("/clear", "/model large", "model", "")) assertNull(opened(sent, offer))
+    assertNull(opened("/model", offer.copy(commands = commands.take(1))))
   }
 
   @Test

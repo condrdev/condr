@@ -57,7 +57,7 @@ class Stores(
       val seed = DeviceKey.load(context)
       val listener = SessionListener()
       val client = Companion(seed, preferences.phoneName, saved.devices, listener)
-      val session = Session(client, fingerprint(seed), saved, alerts, router, context)
+      val session = Session(client, fingerprint(seed), saved, alerts, router, context, preferences)
       listener.bind { session.refresh() }
       val lock = AppLock(DeviceAuthenticator(context), session.paired, preferences)
       val push = Push(client, preferences)
@@ -90,7 +90,9 @@ class Stores(
       // The lock scene shows the lock, which is off until the owner turns it on.
       if (scene == DemoScene.LOCK) preferences.lockOn = true
       val session =
-        Session(client, DemoWorld.FINGERPRINT, saved, alerts, router, context) { DemoWorld.JPDEV }
+        Session(client, DemoWorld.FINGERPRINT, saved, alerts, router, context, preferences) {
+          DemoWorld.JPDEV
+        }
       listener.bind { session.refresh() }
       val macmini1 = PaneRef(DemoWorld.MACMINI, 1u)
       when (scene) {

@@ -18,6 +18,7 @@ import uniffi.condr_mobile.AgentChoice
 import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.AgentView
 import uniffi.condr_mobile.Change
+import uniffi.condr_mobile.ChatEnded
 import uniffi.condr_mobile.CompanionInterface
 import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.Event
@@ -64,6 +65,7 @@ class Session(
   private val alerts: Alerts,
   private val router: Router,
   private val context: Context,
+  private val preferences: Preferences,
   /** The Device id showing a pairing code with a slot, from Condr Cloud (ADR 0098). */
   private val findDevice: suspend (String) -> String = { PairingLookup.device(it) },
 ) {
@@ -85,6 +87,16 @@ class Session(
   /** The Chat in the shown Pane, where that is one (ADR 0115). */
   var chat: OpenChat? by mutableStateOf(null)
     private set
+
+  /** Why the shown Pane's Chat could not be opened. */
+  var chatProblem: ChatEnded? by mutableStateOf(null)
+    private set
+
+  /** What is being written in each Chat opened so far, on its way once its page is gone too. */
+  private val writings = HashMap<PaneRef, Writing>()
+
+  /** The Panes whose switch was given up here. */
+  private val givenUp = HashSet<PaneRef>()
 
   /** Every Agent's last seen status, to notice the changes worth a banner. */
   private var statuses: Map<PaneRef, AgentStatus>
@@ -250,6 +262,8 @@ class Session(
     }
     client.forget(address)
     saved.remove(address)
+    writings.keys.filter { it.address == address }.forEach { writings.remove(it)?.forget() }
+    preferences.forgetDrafts(address)
     devices = client.devices()
     workspaces.remove(address)
     needsYou = client.needsYou()
@@ -331,12 +345,21 @@ class Session(
   ): PaneRef =
     PaneRef(address, ask { openConversation(address, conversation, workspace, inTerminal, here) })
 
-  /** Moves the Pane's conversation into a Chat or into a terminal; returns once it is there. */
-  suspend fun switchAgent(ref: PaneRef, toChat: Boolean, endOthers: Boolean) = ask {
-    switchAgent(ref.address, ref.pane, toChat, endOthers)
+  /**
+   * Moves the Pane's conversation into a Chat or into a terminal; returns once it is there, or was
+   * given up here.
+   */
+  suspend fun switchAgent(ref: PaneRef, toChat: Boolean, endOthers: Boolean) {
+    givenUp.remove(ref)
+    try {
+      ask { switchAgent(ref.address, ref.pane, toChat, endOthers) }
+    } catch (failure: MobileException.Interrupted) {
+      if (!givenUp.remove(ref)) throw failure
+    }
   }
 
   fun cancelSwitch(ref: PaneRef) {
+    givenUp.add(ref)
     client.cancelSwitch(ref.address, ref.pane)
     refresh()
   }
@@ -426,24 +449,25 @@ class Session(
    * The Pane now on screen is a Chat, which stays open under its own pages and through a rotation
    * (ADR 0115).
    */
-  fun showChat(ref: PaneRef, preferences: Preferences) {
+  fun showChat(ref: PaneRef) {
+    // A terminal shown till now gives its focus and size back.
+    shown?.takeIf { it != ref }?.let(::hide)
+    shown = ref
+    alerts.dismissBanner(ref)
     if (chat?.ref == ref) return
     chat?.leave()
     chat = null
-    shown = ref
-    screen = null
-    alerts.dismissBanner(ref)
+    chatProblem = null
     try {
-      chat =
-        OpenChat(
-          ref,
-          client.openChat(ref.address, ref.pane),
-          preferences.draft(ref),
-          keepDraft = { preferences.keepDraft(ref, it) },
-          report = alerts::report,
-        )
+      val writing =
+        writings.getOrPut(ref) {
+          Writing(preferences.draft(ref)) { preferences.keepDraft(ref, it) }
+        }
+      chat = OpenChat(ref, client.openChat(ref.address, ref.pane), writing, alerts::report)
+    } catch (_: MobileException.ChatsUnsupported) {
+      chatProblem = ChatEnded.Unsupported
     } catch (failure: MobileException) {
-      failure.message?.let(alerts::report)
+      chatProblem = ChatEnded.Failed(failure.message.orEmpty())
     }
   }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -203,6 +204,18 @@ fun NoticeToast(modifier: Modifier = Modifier) {
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
       )
     }
+  }
+}
+
+/** What a Chat's page carries of its own. */
+@Composable
+fun ColumnScope.PageToasts() {
+  Column(
+    Modifier.align(Alignment.CenterHorizontally),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    NoticeToast()
+    ErrorToast()
   }
 }
 
