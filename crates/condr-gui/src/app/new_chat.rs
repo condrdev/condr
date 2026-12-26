@@ -170,7 +170,7 @@ impl Condr {
         if let ChatPlace::InsteadOf(pane) = place
             && let Some(connection) = self.connection_mut(key)
         {
-            connection.switches.over(pane, outcome.is_err());
+            connection.switches.over(pane);
         }
         match outcome {
             // It was shown when it was made, and the user may be elsewhere.

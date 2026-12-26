@@ -62,12 +62,10 @@ impl DeviceSwitches {
         self.unused.insert(pane, true);
     }
 
-    /// The Pane's switch is over, and it `is_shell` or not. One nobody asked for here is
-    /// none of this Client's.
-    pub(super) fn over(&mut self, pane: PaneId, is_shell: bool) {
-        if !is_shell {
-            self.unused.remove(&pane);
-        } else if let Some(under_way) = self.unused.get_mut(&pane) {
+    /// The Pane's switch is over, done or not. The answer may come after the Pane was already
+    /// switched back, so it says nothing of what is there now.
+    pub(super) fn over(&mut self, pane: PaneId) {
+        if let Some(under_way) = self.unused.get_mut(&pane) {
             *under_way = false;
         }
     }

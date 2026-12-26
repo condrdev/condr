@@ -30,8 +30,8 @@ fn a_new_shell_is_switched_to_a_chat_and_back_until_it_is_used() {
     let shell = terminal(window, &view, pane);
     let tab = window.read(|app| view.read(app).presented().unwrap().3);
     let place = ChatPlace::InsteadOf(pane);
-    let to_chat = |window: &mut VisualTestContext, outcome| {
-        assert_eq!(opens(&sent), [Opens::Chat(place, AgentKind::Claude)]);
+    let asked = || assert_eq!(opens(&sent), [Opens::Chat(place, AgentKind::Claude)]);
+    let opened = |window: &mut VisualTestContext, outcome| {
         let request = ChatOpen::new(place, AgentKind::Claude, Caller::app(Origin::Desktop));
         let answer = Answer::OpenChat {
             id: 900,
@@ -44,7 +44,8 @@ fn a_new_shell_is_switched_to_a_chat_and_back_until_it_is_used() {
 
     click(window, button(pane));
     click(window, button(pane));
-    to_chat(
+    asked();
+    opened(
         window,
         Err(Failure::new(kind::PANE_BUSY, "it runs something")),
     );
@@ -56,19 +57,25 @@ fn a_new_shell_is_switched_to_a_chat_and_back_until_it_is_used() {
         leaked_selector(format!("terminal-pane-menu-{}", pane.as_u64())),
     );
     press(window, "down enter");
+    asked();
     put(window, &view, pane, empty_chat());
-    let opened = ChatOpened {
-        workspace,
-        tab,
-        pane,
-        already_open: false,
-    };
-    to_chat(window, Ok(opened));
     assert!(shows(window, "chat") && focused(window, &view, pane));
 
     click(window, button(pane));
     click(window, button(pane));
     let to_terminal = one_handover(&sent, false, false);
+    // What comes late of the Chat says nothing of the terminal in its place.
+    let chat = ChatOpened {
+        workspace,
+        tab,
+        pane,
+        already_open: false,
+    };
+    opened(window, Ok(chat));
+    let blocked = agent(AgentKind::Claude, AgentState::Blocked, None);
+    for says in [blocked, None] {
+        agent_changed(window, &view, pane, says);
+    }
     put(window, &view, pane, shell);
     to_terminal.answer(window, &view, Ok(HandoverProgress::Done));
     assert!(shows(window, terminal_selector(pane)) && focused(window, &view, pane));

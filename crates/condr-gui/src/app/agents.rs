@@ -316,7 +316,14 @@ impl Condr {
         };
         if let Some(connection) = self.connection_mut(key) {
             connection.handovers.agent_runs(pane_id);
-            connection.switches.used(pane_id);
+            // An empty Chat's Agent may speak while a terminal is about to take its place.
+            let pane = connection
+                .session()
+                .and_then(|session| session.pane(pane_id));
+            let chat = pane.and_then(|pane| pane.chat());
+            if chat.is_none_or(|chat| !connection.chat_unused(pane_id, chat)) {
+                connection.switches.used(pane_id);
+            }
         }
         if change.started {
             self.open_sidebar_workspace_of(key, pane_id, cx);

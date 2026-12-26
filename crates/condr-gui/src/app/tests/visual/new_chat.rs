@@ -71,6 +71,8 @@ pub(super) fn chat_gui(
             view.presented().is_some()
                 && connection.chats.supported
                 && connection.agents.on_path.is_some()
+                // Text typed before the shell's first frame is painted goes nowhere.
+                && !connection.model.terminals().is_empty()
         })),
         "a Server that names OpenChat is asked which Agents it has"
     );

@@ -1141,7 +1141,7 @@ fn handovers(stage: &Stage<'_>, cx: &mut VisualTestAppContext) {
         connection.chats.supported = true;
         connection.agents.on_path = Some(vec![codex]);
         connection.switches.begins(pane);
-        connection.switches.over(pane, true);
+        connection.switches.over(pane);
         cx.notify();
     });
     settle(cx, window);

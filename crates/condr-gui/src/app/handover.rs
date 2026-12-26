@@ -276,12 +276,8 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if !request.to_chat {
-            match &outcome {
-                Ok(HandoverProgress::Done) => connection.switches.over(request.pane, true),
-                Ok(_) => {}
-                Err(_) => connection.switches.over(request.pane, false),
-            }
+        if !request.to_chat && matches!(outcome, Ok(HandoverProgress::Done) | Err(_)) {
+            connection.switches.over(request.pane);
         }
         match connection.handovers.answered(id, request, outcome) {
             Answered::Stale => return,
