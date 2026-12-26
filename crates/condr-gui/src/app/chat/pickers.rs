@@ -1,5 +1,5 @@
 //! The menus around the composer (ADR 0115): what can be added at its left, and under it the
-//! Agent of an empty Chat, the mode, the model with its effort, a slider, and how much of the
+//! Agent of an empty Chat, the model with its effort, a slider, the mode, and how much of the
 //! context is used.
 
 use super::device::BY;
@@ -16,9 +16,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
@@ -123,15 +121,23 @@ impl ChatView {
             let Some(slider) = slider else {
                 return list(menu.label(t!("chat.picker.model")));
             };
-            let menu = menu.min_w(rems(16.).to_pixels(window.rem_size())).submenu(
-                name.clone(),
-                window,
-                cx,
-                move |menu, _, _| list(menu),
-            );
-            // It is no item to choose, though it stands among them.
-            let effort = PopupMenuItem::element(move |_, cx| effort_slider(&stops, &slider, cx));
-            menu.separator().item(effort.disabled(true))
+            let menu = menu
+                .min_w(rems(16.).to_pixels(window.rem_size()))
+                .submenu_with_icon(
+                    Some(Glyph::Box.into()),
+                    name.clone(),
+                    window,
+                    cx,
+                    move |menu, _, _| list(menu),
+                );
+            // They are no items to choose, though they stand among them.
+            let (names, at) = (stops.clone(), slider.clone());
+            let effort = PopupMenuItem::element(move |_, cx| effort_name(&names, &at, cx));
+            let slider = PopupMenuItem::element(move |_, cx| effort_slider(&stops, &slider, cx));
+            menu.separator()
+                .item(effort.icon(Glyph::Brain).disabled(true))
+                .item(slider.disabled(true))
+                .item(PopupMenuItem::element(|_, _| effort_ends()).disabled(true))
         });
         popup.focus_handle(cx).focus(window, cx);
         let dismissed = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| {
@@ -265,6 +271,7 @@ impl ChatView {
                 .ghost()
                 .small()
                 .text_color(muted)
+                .icon(Glyph::Shield)
                 .label(label(&offer.modes, id))
                 .tooltip(t!("chat.picker.mode"))
                 .disabled(modes.is_empty())
@@ -304,8 +311,8 @@ impl ChatView {
             .when(state.empty && self.is_empty(), |this| {
                 this.child(self.render_agent_picker(cx))
             })
-            .children(mode.map(capped_dropdown))
             .children(model.map(capped_dropdown))
+            .children(mode.map(capped_dropdown))
             .child(div().flex_1())
             .children(
                 state
@@ -464,13 +471,31 @@ fn choices(
     })
 }
 
-/// The effort by its name, over a slider with a stop for each of `efforts`.
+/// The effort by its name.
+fn effort_name(efforts: &[ChatChoice], slider: &Entity<SliderState>, cx: &App) -> Div {
+    let at = slider.read(cx).value().end() as usize;
+    h_flex()
+        .w_full()
+        .justify_between()
+        .gap_2()
+        .child(t!("chat.picker.effort"))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().popover_foreground)
+                .child(efforts[at].label.clone()),
+        )
+}
+
+/// A row of the model's menu from edge to edge, though Kit keeps room for the icons of others
+/// at its left. It takes no height of its own, so it holds one line.
+fn whole_row() -> Div {
+    h_flex().absolute().left_0().right_0()
+}
+
+/// A slider with a stop for each of `efforts`.
 fn effort_slider(efforts: &[ChatChoice], slider: &Entity<SliderState>, cx: &App) -> Div {
-    let theme = cx.theme();
     let last = efforts.len() - 1;
-    let name = efforts[slider.read(cx).value().end() as usize]
-        .label
-        .clone();
     // Between the ends, which show by themselves.
     let stop = |at: usize| {
         div()
@@ -479,41 +504,26 @@ fn effort_slider(efforts: &[ChatChoice], slider: &Entity<SliderState>, cx: &App)
             .ml(rems(-0.125))
             .size(rems(0.25))
             .rounded_full()
-            .bg(theme.muted_foreground)
+            .bg(cx.theme().muted_foreground)
     };
-    v_flex()
-        .debug_selector(|| "chat-effort".into())
-        .w_full()
-        .py_1()
-        .gap_1()
-        .child(
-            h_flex()
-                .justify_between()
-                .gap_2()
-                .child(t!("chat.picker.effort"))
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.popover_foreground)
-                        .child(name),
-                ),
-        )
-        .child(
-            // Room at both ends for half of the thumb.
-            div().px(rems(0.5)).child(
-                h_flex()
-                    .relative()
-                    .children((1..last).map(stop))
-                    .child(Slider::new(slider).accessibility_label(t!("chat.picker.effort"))),
-            ),
-        )
-        .child(
-            h_flex()
-                .justify_between()
-                .text_xs()
-                .child(t!("chat.picker.faster"))
-                .child(t!("chat.picker.smarter")),
-        )
+    // Room at both ends for half of the thumb.
+    whole_row().px(rems(0.5)).child(
+        h_flex()
+            .debug_selector(|| "chat-effort".into())
+            .flex_1()
+            .relative()
+            .children((1..last).map(stop))
+            .child(Slider::new(slider).accessibility_label(t!("chat.picker.effort"))),
+    )
+}
+
+/// What the slider's ends stand for.
+fn effort_ends() -> Div {
+    whole_row()
+        .justify_between()
+        .text_xs()
+        .child(t!("chat.picker.faster"))
+        .child(t!("chat.picker.smarter"))
 }
 
 fn context_share(context: ContextUse) -> f32 {

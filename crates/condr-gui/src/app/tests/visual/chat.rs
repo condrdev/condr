@@ -466,7 +466,8 @@ fn the_effort_is_a_slider_under_the_model() {
     assert!(!shows(window, "chat-effort"));
     click(window, "chat-model");
     let slider = window.debug_bounds("chat-effort").unwrap();
-    let row = point(slider.center().x, slider.top() - px(24.));
+    // Over the effort's own row.
+    let row = point(slider.center().x, slider.top() - px(48.));
     window.simulate_mouse_move(row, None, Modifiers::default());
     draw(window);
     let within = point(slider.right() + px(60.), row.y);

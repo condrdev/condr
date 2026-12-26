@@ -59,7 +59,7 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 - **Files**: type `@` to refer to a file or folder of the Workspace. Files that Git ignores are not listed.
 - **Images and attachments**: paste, drop or add them with **+**. An image can be up to 16 MiB. Any other file is passed to the Agent as a path; on a remote Device it is first uploaded to `.condr/drops/`, as in a [file drop](/docs/using/terminal/#file-drop).
 
-Mode, model and effort are below the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
+Model, effort and mode are below the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
 
 ## Switching between a Chat and a terminal
 

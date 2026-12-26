@@ -78,7 +78,7 @@ gpui_kit::assets::icon_assets!(
         UserRound,
         // A Team log message still waiting for its recipient, and Past conversations.
         Clock,
-        // A Chat's Tab, and the items that open one (ADR 0115).
+        // The items that open a Chat (ADR 0115).
         MessageSquare,
         SquareArrowUpRight,
         // The sidebars' right-click menus.
@@ -136,6 +136,7 @@ gpui_kit::assets::icon_assets!(
         HardDrive,
         // A Chat's steps, messages and composer (ADR 0115).
         AtSign,
+        Box,
         Brain,
         Circle,
         CircleQuestionMark,
@@ -147,6 +148,7 @@ gpui_kit::assets::icon_assets!(
         MessageSquare,
         Paperclip,
         Puzzle,
+        Shield,
         SquareSlash,
         Terminal,
         Wrench,
