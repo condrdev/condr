@@ -261,6 +261,8 @@ pub(super) struct Chat {
     /// Something changed besides a growing text.
     pub(super) loud: bool,
     effects: Vec<Effect>,
+    /// [`Self::turn_row`] and [`Self::failure_row`] as the store has them.
+    kept: (TurnRow, Option<String>),
 }
 
 impl Chat {
@@ -313,6 +315,7 @@ impl Chat {
             epoch: now.clock,
             loud: true,
             effects: Vec::new(),
+            kept: (None, None),
         };
         chat.talk.reported = chat.settings();
         chat
@@ -875,7 +878,6 @@ impl Chat {
                 self.at_work();
                 let event = Event::TurnStarted { id, message, at };
                 self.talk.apply(event, &self.actors, now);
-                self.effects.push(Effect::Keep(Keep::Turn));
             }
             Event::TurnEnded {
                 id,
@@ -1110,7 +1112,6 @@ impl Chat {
         self.cut = None;
         self.failure = None;
         self.unfinished = false;
-        self.effects.push(Effect::Keep(Keep::Turn));
     }
 
     fn withdraw(&mut self, request: &EntryId) {
@@ -1142,7 +1143,6 @@ impl Chat {
             self.delivered(sent.message);
         }
         self.drop_staged();
-        self.effects.push(Effect::Keep(Keep::Turn));
         let asked = self.interrupted.is_some();
         self.completed = outcome == TurnOutcome::Completed;
         match outcome {
@@ -1266,7 +1266,6 @@ impl Chat {
                 detail: detail.clone(),
                 restart: false,
             });
-            self.effects.push(Effect::Keep(Keep::Turn));
         }
         for sent in std::mem::take(&mut self.sent) {
             self.caught.push(Caught {
@@ -1581,7 +1580,6 @@ impl Chat {
                     cut_by_restart: false,
                 });
                 self.unfinished = caught.outcome != TurnOutcome::Interrupted;
-                self.effects.push(Effect::Keep(Keep::Turn));
             }
         }
         self.drop_staged();
@@ -1966,7 +1964,6 @@ impl Chat {
             let message = Queued::new(id, sender, parts, None, self.now.clock);
             self.enqueue(message, Place::First)?;
             self.unfinished = false;
-            self.effects.push(Effect::Keep(Keep::Turn));
             self.problem = None;
         } else if self.paused().is_some() {
             self.queue.run();
@@ -2298,6 +2295,11 @@ impl Chat {
         if self.loud {
             let state = self.state();
             self.talk.conversation.set_state(state);
+        }
+        let row = (self.turn_row(), self.failure_row());
+        if row != self.kept {
+            self.kept = row;
+            self.effects.push(Effect::Keep(Keep::Turn));
         }
         std::mem::take(&mut self.effects)
     }

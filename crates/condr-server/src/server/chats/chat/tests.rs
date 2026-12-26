@@ -1099,6 +1099,14 @@ fn a_failed_turn_goes_on_after_a_restart_and_in_a_past_conversation() {
     let why = rig.failure.clone().expect("the store has it");
     assert_eq!(rig.state(), (AgentState::Error, Some(why.clone())));
 
+    // The next message's image cannot be read, which nothing goes on with.
+    rig.send_parts(2, vec![image("up")], false).unwrap();
+    let unread = Err("no such image".to_owned());
+    rig.chat.prepared(MessageId::from_u128(2), unread);
+    rig.settle();
+    assert_eq!(rig.state().1.as_deref(), Some("no such image"));
+    assert_eq!(rig.failure, None, "the store no longer has the older one");
+
     let continues = |rig: &mut Rig| {
         rig.chat.go_on(Origin::Desktop).unwrap();
         assert!(rig.chat.go_on(Origin::Desktop).is_err(), "once");
