@@ -323,10 +323,8 @@ impl Chat {
                 ChatAnswer::Option { id } => {
                     let entry = content.model.entry(&request);
                     let refuses = entry.and_then(Entry::request).is_some_and(|request| {
-                        request.options.iter().any(|option| {
-                            use condr_core::chat::OptionMeaning::{DenyAlways, DenyOnce};
-                            option.id == id && matches!(option.meaning, DenyOnce | DenyAlways)
-                        })
+                        let mut options = request.options.iter();
+                        options.any(|option| option.id == id && option.meaning.denies())
                     });
                     (RequestAnswer::Option { id, reason: None }, refuses)
                 }
