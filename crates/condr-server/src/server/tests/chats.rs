@@ -1010,3 +1010,28 @@ fn a_switch_whose_old_process_does_not_end_switches_nothing() {
     let id = chats.say(pane, "still there");
     assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
 }
+
+#[test]
+fn a_resume_in_vain_is_given_up_however_long_its_terminal_has_run() {
+    let fixture = Fixture::new("resume-in-vain");
+    let mut client = fixture.connect();
+    fixture.workspace(&mut client, &fixture.root);
+    let pane = fixture
+        .handle
+        .state
+        .lock()
+        .unwrap()
+        .terminals
+        .iter()
+        .next()
+        .unwrap()
+        .0;
+    for _ in 0..2 {
+        fixture.handle.state.lock().unwrap().resumed_in_vain(pane);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while fixture.handle.state.lock().unwrap().resume_reserved(pane) {
+            assert!(Instant::now() < deadline, "it is waited for without end");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}

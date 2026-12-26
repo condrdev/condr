@@ -285,7 +285,6 @@ fn probe_until_closed(
     state: &Arc<Mutex<RuntimeState>>,
     lifecycle: &Arc<ServerLifecycle>,
 ) {
-    let mut resume_watched = true;
     let mut resume_watch_at = Instant::now();
     // Something waits to be typed at the prompt: an idle Pane's slow probe would miss the
     // moment (ADR 0084).
@@ -314,8 +313,8 @@ fn probe_until_closed(
         RuntimeState::panic_if_injected(state, "probe", pane_id.as_u64());
 
         let now = Instant::now();
-        if resume_watched && now >= resume_watch_at {
-            resume_watched = agents::watch_resume(state, pane_id, instance_id);
+        if now >= resume_watch_at {
+            agents::watch_resume(state, pane_id, instance_id);
             resume_watch_at = now + RESUME_RETRY_INTERVAL;
         }
         // Input is queued at any time, as a run configuration's Run's (ADR 0088).

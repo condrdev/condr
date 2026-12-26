@@ -227,23 +227,18 @@ fn as_typed(resume: &condr_core::AgentResume) -> String {
 }
 
 /// After a resume was typed, from the Pane's probe: one whose Agent has not appeared by
-/// its deadline is reported. Whether it is still watched.
-pub(super) fn watch_resume(
-    state: &Arc<Mutex<RuntimeState>>,
-    pane_id: PaneId,
-    instance_id: u64,
-) -> bool {
+/// its deadline is reported. A terminal may have another later, as when a switch to it is
+/// tried again (ADR 0115).
+pub(super) fn watch_resume(state: &Arc<Mutex<RuntimeState>>, pane_id: PaneId, instance_id: u64) {
     let mut state = state.lock().or_abort();
     if !state.terminal_is_current(pane_id, instance_id) || !state.resume_reserved(pane_id) {
-        return false;
+        return;
     }
     let restoring = &state.agent_control.resumes[&pane_id];
-    if !restoring.submitted || Instant::now() < restoring.deadline {
-        return true;
+    if restoring.submitted && Instant::now() >= restoring.deadline {
+        state.report_resume_failure(pane_id, "agent resume timed out");
+        state.agent_control.resumes.remove(&pane_id);
     }
-    state.report_resume_failure(pane_id, "agent resume timed out");
-    state.agent_control.resumes.remove(&pane_id);
-    false
 }
 
 impl RuntimeState {
@@ -295,6 +290,16 @@ impl RuntimeState {
                 next_check: Instant::now(),
             }),
         );
+    }
+
+    /// As after a resume was typed whose Agent never came.
+    #[cfg(all(test, unix))]
+    pub(super) fn resumed_in_vain(&mut self, pane_id: PaneId) {
+        let restoring = RestoringAgent {
+            deadline: Instant::now(),
+            submitted: true,
+        };
+        self.agent_control.resumes.insert(pane_id, restoring);
     }
 
     /// Whether `pane_id` holds a resume reservation with no Agent running there yet.
