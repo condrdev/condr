@@ -77,25 +77,7 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<ChatView>,
     ) -> Self {
-        let input = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(1, MAX_LINES)
-                .submit_on_enter(true)
-        });
-        let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
-            match event {
-                InputEvent::Change => {
-                    this.composer.recalled = None;
-                    this.sync_completion(cx);
-                    this.draft_changed(cx);
-                }
-                InputEvent::PressEnter { secondary, shift } if *secondary || !shift => {
-                    this.submit(*secondary, window, cx);
-                }
-                _ => {}
-            }
-            cx.notify();
-        });
+        let (input, events) = new_input(window, cx);
         Self {
             input,
             images: Vec::new(),
@@ -112,6 +94,21 @@ impl Composer {
             recalled: None,
             _input: events,
         }
+    }
+
+    /// Its Pane is in `window` now. An input keeps to the window it was made in, and so
+    /// does a subscription; what is on its way into the message goes on.
+    pub(super) fn move_to(&mut self, window: &mut Window, cx: &mut Context<ChatView>) {
+        let before = self.input.read(cx);
+        let (written, cursor) = (before.content(), before.cursor());
+        (self.input, self._input) = new_input(window, cx);
+        self.input.update(cx, |input, cx| {
+            input.set_value(written, window, cx);
+            input.set_selected_range(cursor..cursor, cx);
+        });
+        self.placeholder = SharedString::default();
+        self.completion = None;
+        self.menu = None;
     }
 
     /// What is written, images first, as it would be sent.
@@ -183,6 +180,32 @@ impl Composer {
             input.set_selected_range(end..end, cx);
         });
     }
+}
+
+fn new_input(
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> (Entity<TextareaState>, Subscription) {
+    let input = cx.new(|cx| {
+        TextareaState::new(window, cx)
+            .auto_grow(1, MAX_LINES)
+            .submit_on_enter(true)
+    });
+    let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
+        match event {
+            InputEvent::Change => {
+                this.composer.recalled = None;
+                this.sync_completion(cx);
+                this.draft_changed(cx);
+            }
+            InputEvent::PressEnter { secondary, shift } if *secondary || !shift => {
+                this.submit(*secondary, window, cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    });
+    (input, events)
 }
 
 /// The ids of the pieces in the text: what they are, then the path.

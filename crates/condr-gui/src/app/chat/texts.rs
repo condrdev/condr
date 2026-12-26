@@ -227,11 +227,12 @@ impl Places {
         Self { root, base }
     }
 
-    /// The Chat's directory below the Root Directory, unless it is that.
-    pub(super) fn folder(&self) -> Option<&RelativePath> {
-        self.base
-            .as_deref()
-            .filter(|base| !base.as_str().is_empty())
+    /// The Chat's `directory` unless it is the Root Directory: below that, or whole.
+    pub(super) fn folder<'a>(&'a self, directory: &'a str) -> Option<&'a str> {
+        match &self.base {
+            Some(base) => Some(base.as_str()).filter(|base| !base.is_empty()),
+            None => Some(directory),
+        }
     }
 
     /// `path` as a file of the Workspace, when it is one.
@@ -317,7 +318,7 @@ mod tests {
     fn a_path_is_the_workspaces_file_from_the_chats_directory_or_absolute() {
         let places = Places::new(Path::new("/w/condr"), Path::new("/w/condr/crates/gui"));
         let file = |path| places.file(path).map(|path| path.to_string());
-        assert_eq!(places.folder().unwrap().as_str(), "crates/gui");
+        assert_eq!(places.folder("/w/condr/crates/gui"), Some("crates/gui"));
         assert_eq!(file("src/app.rs").as_deref(), Some("crates/gui/src/app.rs"));
         assert_eq!(file("../core/a.rs").as_deref(), Some("crates/core/a.rs"));
         assert_eq!(file("/w/condr/README.md").as_deref(), Some("README.md"));
@@ -325,9 +326,10 @@ mod tests {
         assert_eq!(file("/etc/passwd"), None);
 
         let root = Places::new(Path::new("/w/condr"), Path::new("/w/condr"));
-        assert_eq!(root.folder(), None);
+        assert_eq!(root.folder("/w/condr"), None);
         // The Chat works outside the Workspace, as a past conversation's may.
         let outside = Places::new(Path::new("/w/condr"), Path::new("/w/other"));
+        assert_eq!(outside.folder("/w/other"), Some("/w/other"));
         assert_eq!(outside.file("a.rs"), None);
         assert_eq!(
             outside.file("/w/condr/a.rs").map(|path| path.to_string()),
@@ -338,7 +340,7 @@ mod tests {
     #[test]
     fn a_windows_servers_paths_are_read_as_its_own() {
         let places = Places::new(Path::new(r"C:\w\condr"), Path::new(r"C:\w\condr\gui"));
-        assert_eq!(places.folder().unwrap().as_str(), "gui");
+        assert_eq!(places.folder(r"C:\w\condr\gui"), Some("gui"));
         assert_eq!(
             places.file(r"C:\w\condr\gui\a.rs").unwrap().as_str(),
             "gui/a.rs"

@@ -3,17 +3,20 @@
 
 mod real;
 
+use super::dock::create_workspace;
 use super::rendering::{deliver_frame, panel_renders, sidebar_renders, workspace_with_a_pane};
 use super::tasks::answered;
 use super::*;
 use crate::app::chat::ChatView;
 use crate::app::chat::sample::{Sample, permission};
+use crate::app::tests::keystroke;
+use crate::app::window_view::WindowScope;
 use condr_core::ChatContent;
 use condr_core::GitChangeStatus;
 use condr_core::chat::{
     ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, EntryStatus,
-    MessagePart, Question, QuestionFormat, RequestAnswer, RequestKind, ToolCategory, ToolDiff,
-    TurnOutcome, diff_stat, parse_unified_diff,
+    MAX_PASTED_TEXT_BYTES, MessagePart, Question, QuestionFormat, RequestAnswer, RequestKind,
+    ToolCategory, ToolDiff, TurnOutcome, diff_stat, parse_unified_diff,
 };
 use condr_core::protocol::{
     Answer, Call, ChatAnswer, ChatRequest, ChatRequestPart, ChatRequestPartQuery, Failure, Request,
@@ -325,6 +328,30 @@ fn an_earlier_page_that_does_not_come_says_why_and_is_asked_for_once() {
     click(window, "chat-earlier-again");
     assert!(page(window).is_some());
     assert!(!shows(window, "chat-earlier-failed"));
+}
+
+/// ADR 0115, "Starting one": an empty Chat says where it is unless that is the Root
+/// Directory, outside the Workspace too.
+#[test]
+fn an_empty_chat_says_where_it_is() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let outside = std::env::temp_dir().join("elsewhere");
+    for (directory, says) in [
+        (empty_root(), false),
+        (empty_root().join("crates"), true),
+        (outside, true),
+    ] {
+        let content = ChatContent::new(AgentKind::Claude, directory.clone());
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| this.put_chat(1, pane, content, window, cx));
+        });
+        assert!(shows(window, "chat-empty"));
+        assert_eq!(shows(window, "chat-folder"), says, "{directory:?}");
+    }
 }
 
 /// A record that cannot be read says why, in the words of who could not.
@@ -783,6 +810,97 @@ fn dropped_images_go_into_the_message_and_other_files_by_their_paths() {
         }),
         "{:?}",
         written(window, &view, pane)
+    );
+}
+
+/// ADR 0043: a Chat that goes to another window takes along what is on its way into its
+/// message, an image that waits for its Device, one being read and a long text pasted.
+#[test]
+fn a_chat_in_another_window_goes_on_with_its_message() {
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("chat-moves");
+    let pictures = ["one.png", "two.png"].map(|name| {
+        let picture = directory.0.join(name);
+        image::RgbaImage::new(4, 4).save(&picture).unwrap();
+        picture
+    });
+    let [one, two] = pictures;
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let (_, tab, pane) = create_workspace(window, &view, &directory);
+    let received = capture_outgoing(window, &view);
+    let chat = show(window, &view, pane, &Sample::new());
+    window.simulate_input("half a thought");
+    let names = |window: &mut VisualTestContext| -> Vec<String> {
+        written(window, &view, pane)
+            .into_iter()
+            .map(|part| match part {
+                MessagePart::Image(image) => image.name.unwrap(),
+                MessagePart::Text(text) => text,
+                other => format!("{other:?}"),
+            })
+            .collect()
+    };
+
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1).unwrap().status = ConnectionStatus::Disconnected;
+            this.attach_dropped_images(1, pane, vec![one], cx);
+        });
+    });
+    assert_eq!(names(window), ["one.png", "half a thought"]);
+    let scope = WindowScope::Tab(1, tab);
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.open_in_new_window(scope, window, cx))
+    });
+    window.run_until_parked();
+    let handle = window
+        .read(|app| view.read(app).window_for(scope))
+        .expect("a window of its own");
+    let mut detached = VisualTestContext::from_window(handle, window);
+    let detached = &mut detached;
+    detached.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1).unwrap().status = ConnectionStatus::Connected;
+            cx.notify();
+        });
+    });
+    draw(detached);
+    detached.update(|window, cx| {
+        let focus = chat.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+    });
+    detached.simulate_input(", whole");
+    let _ = asked(&received);
+    detached.simulate_keystrokes("enter");
+    assert_eq!(
+        asked(&received),
+        [],
+        "the Server has no such Chat to take its image"
+    );
+    assert_eq!(names(detached), ["one.png", "half a thought, whole"]);
+
+    // Both are under way as the window goes.
+    detached.update(|window, cx| {
+        let long = "a line\n".repeat(MAX_PASTED_TEXT_BYTES / 7 + 1);
+        cx.write_to_clipboard(ClipboardItem::new_string(long));
+        view.update(cx, |this, cx| {
+            this.attach_dropped_images(1, pane, vec![two], cx);
+        });
+        window.dispatch_keystroke(keystroke(&format!("{SECONDARY}-v")), cx);
+        view.update(cx, |this, cx| this.bring_back_and_close(window, cx));
+    });
+    assert!(
+        wait_until(window, |window| {
+            draw(window);
+            let names = names(window);
+            names.len() == 5
+                && names[..3] == ["one.png", "two.png", "half a thought, whole"]
+                && names[3].contains("pasted-text.txt")
+        }),
+        "{:?}",
+        names(window)
     );
 }
 

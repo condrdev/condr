@@ -267,7 +267,8 @@ impl ChatView {
     ) -> AnyElement {
         let writing = self.render_writing(window, cx);
         let theme = cx.theme();
-        let folder = self.facts.places.folder().map(|folder| {
+        let folder = self.facts.places.folder(&self.facts.directory);
+        let folder = folder.map(|folder| {
             h_flex()
                 .debug_selector(|| "chat-folder".into())
                 .min_w_0()
@@ -277,7 +278,7 @@ impl ChatView {
                 .text_size(rems(0.8125))
                 .text_color(theme.muted_foreground)
                 .child(Icon::new(Glyph::FolderTree).size_3p5().flex_none())
-                .child(div().min_w_0().truncate().child(folder.to_string()))
+                .child(div().min_w_0().truncate().child(folder.to_owned()))
         });
         v_flex()
             .debug_selector(|| "chat-empty".into())

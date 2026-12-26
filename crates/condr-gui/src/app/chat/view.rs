@@ -196,8 +196,7 @@ impl ChatView {
     pub(super) fn present(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.window != window.window_handle() {
             self.window = window.window_handle();
-            // An input keeps to the window it was made in, and so does a subscription.
-            self.composer = Composer::new(self.composer.draft(cx), window, cx);
+            self.composer.move_to(window, cx);
             self.questions = None;
             self._focus = watch_focus(&self.focus_handle, window, cx);
             cx.notify();
