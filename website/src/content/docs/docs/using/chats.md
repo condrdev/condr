@@ -35,7 +35,7 @@ Hooks and MCP servers configured in a folder run without asking. When a folder h
 
 ## Conversation
 
-- **Steps**: while the Agent works, each edit, command and subagent has a row, and consecutive reads, searches and thoughts share one. Click a row to open its output or diff. When the turn ends, the steps fold into one line above the answer; **Expand All Steps** in the Pane's menu opens them all.
+- **Steps**: while the Agent works, each edit, command and subagent has a row, and consecutive reads, searches and thoughts share one. Click a row to open its output or diff. When the turn ends, the steps fold into one line above the answer; those of a turn that was interrupted, failed or cut off stay open. **Expand All Steps** in the Pane's menu opens them all.
 - **Changed files**: a card after the answer lists the files the turn changed.
 - **To-dos and subagents**: shown beside the conversation in a wide Pane and above the text field in a narrow one.
 - **Scrolling**: the view follows new content while it is at the bottom. After scrolling up, a button leads back down and indicates when the Agent is waiting for an answer.
@@ -53,7 +53,7 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 ## Messages
 
 - **Queuing**: while the Agent works, `Enter` queues the message for the next turn, and `Cmd + Enter` on macOS or `Ctrl + Enter` on Windows and Linux sends it into the current one. Only Claude Code and Codex take a message in the middle of a turn; with the others it waits in the queue. Queued messages are listed above the text field, each with **Send now** and **Take back**. `↑` in an empty field takes back the last queued message, or recalls earlier ones.
-- **Interrupting**: the send button becomes **Interrupt** while the Agent works.
+- **Interrupting**: while the Agent works, press `Esc` in the text field, as in the CLI's own terminal, or click **Interrupt**, which replaces the send button.
 - **Paused queue**: an interrupt, a failed turn or a Server restart pauses the queue without losing messages. **Continue** or a new message resumes it.
 - **Commands**: type `/` to list the Agent's commands and Skills. `/clear` starts a new conversation in the same Pane, and `/model` and `/effort` open their menus.
 - **Files**: type `@` to refer to a file or folder of the Workspace. Files that Git ignores are not listed.
@@ -65,7 +65,9 @@ Mode, model and effort are below the text field. A new Chat follows the CLI's ow
 
 For the Agents that support it, the button in the Pane's header continues the same conversation in a terminal, or a terminal's conversation in a Chat. The Pane keeps its place, name and pin.
 
-- Switching is available while the Agent is idle and nothing is waiting for an answer.
+- Switching is available while the Agent is idle and no request holds it up. A question or a plan that Codex leaves at the end of a turn does not prevent it.
+- A Chat with queued messages stays a Chat until they are sent or taken back, since a terminal has no queue.
+- When the Agent of a Chat left a command running after its turn, Condr lists it and asks before ending it.
 - From a terminal, the Agent must have reported its session ID, which requires its [Hooks](/docs/using/agents/#state-sources-and-hooks). The terminal and its scrollback are closed; when other programs run in it, Condr lists them and asks first.
 - When the other side does not start, the Pane gives the reason and offers to switch back. The conversation is not affected.
 
