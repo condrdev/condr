@@ -502,11 +502,11 @@ private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
   val session = LocalStores.current.session
   var menu by remember { mutableStateOf(false) }
   var closing by remember { mutableStateOf(false) }
-  if (closing) CloseTerminalDialog(ref, pane) { closing = false }
+  if (closing) ClosePaneDialog(ref, pane) { closing = false }
   val agent = pane.agent
   Box {
     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-      CloseTerminalItem {
+      ClosePaneItem(pane.chat) {
         menu = false
         if (pane.runsAgent) closing = true else session.closeTerminal(ref)
       }

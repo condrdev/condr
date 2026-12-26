@@ -95,7 +95,15 @@ cd android
 - `persistence/`：Keystore 包裹的 Device 密钥、Proto DataStore 里的配对列表
 - `demo/`：演示世界与 `DemoClient`，和 iOS 的 `Demo.swift` 一一对应
 - `push/`：通知渠道与 FCM 服务
-- `ui/`：`agents`（首页与 Score）、`devices`、`settings`、`pairing`、`terminal`（Canvas 渲染、键排、输入栏）、`theme`
+- `ui/`：`agents`（首页与 Score）、`devices`、`settings`、`pairing`、`terminal`（Canvas 渲染、键排、输入栏）、`chat`、`theme`
+
+#### Chat
+
+Chat（ADR 0115）的状态在 `model/`：`OpenChat` 是打开着的那一个，`Conversation` 把库给的改动合进行里，`Draft` 与 `Writing` 是没发出去的消息和它的附件，`QuestionForm` 是填到一半的回答，`PastList` 是过去的对话。
+
+`ui/chat/` 里，`ChatPage` 是整页和占满整页的状态，`ConversationList` 是反向的 `LazyColumn`，`Foot` 是正在做的那一行与排队的消息，`Composer`、`Adding`、`RunsWithSheet` 是输入框和它打开的东西，`RequestDock` 与 `QuestionPage` 在输入框的位置回答 Request，`StepsSheet` 是步骤，`Words` 把库的枚举写成文字。
+
+正文不用 `Text`：`Layout.kt` 的 `Layouts` 在后台把块排成小段，`PieceRow` 只画，原因见[手机上的 Chat](../docs/research/chat-phone-text-layout.md)。
 
 ### 文案与语言
 
@@ -109,13 +117,16 @@ cd android
 adb shell am start -n dev.condr.companion/.MainActivity -e scene agents
 adb shell am start -n dev.condr.companion/.MainActivity -e scene agents -e scrub 0:1   # 定住一次 Score 的滑动
 adb shell am start -n dev.condr.companion/.MainActivity -e scene terminal -e focus true
+adb shell am start -n dev.condr.companion/.MainActivity -e scene chat -e chat plan     # 示例 Chat 的一种状态
 ```
+
+`chat` 的状态：`asks`（默认）`edit` `question` `several` `secret` `plan` `long` `working` `answering` `queued` `paused` `done` `text` `failed` `lost` `unconfirmed` `marks` `empty` `trust` `missing` `signin` `old` `held` `gone` `failedstart` `updating`。里面的 Request 能回答，消息能写，哪里都不会发去。
 
 `scan` 在 Android 上只到配对页：扫码是 Google Play services 的系统界面，没有 Play services 的手机只能粘贴链接。
 
 ### 测试
 
-JVM 单测只测纯 Kotlin（`Push` 的登记逻辑对假发送器）。模拟器上的 `connectedDebugAndroidTest` 跑每个演示场景（`ScenesTest`）和终端渲染器对位图的检查（`RendererTest`：格子尺寸、宽字符占两列、选区与光标的颜色）。连真实 Server 的端到端配对测试（`LivePairingTest`）只在给了邀请时才进入运行，它在模拟器上走完配对并看到 Agents 页（App 须未配对，`adb uninstall dev.condr.companion`；模拟器经 `10.0.2.2` 访问宿主机）：
+JVM 单测只测纯 Kotlin：`Push` 的登记逻辑对假发送器，Chat 的状态对假的 `ChatInterface`。模拟器上的 `connectedDebugAndroidTest` 跑每个演示场景（`ScenesTest`）、终端渲染器对位图的检查（`RendererTest`：格子尺寸、宽字符占两列、选区与光标的颜色）和 Chat 的排版（`ChatLayoutTest`：回答变长时只重排变了的段）。连真实 Server 的端到端配对测试（`LivePairingTest`）只在给了邀请时才进入运行，它在模拟器上走完配对并看到 Agents 页（App 须未配对，`adb uninstall dev.condr.companion`；模拟器经 `10.0.2.2` 访问宿主机）：
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest \

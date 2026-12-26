@@ -1,6 +1,7 @@
 package dev.condr.companion
 
 import android.content.Context
+import dev.condr.companion.demo.DemoChatState
 import dev.condr.companion.demo.DemoClient
 import dev.condr.companion.demo.DemoScene
 import dev.condr.companion.demo.DemoWorld
@@ -40,6 +41,10 @@ class Stores(
 ) {
   /** `-e scrub "<device index>:<bar index>"` holds a scrub of the score for review. */
   var scrub: String? = null
+  /** `-e chat <state>` opens the sample Chat in that state. */
+  var shownChat: DemoChatState = DemoChatState.ASKS
+    private set
+
   /** `-e focus true` opens a terminal with its field focused. */
   var focus: Boolean = false
 
@@ -70,17 +75,23 @@ class Stores(
     }
 
     /** A scene for review or a UI test: the demo world, stores that forget between launches. */
-    fun demo(context: Context, scene: DemoScene): Stores {
+    fun demo(
+      context: Context,
+      scene: DemoScene,
+      chat: DemoChatState = DemoChatState.ASKS,
+    ): Stores {
       val preferences = Preferences.ephemeral(context)
       val router = Router()
       // The demo world holds still, its banner and notices too, however slowly a test finds them.
       val alerts = Alerts(bannerLifetimeMillis = null, noticeLifetimeMillis = null)
       val saved = SavedDeviceStore.ephemeral(context)
-      val client = DemoClient(scene)
+      val listener = SessionListener()
+      val client = DemoClient(scene, chat, listener::changed)
       // The lock scene shows the lock, which is off until the owner turns it on.
       if (scene == DemoScene.LOCK) preferences.lockOn = true
       val session =
         Session(client, DemoWorld.FINGERPRINT, saved, alerts, router, context) { DemoWorld.JPDEV }
+      listener.bind { session.refresh() }
       val macmini1 = PaneRef(DemoWorld.MACMINI, 1u)
       when (scene) {
         DemoScene.DEVICES -> router.tab = AppTab.DEVICES
@@ -104,6 +115,8 @@ class Stores(
         }
         DemoScene.QUESTION -> router.agentsPath.add(DeviceRoute.Pane(PaneRef(DemoWorld.JPDEV, 11u)))
         DemoScene.CODEX -> router.agentsPath.add(DeviceRoute.Pane(PaneRef(DemoWorld.MACMINI, 2u)))
+        DemoScene.CHAT ->
+          router.agentsPath.add(DeviceRoute.Pane(PaneRef(DemoWorld.MACMINI, DemoWorld.CHAT)))
         DemoScene.COMPUTER -> router.agentsPath.add(DeviceRoute.Device(DemoWorld.MACMINI))
         DemoScene.CROWD_DEVICE -> router.agentsPath.add(DeviceRoute.Device(DemoWorld.BUILDBOX))
         DemoScene.SHELL -> {
@@ -128,6 +141,7 @@ class Stores(
       val lock =
         AppLock(DemoAuthenticator, paired = scene == DemoScene.LOCK, preferences = preferences)
       return Stores(session, router, preferences, alerts, lock, null, client, scene, context)
+        .apply { shownChat = chat }
     }
   }
 }

@@ -25,8 +25,11 @@ import uniffi.condr_mobile.Folder
 import uniffi.condr_mobile.FolderListing
 import uniffi.condr_mobile.Key
 import uniffi.condr_mobile.Listener
+import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.NewWorkspace
 import uniffi.condr_mobile.PaneView
+import uniffi.condr_mobile.PastConversation
+import uniffi.condr_mobile.PastConversations
 import uniffi.condr_mobile.SavedDevice
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
@@ -79,6 +82,10 @@ class Session(
   var screen: TerminalScreen? by mutableStateOf(null)
     private set
 
+  /** The Chat in the shown Pane, where that is one (ADR 0115). */
+  var chat: OpenChat? by mutableStateOf(null)
+    private set
+
   /** Every Agent's last seen status, to notice the changes worth a banner. */
   private var statuses: Map<PaneRef, AgentStatus>
 
@@ -114,21 +121,21 @@ class Session(
             screen = client.terminal(change.address, change.pane)
           }
         }
-        // The page of a Chat takes its own changes (ADR 0115).
-        is Change.Chat -> Unit
+        is Change.Chat -> chat?.takeIf { it.ref == PaneRef(change.address, change.pane) }?.changed()
       }
     }
     for (event in client.takeEvents()) {
       when (event) {
         is Event.Error -> alerts.report(event.message)
-        is Event.Copied -> copied(event.text)
-        is Event.Clipboard -> copied(event.text)
+        is Event.Copied -> copy(event.text)
+        is Event.Clipboard -> copy(event.text)
       }
     }
     noticeChanges()
   }
 
-  private fun copied(text: String) {
+  /** Onto the phone's clipboard. */
+  fun copy(text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     clipboard.setPrimaryClip(ClipData.newPlainText("Condr", text))
     // From Android 13 on the system confirms a copy itself.
@@ -236,6 +243,8 @@ class Session(
   /** Stops using a Device here; revoking the phone is done on the Device (ADR 0040). */
   fun forget(address: String) {
     if (shown?.address == address) {
+      chat?.leave()
+      chat = null
       shown = null
       screen = null
     }
@@ -291,12 +300,46 @@ class Session(
     worktreeOptions(address, workspace)
   }
 
-  /** Makes the Workspace and returns its terminal, where `agent` starts. */
-  suspend fun createWorkspace(address: String, place: NewWorkspace, agent: String?): PaneRef =
-    PaneRef(address, ask { createWorkspace(address, place, agent, chat = false) })
+  /** Makes the Workspace and returns its Pane, where `agent` starts, in a Chat or a terminal. */
+  suspend fun createWorkspace(
+    address: String,
+    place: NewWorkspace,
+    agent: String?,
+    chat: Boolean,
+  ): PaneRef = PaneRef(address, ask { createWorkspace(address, place, agent, chat) })
 
   suspend fun createTerminal(address: String, workspace: ULong, agent: String?): PaneRef =
     PaneRef(address, ask { createTerminal(address, workspace, agent) })
+
+  suspend fun createChat(address: String, workspace: ULong, agent: String): PaneRef =
+    PaneRef(address, ask { createChat(address, workspace, agent) })
+
+  /** What the Agents' CLIs have recorded, in `workspace`'s folder or on the whole Device. */
+  suspend fun pastConversations(
+    address: String,
+    workspace: ULong?,
+    search: String,
+    after: String?,
+  ): PastConversations = ask { pastConversations(address, workspace, search, after) }
+
+  suspend fun openConversation(
+    address: String,
+    conversation: PastConversation,
+    workspace: ULong,
+    inTerminal: Boolean,
+    here: Boolean,
+  ): PaneRef =
+    PaneRef(address, ask { openConversation(address, conversation, workspace, inTerminal, here) })
+
+  /** Moves the Pane's conversation into a Chat or into a terminal; returns once it is there. */
+  suspend fun switchAgent(ref: PaneRef, toChat: Boolean, endOthers: Boolean) = ask {
+    switchAgent(ref.address, ref.pane, toChat, endOthers)
+  }
+
+  fun cancelSwitch(ref: PaneRef) {
+    client.cancelSwitch(ref.address, ref.pane)
+    refresh()
+  }
 
   suspend fun worktreeRemoval(address: String, workspace: ULong): WorktreeRemoval = ask {
     worktreeRemoval(address, workspace)
@@ -377,6 +420,39 @@ class Session(
       alerts.dismissBanner(ref)
     }
     client.showPane(ref.address, ref.pane, rows, columns, cellWidth, cellHeight)
+  }
+
+  /**
+   * The Pane now on screen is a Chat, which stays open under its own pages and through a rotation
+   * (ADR 0115).
+   */
+  fun showChat(ref: PaneRef, preferences: Preferences) {
+    if (chat?.ref == ref) return
+    chat?.leave()
+    chat = null
+    shown = ref
+    screen = null
+    alerts.dismissBanner(ref)
+    try {
+      chat =
+        OpenChat(
+          ref,
+          client.openChat(ref.address, ref.pane),
+          preferences.draft(ref),
+          keepDraft = { preferences.keepDraft(ref, it) },
+          report = alerts::report,
+        )
+    } catch (failure: MobileException) {
+      failure.message?.let(alerts::report)
+    }
+  }
+
+  fun leaveChat(ref: PaneRef) {
+    if (chat?.ref == ref) {
+      chat?.leave()
+      chat = null
+    }
+    if (shown == ref) shown = null
   }
 
   /** A terminal image's PNG once the library fetched it (ADR 0065). */

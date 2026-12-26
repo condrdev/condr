@@ -6,6 +6,7 @@ import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import dev.condr.companion.demo.DemoChatState
 import dev.condr.companion.demo.DemoScene
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -22,11 +23,11 @@ class CompanionApplication : Application() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   /** The stores for the scene the Activity was launched into, or the real ones. */
-  fun stores(scene: DemoScene?): Stores {
+  fun stores(scene: DemoScene?, chat: DemoChatState = DemoChatState.ASKS): Stores {
     val current = stores
-    if (current != null && current.scene == scene) return current
+    if (current != null && current.scene == scene && current.shownChat == chat) return current
     current?.client?.shutdown()
-    val built = if (scene == null) Stores.make(this) else Stores.demo(this, scene)
+    val built = if (scene == null) Stores.make(this) else Stores.demo(this, scene, chat)
     stores = built
     return built
   }

@@ -1,0 +1,991 @@
+package dev.condr.companion.demo
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import dev.condr.companion.model.fileName
+import java.io.ByteArrayOutputStream
+import uniffi.condr_mobile.AgentStatus
+import uniffi.condr_mobile.ChangedFile
+import uniffi.condr_mobile.Chat
+import uniffi.condr_mobile.ChatAnswer
+import uniffi.condr_mobile.ChatBlock
+import uniffi.condr_mobile.ChatBlockContent
+import uniffi.condr_mobile.ChatChanges
+import uniffi.condr_mobile.ChatChoice
+import uniffi.condr_mobile.ChatColumn
+import uniffi.condr_mobile.ChatCommand
+import uniffi.condr_mobile.ChatContext
+import uniffi.condr_mobile.ChatDiff
+import uniffi.condr_mobile.ChatDiffLine
+import uniffi.condr_mobile.ChatDiffLineKind
+import uniffi.condr_mobile.ChatDoing
+import uniffi.condr_mobile.ChatEarlier
+import uniffi.condr_mobile.ChatFile
+import uniffi.condr_mobile.ChatImage
+import uniffi.condr_mobile.ChatInset
+import uniffi.condr_mobile.ChatListMarker
+import uniffi.condr_mobile.ChatMarker
+import uniffi.condr_mobile.ChatModelChoice
+import uniffi.condr_mobile.ChatNow
+import uniffi.condr_mobile.ChatOffer
+import uniffi.condr_mobile.ChatOption
+import uniffi.condr_mobile.ChatOptionMeaning
+import uniffi.condr_mobile.ChatOrigin
+import uniffi.condr_mobile.ChatPart
+import uniffi.condr_mobile.ChatPause
+import uniffi.condr_mobile.ChatPhase
+import uniffi.condr_mobile.ChatProblem
+import uniffi.condr_mobile.ChatQuestion
+import uniffi.condr_mobile.ChatQuestionFormat
+import uniffi.condr_mobile.ChatQuestionOption
+import uniffi.condr_mobile.ChatQueue
+import uniffi.condr_mobile.ChatQueued
+import uniffi.condr_mobile.ChatRequest
+import uniffi.condr_mobile.ChatRequestContent
+import uniffi.condr_mobile.ChatRow
+import uniffi.condr_mobile.ChatRowContent
+import uniffi.condr_mobile.ChatRule
+import uniffi.condr_mobile.ChatRuleReach
+import uniffi.condr_mobile.ChatSender
+import uniffi.condr_mobile.ChatSenderKind
+import uniffi.condr_mobile.ChatSent
+import uniffi.condr_mobile.ChatStep
+import uniffi.condr_mobile.ChatStepContent
+import uniffi.condr_mobile.ChatStepKind
+import uniffi.condr_mobile.ChatStepStatus
+import uniffi.condr_mobile.ChatSteps
+import uniffi.condr_mobile.ChatTodo
+import uniffi.condr_mobile.ChatTodoStatus
+import uniffi.condr_mobile.ChatTurn
+import uniffi.condr_mobile.FileChange
+import uniffi.condr_mobile.NoHandle
+import uniffi.condr_mobile.RichText
+import uniffi.condr_mobile.TextSpan
+import uniffi.condr_mobile.TextStyle
+import uniffi.condr_mobile.TurnOutcome
+
+/** What `-e chat <state>` shows in the sample Chat, for design review and the UI tests. */
+enum class DemoChatState(val id: String) {
+  /** Waits for a command to be allowed, then asks a question, then shows its plan. */
+  ASKS("asks"),
+  EDIT("edit"),
+  QUESTION("question"),
+  SEVERAL("several"),
+  SECRET("secret"),
+  PLAN("plan"),
+  LONG("long"),
+  WORKING("working"),
+  ANSWERING("answering"),
+  QUEUED("queued"),
+  PAUSED("paused"),
+  DONE("done"),
+  TEXT("text"),
+  FAILED("failed"),
+  LOST("lost"),
+  UNCONFIRMED("unconfirmed"),
+  MARKS("marks"),
+  EMPTY("empty"),
+  TRUST("trust"),
+  MISSING("missing"),
+  SIGNIN("signin"),
+  OLD("old"),
+  HELD("held"),
+  GONE("gone"),
+  FAILED_START("failedstart"),
+  UPDATING("updating");
+
+  companion object {
+    fun named(id: String?): DemoChatState = entries.firstOrNull { it.id == id } ?: ASKS
+  }
+}
+
+/**
+ * The sample Chat: what is asked in it can be answered and what is written shows, and none of it
+ * goes anywhere. `changed` hears that there is something to take, and what the Agent does by now.
+ */
+class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit) : Chat(NoHandle) {
+  private val lock = Any()
+  private val state = DemoTalk.state(shown)
+
+  val status: AgentStatus
+    get() =
+      synchronized(lock) {
+        val phase = state.now.phase
+        when {
+          state.requests.isNotEmpty() -> AgentStatus.BLOCKED
+          state.now.turn != null -> AgentStatus.WORKING
+          phase is ChatPhase.Problem ->
+            if (phase.kind == ChatProblem.FOLDER_NOT_TRUSTED) AgentStatus.BLOCKED
+            else AgentStatus.ERROR
+          (state.rows.lastOrNull()?.content as? ChatRowContent.Outcome)?.outcome ==
+            TurnOutcome.FAILED -> AgentStatus.ERROR
+          else -> AgentStatus.IDLE
+        }
+      }
+
+  private fun <T> change(change: DemoTalk.State.() -> T): T {
+    val answer = synchronized(lock) { state.change() }
+    changed(status)
+    return answer
+  }
+
+  // What there is
+
+  override fun take(): ChatChanges =
+    synchronized(lock) {
+      ChatChanges(
+        order = state.rows.map { it.id },
+        rows = state.rows.toList(),
+        grown = emptyList(),
+        now = state.now,
+        queue = state.queue,
+        requests = state.requests,
+        offer = DemoTalk.offer,
+        steps = listOf("now", "then"),
+      )
+    }
+
+  override fun steps(turn: String): ChatSteps =
+    synchronized(lock) {
+      val running = turn == "now" && state.now.turn != null
+      val steps = if (running) state.steps else DemoTalk.past
+      ChatSteps(
+        running,
+        DemoTalk.start,
+        if (running) null else DemoTalk.start + 192_000u,
+        steps.count { it.kind != ChatStepKind.TODO }.toUInt(),
+        steps,
+      )
+    }
+
+  override fun step(id: String): ChatStepContent? {
+    val step =
+      synchronized(lock) { (DemoTalk.past + state.steps).firstOrNull { it.id == id } }
+        ?: return null
+    return DemoTalk.whole(step)
+  }
+
+  override fun changedFile(turn: String, path: String): List<ChatDiff> = listOf(DemoTalk.diff(path))
+
+  override fun text(row: String): String? =
+    synchronized(lock) {
+      when (val content = state.rows.firstOrNull { it.id == row }?.content) {
+        is ChatRowContent.Message ->
+          content.parts.filterIsInstance<ChatPart.Text>().joinToString("") { it.text }
+        is ChatRowContent.Answer -> content.blocks.joinToString("\n\n") { it.plain() }
+        else -> null
+      }
+    }
+
+  override fun image(id: String): ByteArray {
+    synchronized(lock) { state.images[id] }
+      ?.let {
+        return it
+      }
+    val picture = Bitmap.createBitmap(900, 700, Bitmap.Config.ARGB_8888)
+    val paint =
+      Paint().apply {
+        shader =
+          LinearGradient(
+            0f,
+            0f,
+            900f,
+            700f,
+            0xFF5856D6.toInt(),
+            0xFF30B0C7.toInt(),
+            Shader.TileMode.CLAMP,
+          )
+      }
+    Canvas(picture).drawPaint(paint)
+    return ByteArrayOutputStream()
+      .also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+      .toByteArray()
+  }
+
+  // What is done to it
+
+  override fun answer(request: String, answer: ChatAnswer) = change {
+    if (requests.firstOrNull()?.id != request) return@change
+    // What is refused leads nowhere, but a question put aside does.
+    if (answer is ChatAnswer.Deny || (answer as? ChatAnswer.Option)?.id == "no")
+      if (request != "question") next = emptyList()
+    requests = next.take(1)
+    next = next.drop(1)
+    if (requests.isEmpty()) finish()
+  }
+
+  override fun wholeRequest(request: String) {}
+
+  override fun send(parts: List<ChatPart>, steer: Boolean): ChatSent = change {
+    if (now.turn != null && !steer) {
+      count += 1
+      queue =
+        queue.copy(
+          messages =
+            queue.messages + ChatQueued("queued$count", parts, cut = false, null, command = false),
+        )
+      return@change ChatSent.Queued((queue.messages.size - 1).toUInt())
+    }
+    receive(parts)
+    ChatSent.Delivered
+  }
+
+  override fun takeBack(message: String): List<ChatPart> = change {
+    unqueue(message)?.parts ?: emptyList()
+  }
+
+  override fun sendNow(message: String): Unit = change {
+    unqueue(message)?.let { add(DemoTalk.message(it.parts)) }
+  }
+
+  override fun sendAgain(message: String): ChatSent = change {
+    rows.replaceAll { row ->
+      val content = row.content
+      if (content is ChatRowContent.Message && content.unconfirmed)
+        row.copy(content = content.copy(unconfirmed = false))
+      else row
+    }
+    ChatSent.Delivered
+  }
+
+  override fun interrupt() = change {
+    now = now.copy(turn = null, steers = false, switches = true)
+    requests = emptyList()
+    next = emptyList()
+    add(ChatRowContent.Outcome(TurnOutcome.INTERRUPTED, null, false, false))
+    if (queue.messages.isNotEmpty())
+      queue = queue.copy(paused = ChatPause.INTERRUPTED, goesOn = true)
+  }
+
+  override fun goOn() = change {
+    now = now.copy(phase = ChatPhase.Ready)
+    rows.replaceAll { row ->
+      val content = row.content
+      if (content is ChatRowContent.Outcome) row.copy(content = content.copy(goesOn = false))
+      else row
+    }
+    val waiting = queue.messages
+    queue = ChatQueue(emptyList(), null, false)
+    waiting.forEach { receive(it.parts) }
+  }
+
+  override fun trustFolder() = change { now = now.copy(phase = ChatPhase.Ready) }
+
+  override fun setAgent(agent: String) {}
+
+  override fun setMode(mode: String) = change { now = now.copy(mode = mode) }
+
+  override fun setModel(model: String) = change { now = now.copy(model = model) }
+
+  override fun setEffort(effort: String) = change { now = now.copy(effort = effort) }
+
+  override fun loadEarlier() {}
+
+  override fun leave() {}
+
+  override fun searchFiles(query: String): List<ChatFile> =
+    listOf(
+        ChatFile("crates/condr-gui/src/app/preview_pane.rs", false),
+        ChatFile("crates/condr-gui/src/app/diff_pane.rs", false),
+        ChatFile("crates/condr-client/src", true),
+        ChatFile("docs/code-organization.md", false),
+      )
+      .filter { it.path.contains(query, ignoreCase = true) }
+
+  override fun uploadImage(image: ByteArray, mime: String, name: String?): ChatPart =
+    synchronized(lock) {
+      state.count += 1
+      val id = "image${state.count}"
+      state.images[id] = image
+      ChatPart.Image(ChatImage(id, mime, name, image.size.toULong()))
+    }
+
+  override fun uploadFile(path: String): ChatPart =
+    ChatPart.File("~/project/condr/.condr/drops/${fileName(path)}")
+}
+
+private fun ChatBlock.plain(): String =
+  when (val content = content) {
+    is ChatBlockContent.Paragraph -> content.text.text
+    is ChatBlockContent.Heading -> content.text.text
+    is ChatBlockContent.Code -> content.text
+    is ChatBlockContent.Table ->
+      (listOf(content.header) + content.rows).joinToString("\n") { row ->
+        row.joinToString("\t") { it.text }
+      }
+    is ChatBlockContent.Rule -> "---"
+  }
+
+/** What is said in the sample Chat, as iOS's `DemoChat.swift` has it. */
+internal object DemoTalk {
+  val start: ULong = (System.currentTimeMillis() - 240_000).toULong()
+
+  class State(var now: ChatNow) {
+    val rows = ArrayList<ChatRow>()
+    var queue = ChatQueue(emptyList(), null, false)
+    var requests: List<ChatRequest> = emptyList()
+
+    /** What it asks once those are answered. */
+    var next: List<ChatRequest> = emptyList()
+    var steps: List<ChatStep> = emptyList()
+    val images = HashMap<String, ByteArray>()
+    var count = 0
+
+    fun add(content: ChatRowContent) {
+      count += 1
+      rows.add(ChatRow("row$count", content))
+    }
+
+    fun unqueue(message: String): ChatQueued? {
+      val queued = queue.messages.firstOrNull { it.id == message }
+      queue = queue.copy(messages = queue.messages.filter { it.id != message })
+      return queued
+    }
+
+    fun receive(parts: List<ChatPart>) {
+      now = now.copy(empty = false)
+      add(message(parts))
+      add(
+        answer(
+          text("This is sample data, so nothing was sent. Pair a computer to start a chat."),
+        ),
+      )
+    }
+
+    /** What it was doing is done. */
+    fun finish() {
+      now = now.copy(turn = null, steers = false, switches = true)
+      add(took)
+      add(result)
+      add(changes)
+    }
+  }
+
+  private fun now(phase: ChatPhase = ChatPhase.Ready, empty: Boolean = false) =
+    ChatNow(
+      updating = false,
+      ended = null,
+      empty = empty,
+      earlier = ChatEarlier.Nothing,
+      phase = phase,
+      turn = null,
+      todo = emptyList(),
+      subagents = emptyList(),
+      mode = "edits",
+      model = "large",
+      effort = "high",
+      context = if (empty) null else ChatContext(44_000u, 200_000u),
+      steers = false,
+      switches = !empty,
+      takesImages = true,
+    )
+
+  val offer: ChatOffer =
+    ChatOffer(
+      modes =
+        listOf(
+          ChatChoice("ask", "Ask before edits", null),
+          ChatChoice("edits", "Accept edits", null),
+          ChatChoice("plan", "Plan", null),
+        ),
+      models =
+        listOf("Large" to "For hard problems", "Small" to "For quick answers").map { (name, about)
+          ->
+          ChatModelChoice(
+            name.lowercase(),
+            name,
+            about,
+            listOf("Low", "Medium", "High").map { ChatChoice(it.lowercase(), it, null) },
+            takesImages = true,
+          )
+        },
+      commands =
+        listOf(
+          ChatCommand("review", "Review the changes in this branch", "[pull request]", false),
+          ChatCommand("compact", "Shorten the conversation so far", "[instructions]", false),
+          ChatCommand("clear", null, null, true),
+          ChatCommand("model", null, null, true),
+          ChatCommand("effort", null, null, true),
+        ),
+      compacts = true,
+    )
+
+  private val todo =
+    listOf(
+      ChatTodo("Find where the content is dropped", ChatTodoStatus.COMPLETED),
+      ChatTodo("Keep it until the new one is here", ChatTodoStatus.COMPLETED),
+      ChatTodo("Do the same in the Diff Pane", ChatTodoStatus.RUNNING),
+      ChatTodo("Add a test for a reconnect", ChatTodoStatus.PENDING),
+      ChatTodo("Run clippy", ChatTodoStatus.PENDING),
+    )
+
+  private fun step(
+    id: String,
+    kind: ChatStepKind,
+    title: String,
+    seconds: Int = 0,
+    status: ChatStepStatus = ChatStepStatus.COMPLETED,
+    added: Int = 0,
+    deleted: Int = 0,
+    exit: Int? = null,
+  ) =
+    ChatStep(
+      id,
+      kind,
+      "",
+      title,
+      status,
+      start,
+      if (status == ChatStepStatus.RUNNING) null else start + (seconds * 1000).toULong(),
+      added.toUInt(),
+      deleted.toUInt(),
+      exit,
+      null,
+    )
+
+  val past: List<ChatStep> =
+    listOf(
+      step("thought", ChatStepKind.THOUGHT, "", 4),
+      step("read", ChatStepKind.READ, "crates/condr-gui/src/app/preview_pane.rs"),
+      step(
+        "edit",
+        ChatStepKind.EDIT,
+        "crates/condr-gui/src/app/preview_pane.rs",
+        added = 3,
+        deleted = 2,
+      ),
+      step("agent", ChatStepKind.SUBAGENT, "Check the other Panes", 38),
+      step("test", ChatStepKind.RUN, "cargo test -p condr-gui preview_pane", 24, exit = 0),
+      step(
+        "edit2",
+        ChatStepKind.EDIT,
+        "crates/condr-gui/src/app/diff_pane.rs",
+        added = 2,
+        deleted = 1,
+      ),
+      step(
+        "clippy",
+        ChatStepKind.RUN,
+        "cargo clippy --all-targets",
+        11,
+        ChatStepStatus.FAILED,
+        exit = 101,
+      ),
+      step("clippy2", ChatStepKind.RUN, "cargo clippy --all-targets", 9, exit = 0),
+    )
+
+  private val running =
+    step(
+      "running",
+      ChatStepKind.RUN,
+      "cargo test -p condr-gui preview_pane",
+      status = ChatStepStatus.RUNNING,
+    )
+
+  fun whole(step: ChatStep): ChatStepContent {
+    val content =
+      ChatStepContent(
+        step,
+        blocks = emptyList(),
+        input = "",
+        output = "",
+        diffs = emptyList(),
+        images = emptyList(),
+        todo = emptyList(),
+        request = null,
+        steps = emptyList(),
+        cut = null,
+      )
+    return when (step.kind) {
+      ChatStepKind.THOUGHT ->
+        content.copy(
+          blocks =
+            listOf(
+              text(
+                "The Pane drops its content as soon as a Bootstrap comes and draws the new one a moment later. Keeping the old content until then should be enough.",
+              ),
+            ),
+        )
+      ChatStepKind.EDIT -> content.copy(diffs = listOf(diff(step.title)))
+      ChatStepKind.RUN ->
+        content.copy(
+          input = step.title,
+          output =
+            if (step.exitCode == 101)
+              "error: unused variable: `resumed`\n  --> crates/condr-client/src/model.rs:88:13\n"
+            else
+              """
+              running 4 tests
+              test preview_pane::tests::keeps_scroll_after_replace ... ok
+              test preview_pane::tests::marks_stale_on_reconnect ... ok
+              test preview_pane::tests::drops_stale_after_answer ... ok
+              test preview_pane::tests::shows_images_from_server ... ok
+
+              test result: ok. 4 passed; 0 failed; finished in 0.41s
+              """
+                .trimIndent(),
+        )
+      ChatStepKind.SUBAGENT ->
+        content.copy(
+          input = "Look for other Panes that clear their content on a Bootstrap.",
+          steps = past.subList(1, 3),
+        )
+      else -> content.copy(input = step.title)
+    }
+  }
+
+  fun diff(path: String): ChatDiff {
+    val lines =
+      listOf(
+        ChatDiffLineKind.CONTEXT to "    pub fn apply_bootstrap(&mut self, bootstrap: Bootstrap) {",
+        ChatDiffLineKind.REMOVED to "        self.sequence = bootstrap.sequence;",
+        ChatDiffLineKind.REMOVED to "        self.content.clear();",
+        ChatDiffLineKind.ADDED to "        let resumed = self.epoch == Some(bootstrap.epoch);",
+        ChatDiffLineKind.ADDED to "        self.sequence = bootstrap.sequence;",
+        ChatDiffLineKind.ADDED to "        self.content.stale = resumed;",
+        ChatDiffLineKind.CONTEXT to "        self.session = Some(bootstrap.session);",
+        ChatDiffLineKind.GAP to "",
+        ChatDiffLineKind.CONTEXT to "    }",
+      )
+    return ChatDiff(
+      ChangedFile(path, FileChange.MODIFIED, 3u, 2u),
+      null,
+      lines.mapIndexed { index, (kind, text) ->
+        ChatDiffLine(kind, (index + 84).toUInt(), (index + 84).toUInt(), text)
+      },
+    )
+  }
+
+  // Text
+
+  /** `text` with its `code` and **bold** parts. */
+  private fun rich(text: String): RichText {
+    val plain = StringBuilder()
+    val spans = ArrayList<TextSpan>()
+    text.split('`').forEachIndexed { index, part ->
+      val code = index % 2 == 1
+      val pieces = if (code) listOf(part) else part.split("**")
+      pieces.forEachIndexed { inner, piece ->
+        val from = plain.length.toUInt()
+        plain.append(piece)
+        val style = if (code) TextStyle.Code else if (inner % 2 == 1) TextStyle.Bold else null
+        if (style != null) spans.add(TextSpan(from, plain.length.toUInt(), style))
+      }
+    }
+    return RichText(plain.toString(), spans)
+  }
+
+  private fun block(
+    id: Int,
+    content: ChatBlockContent,
+    insets: List<ChatInset> = emptyList(),
+    marker: ChatListMarker? = null,
+  ) = ChatBlock(id.toUInt(), insets, marker, content)
+
+  private fun text(words: String, id: Int = 0) = block(id, ChatBlockContent.Paragraph(rich(words)))
+
+  private fun heading(words: String, id: Int, level: Int = 3) =
+    block(id, ChatBlockContent.Heading(level.toUByte(), rich(words)))
+
+  private fun item(
+    words: String,
+    id: Int,
+    marker: ChatListMarker = ChatListMarker.Bullet,
+    depth: Int = 1,
+  ) = block(id, ChatBlockContent.Paragraph(rich(words)), List(depth) { ChatInset.LIST }, marker)
+
+  private fun answer(vararg blocks: ChatBlock, cut: ULong? = null) =
+    ChatRowContent.Answer(blocks.toList(), false, cut)
+
+  fun message(
+    parts: List<ChatPart>,
+    sender: ChatSender? = null,
+    unconfirmed: Boolean = false,
+  ) = ChatRowContent.Message("message", parts, sender, start, false, unconfirmed)
+
+  private val took: ChatRowContent =
+    ChatRowContent.Steps("then", past.size.toUInt(), start, start + 192_000u)
+
+  private val result: ChatRowContent =
+    answer(
+      text("Fixed. The Pane no longer flickers when it connects again."),
+      item(
+        "The Preview Pane marks its content as stale and keeps it, scroll position and all, until the new one is here.",
+        1,
+      ),
+      item("The Diff Pane was written the same way, so I changed it too.", 2),
+      item("A new test, `marks_stale_on_reconnect`, covers both.", 3),
+      text("All tests and clippy pass. I did not run it on Windows.", 4),
+    )
+
+  private val changes: ChatRowContent =
+    ChatRowContent.Files(
+      "then",
+      listOf(
+        ChangedFile("crates/condr-gui/src/app/preview_pane.rs", FileChange.MODIFIED, 3u, 2u),
+        ChangedFile("crates/condr-gui/src/app/diff_pane.rs", FileChange.MODIFIED, 2u, 1u),
+      ),
+      5u,
+      3u,
+    )
+
+  // Requests
+
+  private fun request(id: String, content: ChatRequestContent) =
+    ChatRequest(id, content, blocking = true, whole = true)
+
+  private val yes = ChatOption("yes", ChatOptionMeaning.ALLOW_ONCE, null, null)
+  private val no = ChatOption("no", ChatOptionMeaning.DENY_ONCE, null, null)
+
+  private val push =
+    request(
+      "push",
+      ChatRequestContent.Permission(
+        ChatStepKind.RUN,
+        "Bash",
+        "Push the branch",
+        null,
+        "git push origin preview-reconnect",
+        emptyList(),
+        listOf(
+          yes,
+          ChatOption(
+            "always",
+            ChatOptionMeaning.ALLOW_ALWAYS,
+            null,
+            ChatRule("git push origin:*", ChatRuleReach.FOLDER, true),
+          ),
+          no,
+        ),
+      ),
+    )
+
+  private val edit =
+    request(
+      "edit",
+      ChatRequestContent.Permission(
+        ChatStepKind.EDIT,
+        "Edit",
+        "crates/condr-client/src/model.rs",
+        null,
+        "",
+        listOf(diff("crates/condr-client/src/model.rs")),
+        listOf(
+          yes,
+          ChatOption(
+            "mode",
+            ChatOptionMeaning.ALLOW_ALWAYS,
+            "Allow all edits in this conversation",
+            null,
+          ),
+          no,
+        ),
+      ),
+    )
+
+  private val long =
+    request(
+      "long",
+      ChatRequestContent.Permission(
+        ChatStepKind.RUN,
+        "Bash",
+        "Try the change on every platform",
+        "It runs outside the sandbox",
+        (1..40).joinToString(" &&\n") {
+          "cargo test -p condr-gui preview_pane::case_$it --release"
+        },
+        emptyList(),
+        listOf(yes, no),
+      ),
+    )
+
+  private fun question(
+    id: String,
+    text: String,
+    options: List<Pair<String, String?>>,
+    multiple: Boolean = false,
+    secret: Boolean = false,
+    required: Boolean = false,
+  ) =
+    ChatQuestion(
+      id,
+      null,
+      text,
+      options.map { (label, about) -> ChatQuestionOption(label, label, about, emptyList()) },
+      multiple,
+      ownWords = true,
+      ChatQuestionFormat.TEXT,
+      secret,
+      required,
+    )
+
+  private val stale =
+    question(
+      "stale",
+      "How should stale content look?",
+      listOf(
+        "As it always does" to "It lasts less than a second (recommended)",
+        "Dimmed" to "As a terminal does while it is disconnected",
+        "With a spinner in the title" to "One more state to draw",
+      ),
+    )
+
+  private val panes =
+    question(
+      "panes",
+      "Which other Panes should do the same?",
+      listOf("Diff" to null, "Git Graph" to null, "Files" to null),
+      multiple = true,
+    )
+
+  private fun questions(vararg questions: ChatQuestion, message: String? = null) =
+    request("question", ChatRequestContent.Question(message, questions.toList()))
+
+  private val plan =
+    request(
+      "plan",
+      ChatRequestContent.Plan(
+        listOf(
+          heading("No flicker on a reconnect", 0),
+          item("`preview_pane.rs`: mark the content as stale on a Bootstrap, do not clear it.", 1),
+          item("`diff_pane.rs`: the same.", 2),
+          item(
+            "Test: disconnect, connect again, and the old content stays until the new one comes.",
+            3,
+          ),
+          heading("Left out", 4),
+          item("No change to the protocol, no new request.", 5),
+        ),
+        listOf(yes, ChatOption("edits", ChatOptionMeaning.ALLOW_WITH_EDITS, null, null), no),
+      ),
+    )
+
+  // The states
+
+  /** The conversation so far, whose last Turn goes on. */
+  private fun working(doing: ChatDoing = ChatDoing.Step(running)): State {
+    val state = State(now())
+    state.add(
+      message(
+        listOf(ChatPart.Text("The Preview Pane flickers when a Device connects again. Why?")),
+      ),
+    )
+    state.add(ChatRowContent.Steps("then", 2u, start, start + 21_000u))
+    state.add(
+      answer(
+        text("A Bootstrap clears the Pane before its new content is here:"),
+        block(
+          1,
+          ChatBlockContent.Code(
+            "rust",
+            "fn settle_bootstrap(&mut self, key: ConnectionKey) {\n    self.preview.clear();           // the old content goes\n    self.request_preview(key, cx);  // the new one comes later\n}\n",
+          ),
+        ),
+        text("There are two ways out:", 2),
+        item(
+          "**Keep the old content**, marked as stale, until the new one is here. The scroll position stays too.",
+          3,
+        ),
+        item("Show a placeholder. That is simpler, but it still flickers.", 4),
+        text("I suggest the first.", 5),
+      ),
+    )
+    state.add(
+      message(
+        listOf(
+          ChatPart.Image(ChatImage("sample", "image/png", "flicker.png", 8_000u)),
+          ChatPart.Text("Do the first, and add a test while you are at it."),
+        ),
+      ),
+    )
+    state.add(
+      answer(
+        text(
+          "The old content now stays until the new one is here. I am writing the test, and have a subagent look at the other viewers.",
+        ),
+      ),
+    )
+    state.now =
+      state.now.copy(
+        turn = ChatTurn("now", start, 3u, doing),
+        todo = todo,
+        steers = true,
+        switches = false,
+      )
+    state.steps = past.take(4) + running
+    return state
+  }
+
+  private fun asking(vararg requests: ChatRequest): State {
+    val state = working()
+    state.now = state.now.copy(steers = false)
+    state.requests = requests.take(1)
+    state.next = requests.drop(1)
+    return state
+  }
+
+  private fun ended(vararg rows: ChatRowContent): State {
+    val state = working()
+    state.now = state.now.copy(turn = null, steers = false, switches = true)
+    rows.forEach(state::add)
+    return state
+  }
+
+  private fun trouble(
+    kind: ChatProblem,
+    message: String = "",
+    needed: String? = null,
+    found: String? = null,
+    pane: ULong? = null,
+  ) = ChatPhase.Problem(kind, message, needed, found, pane)
+
+  private fun outcome(
+    outcome: TurnOutcome,
+    detail: String? = null,
+    byRestart: Boolean = false,
+    goesOn: Boolean = false,
+  ) = ChatRowContent.Outcome(outcome, detail, byRestart, goesOn)
+
+  private fun marker(kind: ChatMarker, text: String = "", by: ChatSender? = null) =
+    ChatRowContent.Marker(kind, text, by)
+
+  private fun empty(phase: ChatPhase) = State(now(phase, empty = true))
+
+  private fun troubled(phase: ChatPhase): State {
+    val state = ended(took, result)
+    state.now = state.now.copy(phase = phase)
+    return state
+  }
+
+  private fun queued(paused: Boolean): State {
+    val state = if (paused) ended(outcome(TurnOutcome.INTERRUPTED)) else working()
+    state.queue =
+      ChatQueue(
+        listOf(
+          ChatQueued(
+            "a",
+            listOf(ChatPart.Text("Once the tests pass, commit it with a clear message")),
+            false,
+            null,
+            false,
+          ),
+          ChatQueued(
+            "b",
+            listOf(ChatPart.Text("Then have a look at the Team log")),
+            false,
+            ChatSender(ChatSenderKind.AGENT, "reviewer", ChatOrigin.CLI),
+            false,
+          ),
+        ),
+        if (paused) ChatPause.INTERRUPTED else null,
+        paused,
+      )
+    return state
+  }
+
+  fun state(shown: DemoChatState): State =
+    when (shown) {
+      DemoChatState.ASKS -> asking(push, questions(stale), plan)
+      DemoChatState.EDIT -> asking(edit)
+      DemoChatState.LONG -> asking(long)
+      DemoChatState.QUESTION -> asking(questions(stale))
+      DemoChatState.SEVERAL -> asking(questions(stale, panes))
+      DemoChatState.SECRET ->
+        asking(
+          questions(
+            question("token", "Access token", emptyList(), secret = true, required = true),
+            message = "The registry asks who you are.",
+          ),
+        )
+      DemoChatState.PLAN -> asking(plan)
+      DemoChatState.WORKING -> working()
+      DemoChatState.ANSWERING -> working(ChatDoing.Answering)
+      DemoChatState.QUEUED -> queued(paused = false)
+      DemoChatState.PAUSED -> queued(paused = true)
+      DemoChatState.DONE ->
+        ended(took, result, changes).also { it.now = it.now.copy(earlier = ChatEarlier.Dropped) }
+      DemoChatState.TEXT -> ended(everyText)
+      DemoChatState.FAILED ->
+        ended(took, outcome(TurnOutcome.FAILED, "API Error: 529 Overloaded", goesOn = true))
+      DemoChatState.LOST -> ended(took, outcome(TurnOutcome.LOST, byRestart = true, goesOn = true))
+      DemoChatState.UNCONFIRMED ->
+        ended(message(listOf(ChatPart.Text("And check the Diff Pane too")), unconfirmed = true))
+      DemoChatState.MARKS ->
+        ended(
+          marker(ChatMarker.COMPACTED),
+          marker(
+            ChatMarker.MODE_CHANGED,
+            "plan",
+            ChatSender(ChatSenderKind.USER, null, ChatOrigin.CLI),
+          ),
+          message(
+            listOf(ChatPart.Text("The tests on Linux pass now.")),
+            ChatSender(ChatSenderKind.AGENT, "tester", ChatOrigin.CLI),
+          ),
+          marker(ChatMarker.MODEL_CHANGED, "Small"),
+          marker(ChatMarker.PROCESS_LOST),
+          ChatRowContent.Unknown("holographic_note"),
+          ChatRowContent.Unsupported("mcp/elicit: choose a colour"),
+        )
+      DemoChatState.EMPTY -> empty(ChatPhase.Ready)
+      DemoChatState.TRUST -> empty(trouble(ChatProblem.FOLDER_NOT_TRUSTED))
+      DemoChatState.MISSING -> empty(trouble(ChatProblem.NOT_INSTALLED))
+      DemoChatState.SIGNIN -> empty(trouble(ChatProblem.NOT_SIGNED_IN, "Run /login in a terminal"))
+      DemoChatState.OLD -> empty(trouble(ChatProblem.TOO_OLD, needed = "2.1.0", found = "1.9.3"))
+      DemoChatState.HELD -> troubled(trouble(ChatProblem.HELD_ELSEWHERE, pane = 1u))
+      DemoChatState.GONE -> troubled(trouble(ChatProblem.CONVERSATION_GONE))
+      DemoChatState.FAILED_START ->
+        State(
+          now(trouble(ChatProblem.START_FAILED, "The process ended at once with exit code 1")),
+        )
+      DemoChatState.UPDATING -> working().also { it.now = it.now.copy(updating = true) }
+    }
+
+  /** One of each block an answer can have. */
+  private val everyText: ChatRowContent =
+    answer(
+      heading("What changed", 0, level = 1),
+      block(
+        1,
+        ChatBlockContent.Paragraph(
+          RichText(
+            "See the pull request, not the old notes, for 断开重连 in detail.",
+            listOf(
+              TextSpan(8u, 20u, TextStyle.Link("https://condr.dev")),
+              TextSpan(26u, 39u, TextStyle.Strikethrough),
+              TextSpan(45u, 47u, TextStyle.Bold),
+              TextSpan(47u, 49u, TextStyle.Italic),
+            ),
+          ),
+        ),
+      ),
+      item("First, the model", 2, ChatListMarker.Number(1u)),
+      item("its `sequence`", 3, depth = 2),
+      item("Then both Panes", 4, ChatListMarker.Number(2u)),
+      item("Mark the content as stale", 5, ChatListMarker.Task(true)),
+      item("Run it on Windows", 6, ChatListMarker.Task(false)),
+      block(
+        7,
+        ChatBlockContent.Paragraph(
+          rich("The scroll position must not move while the old content stays."),
+        ),
+        listOf(ChatInset.QUOTE),
+      ),
+      block(
+        8,
+        ChatBlockContent.Table(
+          listOf(ChatColumn.LEADING, ChatColumn.TRAILING, ChatColumn.TRAILING),
+          listOf("Pane", "Before", "After").map(::rich),
+          listOf(listOf("Preview", "210 ms", "0 ms"), listOf("Diff", "180 ms", "0 ms")).map { row ->
+            row.map(::rich)
+          },
+        ),
+      ),
+      block(9, ChatBlockContent.Rule),
+      text("That is all.", 10),
+      cut = 1_300_000u,
+    )
+}

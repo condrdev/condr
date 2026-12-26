@@ -64,6 +64,7 @@ import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.model.name
 import dev.condr.companion.model.place
 import dev.condr.companion.ui.LocalStores
+import dev.condr.companion.ui.opensLabel
 import dev.condr.companion.ui.theme.tint
 import uniffi.condr_mobile.AgentStatus
 
@@ -226,7 +227,7 @@ private fun NeedsYouCard(item: AgentItem, modifier: Modifier = Modifier, open: (
     shape = shape,
     modifier =
       modifier.fillMaxWidth().clip(shape).clickable(
-        onClickLabel = stringResource(R.string.opens_terminal),
+        onClickLabel = opensLabel(item.ref),
       ) {
         open()
       },

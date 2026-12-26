@@ -96,6 +96,8 @@ fun NewWorkspacePage(route: DeviceRoute.NewWorkspace) {
   var optionsProblem by remember { mutableStateOf<String?>(null) }
   var runsSetup by rememberSaveable { mutableStateOf(false) }
   var agent by rememberSaveable { mutableStateOf<String?>(null) }
+  var hasChat by rememberSaveable { mutableStateOf(false) }
+  var opensChat by rememberSaveable { mutableStateOf(stores.preferences.opensChat) }
 
   LaunchedEffect(way, repository) {
     val asked = repository
@@ -156,6 +158,7 @@ fun NewWorkspacePage(route: DeviceRoute.NewWorkspace) {
     }
   // A clone runs in the Workspace's first terminal, so no Agent can.
   val startsAgent = way != Way.CLONE
+  val choosesChat = startsAgent && hasChat && session.device(address)?.chats == true
   AskingPage(
     title =
       stringResource(
@@ -171,8 +174,14 @@ fun NewWorkspacePage(route: DeviceRoute.NewWorkspace) {
     action = {
       if (place != null) {
         val ref =
-          session.createWorkspace(address, place, agent?.takeIf { startsAgent && it.isNotEmpty() })
+          session.createWorkspace(
+            address,
+            place,
+            agent?.takeIf { startsAgent && it.isNotEmpty() },
+            chat = choosesChat && opensChat,
+          )
         if (startsAgent) stores.preferences.lastAgent = agent
+        if (choosesChat) stores.preferences.opensChat = opensChat
         stores.router.path.remove(route)
         stores.router.path.add(DeviceRoute.Pane(ref))
       }
@@ -270,7 +279,30 @@ fun NewWorkspacePage(route: DeviceRoute.NewWorkspace) {
         }
       }
     }
-    if (startsAgent) AgentPicker(address, agent) { agent = it }
+    if (startsAgent)
+      AgentPicker(address, agent) { kind, chat ->
+        agent = kind
+        hasChat = chat
+      }
+    if (choosesChat)
+      ListItem(
+        headlineContent = { Text(stringResource(R.string.opens_as)) },
+        trailingContent = {
+          SingleChoiceSegmentedButtonRow {
+            listOf(true to R.string.chat, false to R.string.terminal).forEachIndexed {
+              index,
+              (chat, label) ->
+              SegmentedButton(
+                selected = opensChat == chat,
+                onClick = { opensChat = chat },
+                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                icon = {},
+                label = { Text(stringResource(label), maxLines = 1, softWrap = false) },
+              )
+            }
+          }
+        },
+      )
   }
 }
 

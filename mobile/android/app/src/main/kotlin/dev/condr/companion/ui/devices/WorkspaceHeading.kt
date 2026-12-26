@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -32,15 +33,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,6 +66,9 @@ import dev.condr.companion.model.name
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.theme.WorkspaceAvatar
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import uniffi.condr_mobile.AgentChoice
+import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.PaneView
 import uniffi.condr_mobile.WorkspaceView
 
@@ -73,6 +80,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
   val session = LocalStores.current.session
   var menu by remember { mutableStateOf(false) }
   var starting by remember { mutableStateOf(false) }
+  var listing by remember { mutableStateOf(false) }
   var renaming by remember { mutableStateOf(false) }
   var closing by remember { mutableStateOf(false) }
   Row(
@@ -129,6 +137,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
           leadingIcon = { Icon(painterResource(R.drawable.ic_terminal), null) },
           onClick = act { starting = true },
         )
+        ChatItems(address, workspace, path, list = act { listing = true }) { menu = false }
         if (workspace.takesWorktrees) {
           DropdownMenuItem(
             text = { Text(stringResource(R.string.new_worktree)) },
@@ -166,6 +175,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
     }
   }
   if (starting) NewTerminalDialog(address, workspace) { starting = false }
+  if (listing) PastConversationsSheet(address, workspace) { listing = false }
   if (renaming) {
     var name by remember { mutableStateOf(workspace.name) }
     AlertDialog(
@@ -207,6 +217,81 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
   }
 }
 
+/**
+ * A new Chat with the Agent used last, which its composer can still change, and the past ones (ADR
+ * 0115); greyed with the reason where there can be none.
+ */
+@Composable
+private fun ChatItems(
+  address: String,
+  workspace: WorkspaceView,
+  path: MutableList<DeviceRoute>,
+  list: () -> Unit,
+  close: () -> Unit,
+) {
+  val stores = LocalStores.current
+  val session = stores.session
+  val device = session.device(address) ?: return
+  val scope = rememberCoroutineScope()
+  var agents by remember { mutableStateOf<List<AgentChoice>?>(null) }
+  var opening by remember { mutableStateOf(false) }
+  LaunchedEffect(device.chats) {
+    if (!device.chats) return@LaunchedEffect
+    try {
+      agents = session.agentsToStart(address).filter { it.chat }
+    } catch (failure: MobileException) {
+      failure.message?.let(stores.alerts::report)
+    }
+  }
+  val offered = agents
+  val reason =
+    when {
+      !device.chats -> stringResource(R.string.update_condr_first, device.label)
+      offered?.isEmpty() == true -> stringResource(R.string.no_supported_agent)
+      else -> null
+    }
+  DropdownMenuItem(
+    text = { ItemText(stringResource(R.string.new_chat), reason) },
+    leadingIcon = { Icon(painterResource(R.drawable.ic_chat), null) },
+    trailingIcon = {
+      if (opening) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+    },
+    enabled = !offered.isNullOrEmpty() && !opening,
+    onClick = {
+      val agent =
+        offered.orEmpty().let { all ->
+          all.firstOrNull { it.kind == stores.preferences.lastAgent } ?: all.first()
+        }
+      opening = true
+      scope.launch {
+        try {
+          val ref = session.createChat(address, workspace.id, agent.kind)
+          path.add(DeviceRoute.Pane(ref))
+        } catch (failure: MobileException) {
+          failure.message?.let(stores.alerts::report)
+        }
+        close()
+      }
+    },
+  )
+  DropdownMenuItem(
+    text = {
+      ItemText(stringResource(R.string.past_conversations), reason.takeIf { !device.chats })
+    },
+    leadingIcon = { Icon(painterResource(R.drawable.ic_history), null) },
+    enabled = device.chats,
+    onClick = list,
+  )
+}
+
+@Composable
+private fun ItemText(text: String, reason: String?) {
+  Column {
+    Text(text)
+    if (reason != null) Text(reason, style = MaterialTheme.typography.bodySmall)
+  }
+}
+
 @Composable
 private fun destructive() =
   MenuDefaults.itemColors(
@@ -215,11 +300,12 @@ private fun destructive() =
   )
 
 @Composable
-private fun ConfirmDialog(
+fun ConfirmDialog(
   title: String,
   text: String,
   confirm: String,
   dismiss: () -> Unit,
+  ends: Boolean = true,
   action: () -> Unit,
 ) {
   AlertDialog(
@@ -233,7 +319,7 @@ private fun ConfirmDialog(
           action()
         },
       ) {
-        Text(confirm, color = MaterialTheme.colorScheme.error)
+        Text(confirm, color = if (ends) MaterialTheme.colorScheme.error else Color.Unspecified)
       }
     },
     dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
@@ -245,25 +331,25 @@ val PaneView.runsAgent: Boolean
   get() = agent != null && !exited
 
 @Composable
-fun CloseTerminalItem(close: () -> Unit) {
+fun ClosePaneItem(chat: Boolean, close: () -> Unit) {
   DropdownMenuItem(
-    text = { Text(stringResource(R.string.close_terminal)) },
+    text = { Text(stringResource(if (chat) R.string.close_chat else R.string.close_terminal)) },
     leadingIcon = { Icon(Icons.Filled.Close, null) },
     colors = destructive(),
     onClick = close,
   )
 }
 
-/** Asked before a terminal closes with its Agent. */
+/** Asked before a Pane closes with its Agent. */
 @Composable
-fun CloseTerminalDialog(ref: PaneRef, pane: PaneView, dismiss: () -> Unit) {
+fun ClosePaneDialog(ref: PaneRef, pane: PaneView, dismiss: () -> Unit) {
   val session = LocalStores.current.session
   ConfirmDialog(
     title = stringResource(R.string.close_title, pane.name),
     text =
       pane.agent?.let { stringResource(R.string.close_agent_text, it.label) }
         ?: stringResource(R.string.close_program_text),
-    confirm = stringResource(R.string.close_terminal),
+    confirm = stringResource(if (pane.chat) R.string.close_chat else R.string.close_terminal),
     dismiss = dismiss,
   ) {
     session.closeTerminal(ref)

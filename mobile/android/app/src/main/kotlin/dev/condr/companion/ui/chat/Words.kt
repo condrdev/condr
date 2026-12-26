@@ -1,0 +1,292 @@
+package dev.condr.companion.ui.chat
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import dev.condr.companion.R
+import dev.condr.companion.model.fileName
+import uniffi.condr_mobile.ChatAnswerOutcome
+import uniffi.condr_mobile.ChatAnswered
+import uniffi.condr_mobile.ChatMarker
+import uniffi.condr_mobile.ChatOffer
+import uniffi.condr_mobile.ChatOption
+import uniffi.condr_mobile.ChatOptionMeaning
+import uniffi.condr_mobile.ChatOrigin
+import uniffi.condr_mobile.ChatPause
+import uniffi.condr_mobile.ChatRequestContent
+import uniffi.condr_mobile.ChatRowContent
+import uniffi.condr_mobile.ChatRule
+import uniffi.condr_mobile.ChatRuleReach
+import uniffi.condr_mobile.ChatSender
+import uniffi.condr_mobile.ChatSenderKind
+import uniffi.condr_mobile.ChatStep
+import uniffi.condr_mobile.ChatStepKind
+import uniffi.condr_mobile.ChatStepStatus
+import uniffi.condr_mobile.ChatTodo
+import uniffi.condr_mobile.ChatTodoStatus
+
+// A Chat's records in words, as the desktop writes them (ADR 0115).
+
+/** `3m 12s`, a part of a second counted as one. */
+@Composable
+fun durationText(ms: ULong): String {
+  val seconds = ((ms + 999u) / 1000u).toInt()
+  return when {
+    seconds < 60 -> stringResource(R.string.duration_seconds, seconds)
+    seconds < 3600 -> stringResource(R.string.duration_minutes, seconds / 60, seconds % 60)
+    else -> stringResource(R.string.duration_hours, seconds / 3600, seconds % 3600 / 60)
+  }
+}
+
+/** How long something took that has ended. */
+fun took(startedAt: ULong?, endedAt: ULong?): ULong? =
+  if (startedAt == null || endedAt == null || endedAt < startedAt) null else endedAt - startedAt
+
+@Composable
+fun stepsText(count: Int, took: ULong?): String =
+  if (took == null) pluralStringResource(R.plurals.steps, count, count)
+  // A Turn that only asked, or only wrote its to-do list.
+  else if (count == 0) durationText(took)
+  else pluralStringResource(R.plurals.steps_timed, count, durationText(took), count)
+
+/** `44k` or `1.2M` tokens. */
+fun tokensText(tokens: ULong): String =
+  when {
+    tokens < 1_000u -> "$tokens"
+    tokens < 1_000_000u -> "${tokens / 1_000u}k"
+    else -> {
+      val tenths = tokens / 100_000u
+      if (tenths % 10u == 0uL) "${tenths / 10u}M" else "${tenths / 10u}.${tenths % 10u}M"
+    }
+  }
+
+fun sizeText(bytes: ULong): String =
+  if (bytes < 1024u * 1024u) "${(bytes + 1023u) / 1024u} KiB"
+  else "%.1f MiB".format(bytes.toDouble() / (1024 * 1024))
+
+@Composable
+fun senderName(sender: ChatSender): String =
+  sender.name
+    ?: stringResource(
+      when (sender.kind) {
+        ChatSenderKind.USER ->
+          if (sender.origin == ChatOrigin.CLI) R.string.sender_cli else R.string.sender_user
+        ChatSenderKind.AGENT -> R.string.sender_agent
+        ChatSenderKind.TEAM_MEMBER -> R.string.sender_member
+        ChatSenderKind.CONDR -> R.string.sender_condr
+        ChatSenderKind.UNKNOWN -> R.string.sender_unknown
+      },
+    )
+
+/** What happened to the conversation, and who did it when that was not the user in an app. */
+@Composable
+fun markerText(marker: ChatRowContent.Marker, agent: String, offer: ChatOffer?): String {
+  val text = marker.text.trim()
+  val by = marker.by?.let { senderName(it) }
+  return when (marker.kind) {
+    ChatMarker.MODEL_CHANGED -> doneBy(R.string.marker_model, R.string.marker_model_by, by, text)
+    ChatMarker.MODE_CHANGED -> {
+      val mode = offer?.modes?.firstOrNull { it.id == text }?.label ?: text
+      doneBy(R.string.marker_mode, R.string.marker_mode_by, by, mode)
+    }
+    ChatMarker.EFFORT_CHANGED ->
+      doneBy(
+        R.string.marker_effort,
+        R.string.marker_effort_by,
+        by,
+        effortLabel(offer, text) ?: text,
+      )
+    ChatMarker.FOLDER_TRUSTED -> doneBy(R.string.marker_trusted, R.string.marker_trusted_by, by)
+    ChatMarker.INTERRUPTED ->
+      doneBy(R.string.marker_interrupted, R.string.marker_interrupted_by, by).with(text)
+    ChatMarker.NOTICE -> marker.text
+    ChatMarker.COMPACTED -> stringResource(R.string.marker_compacted).with(text)
+    ChatMarker.PROCESS_LOST -> stringResource(R.string.marker_process_lost, agent).with(text)
+    ChatMarker.FAILED -> stringResource(R.string.marker_failed).with(text)
+  }
+}
+
+@Composable
+private fun doneBy(
+  @StringRes plain: Int,
+  @StringRes named: Int,
+  by: String?,
+  vararg what: String,
+): String = if (by == null) stringResource(plain, *what) else stringResource(named, *what, by)
+
+private fun String.with(more: String) = if (more.isEmpty()) this else "$this · $more"
+
+/** An effort's label, which each model gives its own. */
+fun effortLabel(offer: ChatOffer?, id: String): String? =
+  offer?.models?.firstNotNullOfOrNull { model -> model.efforts.firstOrNull { it.id == id }?.label }
+
+@Composable
+fun pauseText(pause: ChatPause, agent: String): String =
+  when (pause) {
+    ChatPause.INTERRUPTED -> stringResource(R.string.queue_interrupted)
+    ChatPause.TURN_FAILED -> stringResource(R.string.queue_turn_failed)
+    ChatPause.PROCESS_LOST -> stringResource(R.string.queue_process_lost, agent)
+    ChatPause.SERVER_RESTARTED -> stringResource(R.string.queue_server_restarted)
+  }
+
+/** `2 / 5` */
+fun todoText(todo: List<ChatTodo>): String =
+  "${todo.count { it.status == ChatTodoStatus.COMPLETED }} / ${todo.size}"
+
+@DrawableRes
+fun ChatStep.icon(): Int =
+  when (kind) {
+    ChatStepKind.THOUGHT -> R.drawable.ic_thought
+    ChatStepKind.READ -> R.drawable.ic_file
+    ChatStepKind.EDIT -> R.drawable.ic_diff
+    ChatStepKind.RUN -> R.drawable.ic_terminal
+    ChatStepKind.SEARCH -> R.drawable.ic_search
+    ChatStepKind.FETCH -> R.drawable.ic_globe
+    ChatStepKind.SUBAGENT -> R.drawable.ic_subagent
+    ChatStepKind.TODO,
+    ChatStepKind.PLAN -> R.drawable.ic_checklist
+    ChatStepKind.ANSWER,
+    ChatStepKind.QUESTION -> R.drawable.ic_chat
+    ChatStepKind.PERMISSION -> R.drawable.ic_key
+    ChatStepKind.TOOL,
+    ChatStepKind.UNKNOWN -> R.drawable.ic_tool
+  }
+
+/** What was done, apart from what to: "Run", "Edit", or the tool's own name. */
+@Composable
+fun stepVerb(step: ChatStep): String =
+  when (step.kind) {
+    ChatStepKind.THOUGHT ->
+      stringResource(
+        if (step.status == ChatStepStatus.RUNNING) R.string.step_thinking
+        else R.string.step_thought,
+      )
+    ChatStepKind.READ -> stringResource(R.string.step_read)
+    ChatStepKind.EDIT -> stringResource(R.string.step_edit)
+    ChatStepKind.RUN -> stringResource(R.string.step_run)
+    ChatStepKind.SEARCH -> stringResource(R.string.step_search)
+    ChatStepKind.FETCH -> stringResource(R.string.step_fetch)
+    ChatStepKind.SUBAGENT -> stringResource(R.string.step_subagent)
+    ChatStepKind.TODO -> stringResource(R.string.step_todo)
+    ChatStepKind.ANSWER -> stringResource(R.string.step_answer)
+    ChatStepKind.PERMISSION,
+    ChatStepKind.QUESTION,
+    ChatStepKind.PLAN ->
+      step.answer?.let { answeredText(step.kind, it) }
+        ?: stringResource(
+          when (step.kind) {
+            ChatStepKind.PLAN -> R.string.request_plan
+            ChatStepKind.QUESTION -> R.string.step_question
+            else -> R.string.step_permission
+          },
+        )
+    ChatStepKind.TOOL -> step.tool.ifEmpty { step.title }
+    ChatStepKind.UNKNOWN -> step.title.ifEmpty { stringResource(R.string.chat_unknown) }
+  }
+
+/** What it was done to, where [stepVerb] has not said it. */
+fun ChatStep.target(): String {
+  val line = title.trim().lineSequence().firstOrNull().orEmpty()
+  return when (kind) {
+    ChatStepKind.THOUGHT,
+    ChatStepKind.UNKNOWN -> ""
+    ChatStepKind.TOOL -> if (tool.isEmpty()) "" else line
+    ChatStepKind.READ,
+    ChatStepKind.EDIT -> fileName(line)
+    else -> line
+  }
+}
+
+/** How a Request ended, naming who answered when that was not the user in an app. */
+@Composable
+private fun answeredText(kind: ChatStepKind, answered: ChatAnswered): String {
+  val plan = kind == ChatStepKind.PLAN
+  val question = kind == ChatStepKind.QUESTION
+  val (plain, by) =
+    when (answered.outcome) {
+      ChatAnswerOutcome.WITHDRAWN -> return stringResource(R.string.answered_withdrawn)
+      ChatAnswerOutcome.ALLOWED,
+      ChatAnswerOutcome.ALWAYS_ALLOWED ->
+        when {
+          plan -> R.string.answered_approved to R.string.answered_approved_by
+          answered.outcome == ChatAnswerOutcome.ALLOWED ->
+            R.string.answered_allowed to R.string.answered_allowed_by
+          else -> R.string.answered_always to R.string.answered_always_by
+        }
+      ChatAnswerOutcome.DENIED ->
+        when {
+          question -> R.string.answered_skipped to R.string.answered_skipped_by
+          plan -> R.string.answered_commented to R.string.answered_commented_by
+          else -> R.string.answered_denied to R.string.answered_denied_by
+        }
+      ChatAnswerOutcome.ANSWERED ->
+        if (plan) R.string.answered_commented to R.string.answered_commented_by
+        else R.string.answered_answered to R.string.answered_answered_by
+    }
+  return answered.by?.let { stringResource(by, senderName(it)) } ?: stringResource(plain)
+}
+
+/** What the Agent asks for, as the head of its Request. */
+@Composable
+fun requestTitle(content: ChatRequestContent, agent: String): String =
+  when (content) {
+    is ChatRequestContent.Permission ->
+      when (content.kind) {
+        ChatStepKind.READ -> stringResource(R.string.request_read)
+        ChatStepKind.EDIT -> stringResource(R.string.request_edit)
+        ChatStepKind.RUN -> stringResource(R.string.request_run)
+        ChatStepKind.SEARCH -> stringResource(R.string.request_search)
+        ChatStepKind.FETCH -> stringResource(R.string.request_fetch)
+        ChatStepKind.SUBAGENT -> stringResource(R.string.request_subagent)
+        else -> stringResource(R.string.request_tool, content.tool)
+      }
+    is ChatRequestContent.Question ->
+      pluralStringResource(
+        R.plurals.request_asks,
+        content.questions.size,
+        content.questions.size,
+      )
+    is ChatRequestContent.Plan -> stringResource(R.string.request_plan)
+    is ChatRequestContent.Unknown -> stringResource(R.string.request_newer, agent)
+  }
+
+/** An option in the vendor's words, else in Condr's; none for one that says neither. */
+@Composable
+fun optionLabel(option: ChatOption, plan: Boolean): String? {
+  option.label
+    ?.takeIf { it.isNotEmpty() }
+    ?.let {
+      return it
+    }
+  return stringResource(
+    when (option.meaning) {
+      ChatOptionMeaning.ALLOW_ONCE -> if (plan) R.string.approve else R.string.allow
+      ChatOptionMeaning.ALLOW_ALWAYS -> R.string.always_allow
+      ChatOptionMeaning.ALLOW_WITH_EDITS -> R.string.approve_with_edits
+      ChatOptionMeaning.DENY_ONCE -> if (plan) R.string.keep_planning else R.string.deny
+      ChatOptionMeaning.DENY_ALWAYS -> R.string.always_deny
+      ChatOptionMeaning.OTHER -> return null
+    },
+  )
+}
+
+/** Where a rule is kept, and whether a terminal follows it too. */
+@Composable
+fun ruleText(rule: ChatRule): String {
+  val reach =
+    stringResource(
+      when (rule.reach) {
+        ChatRuleReach.CONVERSATION -> R.string.rule_conversation
+        ChatRuleReach.FOLDER -> R.string.rule_folder
+        ChatRuleReach.SHARED_FOLDER -> R.string.rule_shared_folder
+        ChatRuleReach.EVERYWHERE -> R.string.rule_everywhere
+      },
+    )
+  val terminal =
+    stringResource(
+      if (rule.inTerminal) R.string.rule_in_terminal else R.string.rule_not_in_terminal,
+    )
+  return "$reach · $terminal"
+}

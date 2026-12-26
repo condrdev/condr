@@ -87,7 +87,7 @@ fun BannerView(modifier: Modifier = Modifier) {
           .pointerInput(shown.id) {
             detectVerticalDragGestures { _, delta -> if (delta < -4) alerts.dismissBanner() }
           }
-          .clickable(onClickLabel = stringResource(R.string.opens_terminal)) {
+          .clickable(onClickLabel = opensLabel(shown.ref)) {
             alerts.dismissBanner()
             stores.router.open(shown.ref)
           },

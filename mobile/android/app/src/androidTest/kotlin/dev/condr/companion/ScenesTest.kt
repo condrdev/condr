@@ -2,12 +2,17 @@ package dev.condr.companion
 
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Rule
@@ -144,6 +149,101 @@ class ScenesTest {
     open("paired").use {
       shows("Paired with macmini")
       shows("Show my agents")
+    }
+  }
+
+  private fun chat(state: String, test: () -> Unit) =
+    open("chat", "chat" to state).use {
+      compose.waitUntil(5_000) {
+        compose.onAllNodesWithTag("conversation").fetchSemanticsNodes().isNotEmpty()
+      }
+      test()
+    }
+
+  /** The sample Chat asks three things one after another, and what is answered stays answered. */
+  @Test
+  fun whatAChatWaitsForIsAnsweredInTheComposersPlace() {
+    chat("asks") {
+      shows("git push origin preview-reconnect", substring = true)
+      compose.onNodeWithTag("message").assertDoesNotExist()
+      compose.onNodeWithTag("allow").performClick()
+      shows("How should stale content look?")
+      compose.onNodeWithTag("next").assertIsNotEnabled()
+      compose.onNodeWithText("Dimmed").performClick()
+      compose.onNodeWithTag("next").performClick()
+      shows("Plan review")
+      compose.onNodeWithTag("deny").performClick()
+      compose.onNodeWithTag("reason").performTextInput("Shorter")
+      compose.onNodeWithTag("deny now").performClick()
+      compose.waitUntil(5_000) {
+        compose.onAllNodesWithTag("request").fetchSemanticsNodes().isEmpty()
+      }
+      compose.onNodeWithTag("message").assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun aRequestFoldedIsALineToOpenAgain() {
+    chat("asks") {
+      compose.onNodeWithContentDescription("Answer later").performClick()
+      compose.onNodeWithTag("message").performTextInput("Not yet")
+      compose.onNodeWithTag("request bar").performClick()
+      compose.onNodeWithTag("allow").assertIsDisplayed()
+      compose.onNodeWithContentDescription("Answer later").performClick()
+      shows("Not yet")
+    }
+  }
+
+  @Test
+  fun aMessageSentIsShownAndTheFieldEmptied() {
+    chat("done") {
+      compose.onNodeWithTag("message").performTextInput("And the docs")
+      compose.onNodeWithTag("send").performClick()
+      shows("This is sample data, so nothing was sent.", substring = true)
+      shows("Message Claude")
+    }
+  }
+
+  /** Copy and Select text are offered for a message and for an answer. */
+  @Test
+  fun aLongPressOffersTheText() {
+    chat("done") {
+      compose
+        .onNodeWithText("All tests and clippy pass. I did not run it on Windows.")
+        .performTouchInput { longClick() }
+      shows("Copy")
+      compose.onNodeWithText("Select text").performClick()
+      compose.onNodeWithTag("whole text").assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun aTurnsStepsOpenOneByOne() {
+    chat("done") {
+      compose.onNodeWithText("8 steps", substring = true).performClick()
+      shows("Thought")
+      compose.onNodeWithText("cargo test -p condr-gui preview_pane").performClick()
+      shows("running 4 tests", substring = true)
+    }
+  }
+
+  @Test
+  fun aChatThatCannotStartSaysWhyOnTheWholePage() {
+    open("chat", "chat" to "trust").use {
+      shows("Trust this folder?", substring = true)
+      compose.onNodeWithTag("message").assertDoesNotExist()
+    }
+  }
+
+  @Test
+  fun aNewChatAndPastConversationsAreInTheWorkspacesMenu() {
+    open("device").use {
+      compose.onNodeWithContentDescription("condr actions").performClick()
+      shows("New chat")
+      compose.onNodeWithText("Past conversations").performClick()
+      shows("Release notes for 0.3.6")
+      compose.onNodeWithText("Update the interface library").performClick()
+      shows("Continue in", substring = true)
     }
   }
 }

@@ -227,11 +227,12 @@ fun <T> ChoiceRow(
 }
 
 /**
- * Which Agent a new terminal starts: the last one picked, else the computer's first, or none.
- * `agent` is its kind id, empty for none, and null until the computer said what it has.
+ * Which Agent a new Pane starts: the last one picked, else the computer's first, or none. `agent`
+ * is its kind id, empty for none, and null until the computer said what it has. Picking also tells
+ * whether that Agent can open as a Chat.
  */
 @Composable
-fun AgentPicker(address: String, agent: String?, pick: (String) -> Unit) {
+fun AgentPicker(address: String, agent: String?, pick: (String, chat: Boolean) -> Unit) {
   val stores = LocalStores.current
   var choices by remember { mutableStateOf<List<AgentChoice>?>(null) }
   var problem by remember { mutableStateOf<String?>(null) }
@@ -246,11 +247,9 @@ fun AgentPicker(address: String, agent: String?, pick: (String) -> Unit) {
     choices = offered
     if (agent == null) {
       val last = stores.preferences.lastAgent
-      pick(
-        last?.takeIf { it.isEmpty() || offered.any { choice -> choice.kind == it } }
-          ?: offered.firstOrNull()?.kind
-          ?: "",
-      )
+      val first = offered.firstOrNull { it.kind == last } ?: offered.firstOrNull()
+      if (first == null || last?.isEmpty() == true) pick("", false)
+      else pick(first.kind, first.chat)
     }
   }
   val offered = choices
@@ -260,8 +259,9 @@ fun AgentPicker(address: String, agent: String?, pick: (String) -> Unit) {
     if (offered == null || agent == null) null
     else offered.firstOrNull { it.kind == agent }?.label ?: none,
     listOf("" to none) + offered.orEmpty().map { it.kind to it.label },
-    pick,
-  )
+  ) { kind ->
+    pick(kind, offered.orEmpty().any { it.kind == kind && it.chat })
+  }
   problem?.let { Problem(it) }
 }
 
@@ -276,7 +276,7 @@ fun NewTerminalDialog(address: String, workspace: WorkspaceView, dismiss: () -> 
     title = { Text(stringResource(R.string.new_terminal)) },
     text = {
       Column {
-        AgentPicker(address, agent) { agent = it }
+        AgentPicker(address, agent) { kind, _ -> agent = kind }
         asking.error?.let { Problem(it) }
       }
     },

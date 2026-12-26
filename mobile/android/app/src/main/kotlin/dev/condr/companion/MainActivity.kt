@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import dev.condr.companion.demo.DemoChatState
 import dev.condr.companion.demo.DemoScene
 import dev.condr.companion.ui.App
 import dev.condr.companion.ui.StartupFailure
@@ -70,7 +71,8 @@ class MainActivity : ComponentActivity() {
   private fun stores(intent: Intent?): Stores {
     if (!BuildConfig.DEBUG) return (application as CompanionApplication).stores(null)
     val scene = DemoScene.named(intent?.getStringExtra("scene"))
-    return (application as CompanionApplication).stores(scene).also {
+    val chat = DemoChatState.named(intent?.getStringExtra("chat"))
+    return (application as CompanionApplication).stores(scene, chat).also {
       it.scrub = intent?.getStringExtra("scrub")
       it.focus = intent?.getStringExtra("focus") == "true"
     }

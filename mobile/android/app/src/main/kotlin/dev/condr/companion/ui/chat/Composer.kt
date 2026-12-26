@@ -1,0 +1,605 @@
+package dev.condr.companion.ui.chat
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
+import dev.condr.companion.model.Attachment
+import dev.condr.companion.model.Completing
+import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.completing
+import dev.condr.companion.model.fileName
+import dev.condr.companion.ui.agents.AgentMarks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import uniffi.condr_mobile.AgentView
+import uniffi.condr_mobile.ChatCommand
+import uniffi.condr_mobile.ChatFile
+import uniffi.condr_mobile.ChatPart
+import uniffi.condr_mobile.chatTextIsFile
+
+/** What the composer asks of its page. */
+class ComposerActions(
+  val add: () -> Unit,
+  val runsWith: (RunsWith?) -> Unit,
+  /** A long text that was pasted, which goes as a file. */
+  val attachText: (String) -> Unit,
+  val typing: (Boolean) -> Unit,
+)
+
+/**
+ * One capsule (ADR 0115): what goes with the message, the text, the Agent's mark for what it runs
+ * with, and send. It grows with the text and stands on two rows from the second line on.
+ */
+@Composable
+fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus: FocusRequester) {
+  val writing = chat.writing
+  val now = chat.now
+  val running = now?.turn != null
+  val name = agent?.label.orEmpty()
+  DisposableEffect(Unit) { onDispose { actions.typing(false) } }
+  Column(Modifier.fillMaxWidth()) {
+    val asked = completing(writing.typed.text, writing.typed.selection.end)
+    if (asked != null && writing.typed.selection.collapsed) Completions(chat, asked, actions)
+    val refusesImages = now?.takesImages == false && writing.attached.any { it.isImage }
+    if (refusesImages) Note(stringResource(R.string.model_takes_no_images))
+    Surface(
+      shape = RoundedCornerShape(28.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Capsule(
+        attached = { if (writing.attached.isNotEmpty()) Attached(chat) },
+        field = {
+          BasicTextField(
+            value = writing.typed,
+            onValueChange = { value ->
+              val pasted = pasted(writing.typed.text, value)
+              if (pasted == null) writing.type(value) else actions.attachText(pasted)
+            },
+            maxLines = 8,
+            textStyle =
+              MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions =
+              KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                autoCorrectEnabled = true,
+              ),
+            modifier =
+              Modifier.fillMaxWidth().testTag("message").focusRequester(focus).onFocusChanged {
+                actions.typing(it.isFocused)
+              },
+            decorationBox = { inner ->
+              Box(Modifier.padding(vertical = 14.dp)) {
+                if (writing.typed.text.isEmpty()) {
+                  Text(
+                    if (running) stringResource(R.string.queue_message)
+                    else stringResource(R.string.message_agent, name),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                inner()
+              }
+            },
+          )
+        },
+        plus = {
+          IconButton(onClick = actions.add, modifier = Modifier.padding(4.dp).size(48.dp)) {
+            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add))
+          }
+        },
+        end = {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(4.dp).height(48.dp),
+          ) {
+            RunsWithButton(chat, agent) { actions.runsWith(null) }
+            SendButton(chat, enabled = !refusesImages)
+          }
+        },
+        lines = writing.typed.text.count { it == '\n' } + 1,
+      )
+    }
+  }
+}
+
+/** The pasted part of `after`, where it is too long for a message; nothing else is that long. */
+private fun pasted(before: String, after: TextFieldValue): String? {
+  val text = after.text
+  // No shorter text is over the limit, which is in bytes.
+  if (text.length - before.length < 8 * 1024) return null
+  val head = before.commonPrefixWith(text).length
+  val tail = before.drop(head).commonSuffixWith(text.drop(head)).length
+  return text.substring(head, text.length - tail).takeIf { chatTextIsFile(it) }
+}
+
+/** The field between its buttons, or over them once it needs more than a line. */
+@Composable
+private fun Capsule(
+  attached: @Composable () -> Unit,
+  field: @Composable () -> Unit,
+  plus: @Composable () -> Unit,
+  end: @Composable () -> Unit,
+  lines: Int,
+) {
+  Layout(contents = listOf(attached, field, plus, end)) { (attached, field, plus, end), room ->
+    val loose = Constraints(maxWidth = room.maxWidth)
+    val left = plus.first().measure(loose)
+    val right = end.first().measure(loose)
+    val narrow = room.maxWidth - left.width - right.width
+    val tall =
+      attached.isNotEmpty() ||
+        lines > 1 ||
+        field.first().maxIntrinsicWidth(Constraints.Infinity) > narrow
+    if (!tall) {
+      val text = field.first().measure(Constraints.fixedWidth(narrow))
+      val height = maxOf(text.height, left.height, right.height)
+      return@Layout layout(room.maxWidth, height) {
+        left.place(0, height - left.height)
+        text.place(left.width, (height - text.height) / 2)
+        right.place(room.maxWidth - right.width, height - right.height)
+      }
+    }
+    val margin = 18.dp.roundToPx()
+    val pieces = attached.map { it.measure(loose) }
+    val above = pieces.sumOf { it.height }
+    val under = maxOf(left.height, right.height)
+    val text =
+      field
+        .first()
+        .measure(
+          Constraints(
+            minWidth = room.maxWidth - 2 * margin,
+            maxWidth = room.maxWidth - 2 * margin,
+            maxHeight =
+              if (room.hasBoundedHeight) maxOf(0, room.maxHeight - above - under)
+              else Constraints.Infinity,
+          ),
+        )
+    layout(room.maxWidth, above + text.height + under) {
+      var y = 0
+      for (piece in pieces) {
+        piece.place(0, y)
+        y += piece.height
+      }
+      text.place(margin, y)
+      y += text.height
+      left.place(0, y)
+      right.place(room.maxWidth - right.width, y)
+    }
+  }
+}
+
+@Composable
+private fun Note(text: String) {
+  Text(
+    text,
+    style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.error,
+    modifier =
+      Modifier.padding(horizontal = 18.dp, vertical = 6.dp).semantics {
+        liveRegion = LiveRegionMode.Polite
+      },
+  )
+}
+
+/** The Agent's mark: opens what it runs with. */
+@Composable
+private fun RunsWithButton(chat: OpenChat, agent: AgentView?, open: () -> Unit) {
+  val now = chat.now
+  val offer = chat.offer
+  val said =
+    listOfNotNull(
+      agent?.label,
+      offer?.models?.firstOrNull { it.id == now?.model }?.label,
+      now?.effort?.let { effortLabel(offer, it) },
+      offer?.modes?.firstOrNull { it.id == now?.mode }?.label,
+    )
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier =
+      Modifier.clip(CircleShape)
+        .clickable(role = Role.Button, onClick = open)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 8.dp)
+        .testTag("runs with")
+        .semantics { contentDescription = said.joinToString() },
+  ) {
+    Icon(
+      painterResource(AgentMarks.resource(agent?.kind) ?: R.drawable.ic_chat),
+      contentDescription = null,
+      modifier = Modifier.size(20.dp),
+    )
+    Icon(
+      Icons.Filled.KeyboardArrowDown,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.size(16.dp),
+    )
+  }
+}
+
+/** Sends; interrupts while the Agent works and nothing is written; a long press offers to steer. */
+@Composable
+private fun SendButton(chat: OpenChat, enabled: Boolean) {
+  val haptics = LocalHapticFeedback.current
+  val writing = chat.writing
+  val now = chat.now
+  val interrupts = now?.atWork == true && writing.isEmpty
+  val ready = now != null && !now.updating && now.ended == null
+  val sends = enabled && ready && !writing.isEmpty && writing.isWhole
+  val works = if (interrupts) ready else sends
+  var menu by remember { mutableStateOf(false) }
+  val label = stringResource(if (interrupts) R.string.interrupt else R.string.send)
+  val steers = sends && now.turn != null && now.steers
+
+  fun send(steer: Boolean) {
+    menu = false
+    haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap)
+    chat.send(steer)
+  }
+  Box(
+    Modifier.size(48.dp)
+      .clip(CircleShape)
+      .combinedClickable(
+        enabled = works,
+        role = Role.Button,
+        onLongClickLabel = if (steers) stringResource(R.string.steer) else null,
+        onLongClick =
+          if (steers) {
+            {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              menu = true
+            }
+          } else null,
+        onClick = { if (interrupts) chat.interrupt() else send(steer = false) },
+      )
+      .testTag("send")
+      .semantics { contentDescription = label },
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      Modifier.size(40.dp)
+        .background(
+          if (works) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+          CircleShape,
+        ),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        painterResource(if (interrupts) R.drawable.ic_stop else R.drawable.ic_send),
+        contentDescription = null,
+        tint =
+          if (works) MaterialTheme.colorScheme.onPrimary
+          else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        modifier = Modifier.size(20.dp),
+      )
+    }
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.queue)) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_clock), null) },
+        onClick = { send(steer = false) },
+      )
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.steer)) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_bolt), null) },
+        onClick = { send(steer = true) },
+      )
+    }
+  }
+}
+
+// What goes with a message
+
+@Composable
+private fun Attached(chat: OpenChat) {
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    modifier =
+      Modifier.fillMaxWidth()
+        .horizontalScroll(rememberScrollState())
+        .padding(start = 14.dp, end = 14.dp, top = 14.dp),
+  ) {
+    for (attachment in chat.writing.attached) AttachmentTile(attachment, chat)
+  }
+}
+
+@Composable
+private fun AttachmentTile(attachment: Attachment, chat: OpenChat) {
+  val name =
+    attachment.name ?: stringResource(if (attachment.isImage) R.string.image else R.string.files)
+  val problem = attachment.problem
+  val uploading = attachment.part == null && problem == null
+  val said =
+    listOfNotNull(name, if (uploading) stringResource(R.string.uploading) else problem)
+      .joinToString()
+  val shape = RoundedCornerShape(14.dp)
+  Box {
+    Box(
+      Modifier.padding(top = 6.dp, end = 6.dp)
+        .height(56.dp)
+        .widthIn(min = 56.dp, max = 220.dp)
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        .then(
+          if (problem == null) Modifier
+          else
+            Modifier.clickable(onClickLabel = stringResource(R.string.retry)) {
+              chat.attachAgain(attachment)
+            },
+        )
+        .semantics(mergeDescendants = true) { contentDescription = said },
+      contentAlignment = Alignment.Center,
+    ) {
+      if (attachment.isImage) Thumbnail(attachment, chat)
+      else
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.padding(horizontal = 12.dp),
+        ) {
+          Icon(painterResource(R.drawable.ic_file), null, Modifier.size(20.dp))
+          Text(
+            name,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis,
+          )
+        }
+      if (uploading || problem != null)
+        Box(
+          Modifier.matchParentSize()
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          if (uploading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+          else
+            Icon(
+              Icons.Filled.Refresh,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+    val remove = stringResource(R.string.remove_attachment, name)
+    Box(
+      Modifier.align(Alignment.TopEnd)
+        .size(32.dp)
+        .clickable(role = Role.Button) { chat.writing.remove(attachment) }
+        .semantics { contentDescription = remove },
+      contentAlignment = Alignment.TopEnd,
+    ) {
+      Box(
+        Modifier.size(22.dp).background(MaterialTheme.colorScheme.inverseSurface, CircleShape),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          painterResource(R.drawable.ic_close),
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.inverseOnSurface,
+          modifier = Modifier.size(14.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun Thumbnail(attachment: Attachment, chat: OpenChat) {
+  val shown by
+    produceState<ImageBitmap?>(null, attachment) {
+      val source = attachment.source as? Attachment.Source.Picture ?: return@produceState
+      value = withContext(Dispatchers.Default) { Pictures.decode(source.jpeg, 256) }
+    }
+  val image = (attachment.part?.part as? ChatPart.Image)?.image
+  shown?.let {
+    Image(
+      it,
+      contentDescription = null,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.size(56.dp),
+    )
+  }
+  // One of a draft that was kept, or of a message taken back: only the Device has it.
+  if (attachment.source == null && image != null) Picture(image, chat, 56.dp)
+}
+
+// What `/` and `@` list
+
+@Composable
+private fun Completions(chat: OpenChat, asked: Completing, actions: ComposerActions) {
+  var files by remember { mutableStateOf<List<ChatFile>>(emptyList()) }
+  LaunchedEffect(asked) {
+    if (asked.sign != '@') {
+      files = emptyList()
+      return@LaunchedEffect
+    }
+    delay(120)
+    files = chat.files(asked.query)
+  }
+  val commands =
+    if (asked.sign == '/') matching(chat.offer?.commands.orEmpty(), asked.query) else emptyList()
+  if (commands.isEmpty() && (files.isEmpty() || asked.sign != '@')) return
+  Surface(
+    shape = RoundedCornerShape(20.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shadowElevation = 3.dp,
+    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("completions"),
+  ) {
+    LazyColumn(Modifier.heightIn(max = 260.dp).padding(vertical = 6.dp)) {
+      items(commands, key = { it.name }) { command ->
+        Completion("/${command.name}", command.hint, command.said()) {
+          val own = command.runsWith()
+          if (own == null) chat.writing.replace(asked.range, "/${command.name} ")
+          else {
+            chat.writing.replace(asked.range, "")
+            actions.runsWith(own)
+          }
+        }
+      }
+      if (asked.sign == '@')
+        items(files, key = { "file ${it.path}" }) { file ->
+          Completion(
+            fileName(file.path),
+            null,
+            file.path.dropLast(fileName(file.path).length).trimEnd('/').ifEmpty { null },
+            icon = if (file.folder) R.drawable.ic_folder else R.drawable.ic_file,
+          ) {
+            chat.writing.name(asked, file)
+          }
+        }
+    }
+  }
+}
+
+/** Those `query` is in, the ones it begins first. */
+fun matching(commands: List<ChatCommand>, query: String): List<ChatCommand> =
+  commands
+    .filter { it.name.contains(query, ignoreCase = true) }
+    .sortedByDescending { it.name.startsWith(query, ignoreCase = true) }
+
+/** What Condr's own `/model` and `/effort` open; none for a command that is sent. */
+private fun ChatCommand.runsWith(): RunsWith? =
+  when {
+    !fromCondr -> null
+    name == "model" -> RunsWith.MODEL
+    name == "effort" -> RunsWith.EFFORT
+    else -> null
+  }
+
+@Composable
+private fun ChatCommand.said(): String? =
+  when {
+    !fromCondr -> description
+    name == "clear" -> stringResource(R.string.command_clear)
+    name == "model" -> stringResource(R.string.command_model)
+    name == "effort" -> stringResource(R.string.command_effort)
+    else -> description
+  }
+
+@Composable
+private fun Completion(
+  name: String,
+  hint: String?,
+  detail: String?,
+  icon: Int? = null,
+  pick: () -> Unit,
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    modifier =
+      Modifier.fillMaxWidth()
+        .clickable(onClick = pick)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 18.dp, vertical = 6.dp),
+  ) {
+    if (icon != null)
+      Icon(
+        painterResource(icon),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp),
+      )
+    Column(Modifier.weight(1f)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          name,
+          style = MaterialTheme.typography.bodyMedium,
+          fontFamily = FontFamily.Monospace,
+          maxLines = 1,
+          overflow = TextOverflow.MiddleEllipsis,
+        )
+        if (!hint.isNullOrEmpty())
+          Text(
+            hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+      }
+      if (!detail.isNullOrBlank())
+        Text(
+          detail,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+    }
+  }
+}

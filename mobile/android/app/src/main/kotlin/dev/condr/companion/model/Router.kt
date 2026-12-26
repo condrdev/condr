@@ -18,12 +18,29 @@ sealed interface DeviceRoute : NavKey {
 
   @Serializable data class Pane(val ref: PaneRef) : DeviceRoute
 
+  /** A row of the Chat in `ref`, its whole text to select from (ADR 0115). */
+  @Serializable data class ChatText(val ref: PaneRef, val row: String) : DeviceRoute
+
+  /** What a Turn of the Chat in `ref` changed in one file. */
+  @Serializable
+  data class ChatFile(val ref: PaneRef, val turn: String, val path: String) : DeviceRoute
+
   /** New Workspace, or New Worktree of the Workspace `repository` (ADR 0112). */
   @Serializable
   data class NewWorkspace(val address: String, val repository: ULong? = null) : DeviceRoute
 
   @Serializable data class RemoveWorktree(val address: String, val workspace: ULong) : DeviceRoute
 }
+
+/** The Pane whose page this is, or whose Chat's. */
+val DeviceRoute.pane: PaneRef?
+  get() =
+    when (this) {
+      is DeviceRoute.Pane -> ref
+      is DeviceRoute.ChatText -> ref
+      is DeviceRoute.ChatFile -> ref
+      else -> null
+    }
 
 sealed interface SettingsRoute : NavKey {
   @Serializable data object PhoneName : SettingsRoute
@@ -71,10 +88,10 @@ class Router {
   val path: MutableList<DeviceRoute>
     get() = if (tab == AppTab.AGENTS) agentsPath else devicesPath
 
-  /** The Pane is gone: its page leaves whichever stack shows it. */
+  /** The Pane is gone: its pages leave whichever stack shows them. */
   fun close(ref: PaneRef) {
-    agentsPath.removeAll { it == DeviceRoute.Pane(ref) }
-    devicesPath.removeAll { it == DeviceRoute.Pane(ref) }
+    agentsPath.removeAll { it.pane == ref }
+    devicesPath.removeAll { it.pane == ref }
   }
 
   fun forget(address: String) {
@@ -82,6 +99,8 @@ class Router {
       when (route) {
         is DeviceRoute.Device -> route.address == address
         is DeviceRoute.Pane -> route.ref.address == address
+        is DeviceRoute.ChatText -> route.ref.address == address
+        is DeviceRoute.ChatFile -> route.ref.address == address
         is DeviceRoute.NewWorkspace -> route.address == address
         is DeviceRoute.RemoveWorktree -> route.address == address
       }

@@ -1,0 +1,215 @@
+package dev.condr.companion.ui.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
+import dev.condr.companion.model.OpenChat
+import dev.condr.companion.ui.LocalStores
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.condr_mobile.ChatEarlier
+
+/** How many rows from the first one on the page before it is asked for. */
+private const val NEAR_THE_TOP = 12
+
+private val LazyListState.atEnd: Boolean
+  get() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
+/** Where a long press asked what can be done with a row. */
+private data class Held(val key: String, val row: String, val at: Offset)
+
+/**
+ * The conversation, its end at the bottom (ADR 0115). It follows the end until a finger moves it
+ * away, and a page that comes before the first row moves nothing.
+ */
+@Composable
+fun ConversationList(
+  chat: OpenChat,
+  agent: String,
+  steps: (turn: String) -> Unit,
+  file: (turn: String, path: String) -> Unit,
+  select: (row: String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val list = rememberLazyListState()
+  val scope = rememberCoroutineScope()
+  var following by rememberSaveable { mutableStateOf(true) }
+  var held by remember { mutableStateOf<Held?>(null) }
+  val sideways = remember(chat) { Sideways() }
+  LaunchedEffect(list) {
+    snapshotFlow { list.isScrollInProgress to list.atEnd }
+      .collect { (moving, atEnd) -> if (moving || atEnd) following = atEnd }
+  }
+  LaunchedEffect(chat) { snapshotFlow { chat.sendings }.collect { if (it > 0) following = true } }
+  // Only the width: the keyboard changes the height at every frame of its way in.
+  var width by remember { mutableIntStateOf(0) }
+  Box(modifier.onSizeChanged { width = it.width }) {
+    if (width == 0) return@Box
+    val paper = rememberPaper(width)
+    var lines by remember(chat) { mutableStateOf<List<Line>?>(null) }
+    LaunchedEffect(chat, paper) {
+      val layouts = Layouts(paper)
+      snapshotFlow { chat.conversation }
+        .conflate()
+        .collect { conversation ->
+          val laid = withContext(Dispatchers.Default) { lines(conversation, layouts) }
+          lines = laid
+          // The list keeps its first visible row in place, which would leave the end behind.
+          if (following) list.requestScrollToItem(0)
+        }
+    }
+    val shown = lines ?: return@Box
+    val earlier = chat.now?.earlier ?: ChatEarlier.Nothing
+    val now by rememberUpdatedState(chat.now)
+    LaunchedEffect(chat, list) {
+      snapshotFlow {
+        val info = list.layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val near = last >= info.totalItemsCount - NEAR_THE_TOP
+        (near && now?.earlier is ChatEarlier.More && now?.updating == false) to info.totalItemsCount
+      }
+        .distinctUntilChanged()
+        .collect { (wanted, _) -> if (wanted) chat.loadEarlier() }
+    }
+    val actions =
+      remember(chat, steps, file) {
+        RowActions(steps, file, hold = { key, row, at -> held = Held(key, row, at) })
+      }
+    LazyColumn(
+      state = list,
+      reverseLayout = true,
+      contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+      modifier = Modifier.fillMaxSize().testTag("conversation"),
+    ) {
+      items(
+        count = shown.size,
+        key = { shown[shown.lastIndex - it].key },
+        contentType = { shown[shown.lastIndex - it]::class },
+      ) { index ->
+        val line = shown[shown.lastIndex - index]
+        Box {
+          when (line) {
+            is Piece ->
+              PieceRow(
+                line,
+                sideways,
+                hold =
+                  remember(line.key, line.row) { { at -> held = Held(line.key, line.row, at) } },
+              )
+            is RowLine -> RowView(line, chat, agent, actions)
+            is AnswerEnd -> AnswerEndRow(line, chat)
+          }
+          held?.takeIf { it.key == line.key }?.let { RowMenu(it, chat, select) { held = null } }
+        }
+      }
+      if (earlier !is ChatEarlier.Nothing) item(key = "earlier") { Earlier(earlier) }
+    }
+    if (!following) {
+      SmallFloatingActionButton(
+        onClick = {
+          following = true
+          scope.launch { list.scrollToItem(0) }
+        },
+        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+      ) {
+        Icon(
+          painterResource(R.drawable.ic_arrow_down),
+          contentDescription = stringResource(R.string.go_to_end),
+        )
+      }
+    }
+  }
+}
+
+/** Copy, and Select text on a page of its own: a row that grows cannot be selected from. */
+@Composable
+private fun RowMenu(held: Held, chat: OpenChat, select: (String) -> Unit, dismiss: () -> Unit) {
+  val session = LocalStores.current.session
+  val scope = rememberCoroutineScope()
+  Box(Modifier.offset { IntOffset(held.at.x.roundToInt(), held.at.y.roundToInt()) }.size(1.dp)) {
+    DropdownMenu(expanded = true, onDismissRequest = dismiss) {
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.copy)) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_copy), null) },
+        onClick = {
+          scope.launch {
+            chat.text(held.row)?.let(session::copy)
+            dismiss()
+          }
+        },
+      )
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.select_text)) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_text), null) },
+        onClick = {
+          dismiss()
+          select(held.row)
+        },
+      )
+    }
+  }
+}
+
+/** What stands before the first row. */
+@Composable
+private fun Earlier(earlier: ChatEarlier) {
+  when (earlier) {
+    is ChatEarlier.Unreadable ->
+      Problem(stringResource(R.string.history_unreadable), earlier.reason, failed = false)
+    is ChatEarlier.Dropped -> MarkerRow(stringResource(R.string.history_dropped))
+    else ->
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+      ) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(
+          stringResource(R.string.history_loading),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+  }
+}

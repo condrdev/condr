@@ -66,10 +66,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -82,20 +80,17 @@ import dev.condr.companion.R
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.Preferences
 import dev.condr.companion.model.connected
-import dev.condr.companion.model.name
-import dev.condr.companion.model.needsYou
-import dev.condr.companion.model.place
 import dev.condr.companion.model.title
 import dev.condr.companion.ui.ErrorToast
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.NoticeToast
-import dev.condr.companion.ui.agents.AgentMarks
-import dev.condr.companion.ui.devices.CloseTerminalDialog
-import dev.condr.companion.ui.devices.CloseTerminalItem
+import dev.condr.companion.ui.PaneTitle
+import dev.condr.companion.ui.SwitchItem
+import dev.condr.companion.ui.devices.ClosePaneDialog
+import dev.condr.companion.ui.devices.ClosePaneItem
 import dev.condr.companion.ui.devices.runsAgent
+import dev.condr.companion.ui.rememberSwitching
 import dev.condr.companion.ui.theme.DarkSystemBars
-import dev.condr.companion.ui.theme.StatusGlyph
-import dev.condr.companion.ui.theme.tint
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import uniffi.condr_mobile.AgentStatus
@@ -175,7 +170,8 @@ fun TerminalPage(ref: PaneRef) {
   // The page is dark whatever the theme.
   DarkSystemBars()
 
-  if (closing) CloseTerminalDialog(ref, pane) { closing = false }
+  val switch = rememberSwitching(ref, pane)
+  if (closing) ClosePaneDialog(ref, pane) { closing = false }
 
   val screen = session.screen
   val agent = pane.agent
@@ -195,56 +191,7 @@ fun TerminalPage(ref: PaneRef) {
             )
           }
         },
-        title = {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            modifier = Modifier.semantics(mergeDescendants = true) {},
-          ) {
-            Icon(
-              painterResource(AgentMarks.resource(agent?.kind) ?: R.drawable.ic_terminal),
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Column {
-              Text(
-                pane.name,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-              ) {
-                if (agent != null) {
-                  StatusGlyph(agent.status, 6.dp, ripple = true)
-                  Text(
-                    stringResource(agent.status.title),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight =
-                      if (agent.status.needsYou) FontWeight.SemiBold else FontWeight.Medium,
-                    color =
-                      if (agent.status.needsYou) agent.status.tint
-                      else MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                  Text(
-                    "·",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                }
-                Text(
-                  place(workspace.name, device.label),
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-          }
-        },
+        title = { PaneTitle(pane, workspace, device) },
         actions = {
           var menu by remember { mutableStateOf(false) }
           IconButton(onClick = { menu = true }) {
@@ -273,7 +220,12 @@ fun TerminalPage(ref: PaneRef) {
                 menu = false
               },
             )
-            CloseTerminalItem {
+            if (pane.becomesChat)
+              SwitchItem(toChat = true) {
+                menu = false
+                switch()
+              }
+            ClosePaneItem(chat = false) {
               menu = false
               if (pane.runsAgent) closing = true else session.closeTerminal(ref)
             }

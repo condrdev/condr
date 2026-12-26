@@ -55,7 +55,8 @@ enum class DemoScene(val id: String) {
   TERMINAL_ERROR("terminal-error"),
   CROWD("crowd"),
   MANY("many"),
-  CROWD_DEVICE("crowd-device");
+  CROWD_DEVICE("crowd-device"),
+  CHAT("chat");
 
   /** The pairing scenes start with no Device. */
   val unpaired: Boolean
@@ -73,6 +74,9 @@ object DemoWorld {
   const val STUDIO = "tcp://K8pL2mQ5rT9wX3zB6cF1gH4jN7sV0yA3dE6iU9oR2tW@studio.local:7417"
   const val BUILDBOX = "p2p://k9m2c4x7v1b8n3q6w5e0r2t9y4u7i1o3"
   const val GPU = "p2p://g4p8u1x6c3n9m2v7b5z0q4w8e1r6t3y9"
+
+  /** The Pane with the sample Chat. */
+  const val CHAT: ULong = 5u
   const val FINGERPRINT = "q3Zr8wX0bH4nT1sVd9cK2mLp7fYg5jQe6uRa0iWo-Lk"
 
   private val labels = mapOf("claude" to "Claude", "codex" to "Codex", "opencode" to "OpenCode")
@@ -80,8 +84,8 @@ object DemoWorld {
   fun agent(kind: String, status: AgentStatus, detail: String? = null) =
     AgentView(kind, labels[kind] ?: kind, status, detail)
 
-  fun pane(id: Long, title: String, agent: AgentView? = null) =
-    PaneView(id.toULong(), title, agent, attention = false, exited = false)
+  fun pane(id: Long, title: String, agent: AgentView? = null, chat: Boolean = false) =
+    PaneView(id.toULong(), title, agent, attention = false, exited = false, chat = chat)
 
   fun workspace(
     id: ULong,
@@ -94,7 +98,8 @@ object DemoWorld {
 
   val devices =
     listOf(
-      DeviceView(MACMINI, "macmini", "macmini", DeviceStatus.Connected),
+      DeviceView(MACMINI, "macmini", "macmini", DeviceStatus.Connected, chats = true),
+      // One whose Condr has no Chats yet.
       DeviceView(JPDEV, "jpdev", "jpdev", DeviceStatus.Connected),
       DeviceView(
         STUDIO,
@@ -121,6 +126,16 @@ object DemoWorld {
                   agent("claude", AgentStatus.BLOCKED, "Bash: cargo test -p condr-client"),
                 ),
                 pane(2, "Fix sidebar flicker", agent("codex", AgentStatus.WORKING)),
+                pane(
+                  CHAT.toLong(),
+                  "Preview Pane flickers",
+                  agent(
+                    "claude",
+                    AgentStatus.BLOCKED,
+                    "Bash: git push origin preview-reconnect",
+                  ),
+                  chat = true,
+                ),
                 pane(3, "condr"),
               ),
           ),
@@ -437,12 +452,19 @@ object DemoScreens {
 }
 
 /** The library's shape over the demo world: nothing connects, nothing moves on its own. */
-class DemoClient(scene: DemoScene) : CompanionInterface {
+class DemoClient(
+  scene: DemoScene,
+  private val shownChat: DemoChatState = DemoChatState.ASKS,
+  private val changed: () -> Unit = {},
+) : CompanionInterface {
   private val lock = Any()
   private var devices: MutableList<DeviceView>
   private var workspaces: MutableMap<String, List<WorkspaceView>>
   /** The demo Pane's selection, as cell indices, both included. */
   private var selection: Pair<ULong, IntRange>? = null
+
+  /** The sample Chat once it was opened, which goes on from there. */
+  private var chat: DemoChat? = null
   private val changes = ArrayList<Change>()
   private val events = ArrayList<Event>()
 
@@ -623,7 +645,7 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
   }
 
   override fun agentsToStart(address: String): List<AgentChoice> =
-    listOf(AgentChoice("claude", "Claude"), AgentChoice("codex", "Codex"))
+    listOf(CLAUDE, CODEX, AgentChoice("opencode", "OpenCode"))
 
   override fun places(address: String): List<Folder> = listOf(Folder("project", "~/project"))
 
@@ -664,7 +686,34 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
   override fun createTerminal(address: String, workspace: ULong, agent: String?): ULong =
     throw MobileException.Refused(REFUSAL)
 
-  override fun openChat(address: String, pane: ULong): Chat = throw MobileException.Refused(REFUSAL)
+  override fun openChat(address: String, pane: ULong): Chat {
+    synchronized(lock) { chat }
+      ?.let {
+        return it
+      }
+    val opened = DemoChat(shownChat) { chatChanged(address, pane, it) }
+    synchronized(lock) { chat = opened }
+    chatChanged(address, pane, opened.status)
+    return opened
+  }
+
+  private fun chatChanged(address: String, pane: ULong, status: AgentStatus) {
+    synchronized(lock) {
+      workspaces[address] =
+        workspaces[address].orEmpty().map { workspace ->
+          workspace.copy(
+            panes =
+              workspace.panes.map {
+                if (it.id == pane) it.copy(agent = it.agent?.copy(status = status)) else it
+              },
+          )
+        }
+      changes.add(Change.Chat(address, pane))
+      changes.add(Change.Device(address))
+      changes.add(Change.NeedsYou)
+    }
+    changed()
+  }
 
   override fun createChat(address: String, workspace: ULong, agent: String): ULong =
     throw MobileException.Refused(REFUSAL)
@@ -674,7 +723,45 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
     workspace: ULong?,
     search: String,
     after: String?,
-  ): PastConversations = throw MobileException.Refused(REFUSAL)
+  ): PastConversations {
+    val now = System.currentTimeMillis()
+
+    fun past(
+      agent: AgentChoice,
+      title: String,
+      folder: String,
+      branch: String?,
+      hours: Long,
+      pane: ULong? = null,
+    ) =
+      PastConversation(
+        agent,
+        title,
+        title,
+        "~/project/$folder",
+        folder,
+        folderMissing = folder == "condr-kit",
+        branch,
+        (now - hours * 3_600_000).toULong(),
+        pane,
+      )
+    val all =
+      listOf(
+        past(CLAUDE, "Preview Pane flickers", "condr", "main", 1, DemoWorld.CHAT),
+        past(CODEX, "Release notes for 0.3.6", "condr", "main", 3),
+        past(CLAUDE, "Summarize today's CI results", "condr", null, 26),
+        past(CODEX, "Update the interface library", "condr-kit", "kit-1.1", 32),
+        past(CLAUDE, "Double pinyin schema", "rime-config", "main", 170),
+      )
+    return PastConversations(
+      all.filter {
+        (workspace == null || it.folderName.startsWith("condr")) &&
+          it.title.contains(search.trim(), ignoreCase = true)
+      },
+      null,
+      emptyList(),
+    )
+  }
 
   override fun openConversation(
     address: String,
@@ -682,7 +769,7 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
     workspace: ULong?,
     inTerminal: Boolean,
     here: Boolean,
-  ): ULong = throw MobileException.Refused(REFUSAL)
+  ): ULong = conversation.pane ?: throw MobileException.Refused(REFUSAL)
 
   override fun switchAgent(
     address: String,
@@ -727,5 +814,7 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
     private const val SELECTION_BACKGROUND = 0xe6edf3u
     private const val SELECTION_TEXT = 0x0d1117u
     private const val REFUSAL = "Pair a computer first."
+    private val CLAUDE = AgentChoice("claude", "Claude", chat = true)
+    private val CODEX = AgentChoice("codex", "Codex", chat = true)
   }
 }

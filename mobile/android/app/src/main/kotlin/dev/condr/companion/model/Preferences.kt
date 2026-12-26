@@ -12,17 +12,23 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+
+private val PaneRef.key: String
+  get() = "$address#$pane"
 
 private val Context.preferencesStore: DataStore<Prefs> by preferencesDataStore("preferences")
 
 /**
  * What the person set and the app keeps: the terminal's text size, this phone's name, the Agent a
- * new terminal starts and whether the lock is on. Read once at launch, written through as they
- * change.
+ * new terminal starts, the drafts of its Chats and whether the lock is on. Read once at launch,
+ * written through as they change.
  */
 class Preferences private constructor(private val store: DataStore<Prefs>, initial: Prefs) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -33,6 +39,13 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
   private val lockOnState = mutableStateOf(initial[LOCK_ON] ?: false)
   private val pushOnState = mutableStateOf(initial[PUSH_ON] ?: false)
   private val lastAgentState = mutableStateOf(initial[LAST_AGENT])
+  private val opensChatState = mutableStateOf(initial[OPENS_CHAT] ?: true)
+  /** By Pane, the last written last. */
+  private val drafts: LinkedHashMap<String, Draft> =
+    initial[DRAFTS]
+      ?.let { runCatching { Json.decodeFromString<LinkedHashMap<String, Draft>>(it) } }
+      ?.getOrNull() ?: LinkedHashMap()
+  private var keeping: Job? = null
   private var pushRegisteredValue = initial[PUSH_REGISTERED] ?: false
   private var pushAskedValue = initial[PUSH_ASKED] ?: false
 
@@ -66,6 +79,31 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
       lastAgentState.value = value
       if (value != null) write { it[LAST_AGENT] = value }
     }
+
+  /** Whether a new Agent opens as a Chat: at first, then as it was last chosen (ADR 0115). */
+  var opensChat: Boolean
+    get() = opensChatState.value
+    set(value) {
+      opensChatState.value = value
+      write { it[OPENS_CHAT] = value }
+    }
+
+  /** What was left unsent in a Chat (ADR 0115). */
+  fun draft(ref: PaneRef): Draft = drafts[ref.key] ?: Draft()
+
+  fun keepDraft(ref: PaneRef, draft: Draft) {
+    drafts.remove(ref.key)
+    if (!draft.isEmpty) drafts[ref.key] = draft
+    // A closed Pane's draft is not told apart from another's; the oldest make room.
+    while (drafts.size > MOST_DRAFTS) drafts.remove(drafts.keys.first())
+    val kept = LinkedHashMap(drafts)
+    // One write once the typing pauses, so an older draft never lands on a newer one.
+    keeping?.cancel()
+    keeping = scope.launch {
+      delay(300)
+      store.edit { it[DRAFTS] = Json.encodeToString(kept) }
+    }
+  }
 
   /** The lock is off until the owner turns it on (ADR 0048). */
   var lockOn: Boolean
@@ -113,6 +151,9 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
     private val FONT_SIZE = floatPreferencesKey("terminal.fontSize")
     private val PHONE_NAME = stringPreferencesKey("phone.name")
     private val LAST_AGENT = stringPreferencesKey("agent.last")
+    private val OPENS_CHAT = booleanPreferencesKey("agent.opensChat")
+    private val DRAFTS = stringPreferencesKey("chat.drafts")
+    private const val MOST_DRAFTS = 50
     private val LOCK_ON = booleanPreferencesKey("lock.on")
     private val PUSH_ON = booleanPreferencesKey("push.on")
     private val PUSH_REGISTERED = booleanPreferencesKey("push.registered")
