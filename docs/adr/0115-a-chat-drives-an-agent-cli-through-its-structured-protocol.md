@@ -86,7 +86,7 @@ Read from source on 2026-12-25: paseo (Apache-2.0), T3 Code and Orca (MIT); JetB
 
 **`server.sqlite` keeps only what no CLI does**, in a new migration's tables: queued messages, whole until delivered and afterwards only their id; who sent each message and who answered each Request; the PID and start time of each Chat's process; that a Turn is under way, and why the last one failed until another begins. A closed Chat's rows go with it. Unlike Tasks, which are written a moment later, a message is answered "queued" once its row is written, and a process gets its first message once its PID is. A Server built without the `store` feature has Chats and forgets these on restart. The Session Snapshot keeps a Chat's directory, Agent kind, session id and title, and the mode, model and effort changed in it. A session id is checked before it is kept, since one with other characters than a CLI's would make the whole Snapshot unreadable.
 
-**To revisit**: whether to keep the conversation in SQLite after all, once phase one is built and verified, which is before anything merges. Every source already becomes the same Entries, so a change would touch only the loading. Nothing is built for it before then.
+**No copy of it goes into SQLite.** Asked again once all of it was built, and decided on 2026-12-26: a Claude record of 25 MiB loads in 66 ms and one of 100 MiB in 0.31 seconds; a Codex conversation of 100 MiB takes 3.4, of which Codex itself opening it, as in a terminal, is 2.2. The price is that a record its CLI deleted is gone, which Claude Code does after 30 days by default. Every source becomes the same Entries, so keeping them after all would touch only the loading.
 
 **Entries.** Eight kinds: the user's message, an answer, a thought, a tool call, a plan or to-do list, a Request, a marker (compacted, interrupted, failed, process lost, mode, model or effort changed, folder trusted, or a notice from the CLI), and unknown.
 
@@ -297,7 +297,7 @@ A Team's group chat and scheduled work each get an ADR. What they can rely on:
 - **A Chat drawn over a live terminal**, both at once. Rejected: it has to follow the record file or the screen.
 - **A Chat apart from Panes.** Rejected: a Pane already belongs to the Server without any window, and pins, Members and Tasks hold on to Panes.
 - **Switching into a new Pane beside the old one.** Rejected: identity would stay behind on the old one, and each switch would leave an empty terminal.
-- **Keeping a copy of the conversation in SQLite.** Not now; see "To revisit". Of paseo's reasons only memory is Condr's today.
+- **Keeping a copy of the conversation in SQLite.** Not now; see "The CLI's record is the one source". Of paseo's reasons only memory was Condr's, and the 32 MiB a Chat holds settles that.
 - **Only a person may answer Requests**, as Orca has it by default. Rejected by the maintainer: senders are equal.
 - **Taking Claude's own variables out of the environment**, against a Server started inside another Claude session. Rejected: by prefix it removes sign-ins such as `CLAUDE_CODE_USE_BEDROCK`, and a full inheritance was tested inside one and changed nothing: handshake, permissions, state, session id, record, resuming and the name it gave were all as in a clean environment.
 - **Leaving `CONDR_ENV` unset** to silence the hooks. Rejected: it also says "this is a Condr Pane", to the Skill and to people's scripts.
@@ -355,7 +355,7 @@ Everything is built on this decision's own branch, `worktree/chat-ui`, and merge
 6. **Starting and switching**: the menu, the setting, the empty Chat, folder trust, both directions of the switch.
 7. **Past conversations.**
 8. **`condr agent`, the Skill, Tasks' Start, Teams' delivery.**
-9. **The hand checks, then the question of SQLite.**
+9. **The hand checks, then the question of SQLite**, answered above.
 
 **Phase two, ACP.** The adapter for v1, then OpenCode, Grok Build, Oh My Pi and Antigravity, each opened by its list, and `session/list` in Past conversations.
 
