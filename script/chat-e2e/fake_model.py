@@ -362,8 +362,6 @@ class Model(BaseHTTPRequestHandler):
         name, step = scripted(messages, {**scripts, **fails})
         if name in fails:
             return self.answer(*fails[name])
-        if name == "subagent-work" and scripts is ACP["opencode"]:
-            time.sleep(1)  # It passes on nothing of a subagent's first moment, which no real model is quick enough for.
         script = scripts.get(name, BOTH["short"])
         blocks = script[step] if step < len(script) else [say("Nothing more to do.")]
         last = messages[-1][0] if messages else ""

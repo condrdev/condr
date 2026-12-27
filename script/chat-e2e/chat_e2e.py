@@ -1252,8 +1252,11 @@ def check(cli, log, record):
         lines = [line for line in lines if "availableCommands" not in ((line.get("params") or {}).get("update") or {})]
         return [{"to": "condr", "frame": line} for line in lines if line.get("type") in read_types or "method" in line]
 
+    def certain(lines):  # OpenCode tells of a subagent only while the main answer still runs: a matter of luck.
+        return [line for line in lines if "opencode/child-session" not in (((line.get("frame") or {}).get("params") or {}).get("update") or {}).get("_meta", {})]
+
     directory = RECORDINGS / cli.name
-    fine = compare(cli.name, read([directory / f"{cli.scenario}.jsonl"]), [trim_log(line) for line in log])
+    fine = compare(cli.name, certain(read([directory / f"{cli.scenario}.jsonl"])), certain([trim_log(line) for line in log]))
     old = kept(read(sorted((directory / f"{cli.scenario}.record").rglob("*.json*"))))
     new = kept([trim_record(line) for lines in record.values() for line in lines])
     return compare(cli.name, old, new) and fine
