@@ -446,5 +446,9 @@ fn a_failed_lookup_says_why() {
     )
     .unwrap();
     let error = slots.resolve("K7QF").unwrap_err().to_string();
-    assert!(error.contains("refused"), "{error}");
+    // The system's words for it, in its language.
+    let refused = std::net::TcpStream::connect(closed)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains(&refused), "{error}");
 }
