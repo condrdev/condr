@@ -691,20 +691,16 @@ pub(super) fn chevron(open: bool) -> Icon {
     .opacity(0.6)
 }
 
-/// A path in the code font, its directories giving way before its name.
+/// A path in the code font, its first directories giving way before its name.
 pub(super) fn path_text(path: &str, cx: &App) -> Div {
-    let (directory, name) = match path.rfind(['/', '\\']) {
-        Some(at) if at + 1 < path.len() => path.split_at(at + 1),
-        _ => ("", path),
-    };
-    h_flex()
+    div()
         .min_w_0()
         .font_family(cx.theme().mono_font_family.clone())
         .text_size(rems(0.75))
-        .when(!directory.is_empty(), |this| {
-            this.child(div().min_w_0().truncate().child(directory.to_owned()))
-        })
-        .child(div().flex_none().child(name.to_owned()))
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis_start()
+        .child(path.to_owned())
 }
 
 /// Says how long a text was that the Server cut.
