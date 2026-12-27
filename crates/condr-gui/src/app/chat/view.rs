@@ -738,9 +738,9 @@ impl ChatView {
 
     /// There is more below, which new text does not scroll to.
     fn is_away(&self) -> bool {
-        !self.list.is_following_tail()
-            && self.list.is_scrolled_to_end() != Some(true)
-            && self.list.max_offset_for_scrollbar().y > px(0.)
+        // As the scrollbar has it: the list knows no end of its own before every row was drawn.
+        let above = -self.list.scroll_px_offset_for_scrollbar().y;
+        !self.list.is_following_tail() && above + px(1.) < self.list.max_offset_for_scrollbar().y
     }
 
     /// The conversation, and the way back down from the middle of it.

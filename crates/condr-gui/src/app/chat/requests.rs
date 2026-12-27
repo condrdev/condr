@@ -172,6 +172,8 @@ impl ChatView {
             let button = Button::new(name.clone())
                 .debug_selector(move || name.to_string())
                 .label(label)
+                // Its rule can be a whole command.
+                .max_w_full()
                 .disabled(busy || (unread && !option.meaning.denies()))
                 .on_click(choose);
             if for_good(option) {

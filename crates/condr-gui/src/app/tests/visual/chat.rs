@@ -670,6 +670,32 @@ fn a_selection_stays_while_new_text_arrives() {
     assert!(window.debug_bounds("chat-answer").unwrap().origin.y < bounds.origin.y);
 }
 
+/// At the end there is no way back to it, though the rows far above were never drawn.
+#[test]
+fn a_selection_at_the_end_of_a_long_conversation_is_at_the_end() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    for ix in 0..60 {
+        sample.turn(TurnOutcome::Completed, 5);
+        sample.user("Look again");
+        sample.answer(&paragraph(ix));
+    }
+    show(window, &view, pane, &sample);
+    let start = window.debug_bounds("chat-answer").unwrap().origin + point(px(4.), px(10.));
+    let end = start + point(px(160.), px(0.));
+    window.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    window.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
+    draw(window);
+    window.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+    draw(window);
+    assert!(window.update(TextSelection::has_selection));
+    assert!(!shows(window, "chat-jump"));
+}
+
 /// Opening a Turn's steps keeps the line that was clicked where it is.
 #[test]
 fn a_row_that_is_opened_stays_where_it_is() {
@@ -766,6 +792,38 @@ fn a_request_that_came_cut_is_allowed_only_once_it_is_whole() {
             reason: None
         }]
     );
+}
+
+/// Codex names what it would always allow by the whole command.
+#[test]
+fn an_option_with_a_long_name_stays_inside_its_card() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    let request = sample.request(permission("ls", "ls", None));
+    let EntryContent::Request(content) = &mut request.content else {
+        unreachable!()
+    };
+    for (id, meaning) in [
+        ("other", OptionMeaning::Other),
+        ("always", OptionMeaning::AllowAlways),
+    ] {
+        content.options.push(RequestOption {
+            id: id.into(),
+            meaning,
+            label: Some("Yes, and all like it. ".repeat(20)),
+            rule: None,
+        });
+    }
+    show(window, &view, pane, &sample);
+    let card = window.debug_bounds("chat-request").unwrap();
+    for option in ["chat-option-e1-other", "chat-option-e1-always"] {
+        assert!(window.debug_bounds(option).unwrap().right() < card.right());
+    }
 }
 
 /// Two Requests may wait at once, and a key reaches the button that has the keyboard.

@@ -459,6 +459,23 @@ fn pushing() -> Sample {
                 }),
             },
         );
+        // Codex names one by the whole command.
+        let command = "git push origin preview-reconnect --follow-tags --force-with-lease";
+        request.options.insert(
+            2,
+            RequestOption {
+                id: "prefix".into(),
+                meaning: OptionMeaning::AllowAlways,
+                label: Some(format!(
+                    "Yes, and don't ask again for commands that start with `{command}`"
+                )),
+                rule: Some(AllowRule {
+                    text: command.into(),
+                    reach: RuleReach::Everywhere,
+                    in_terminal: true,
+                }),
+            },
+        );
     }
     sample.state.todo = working(false).state.todo;
     sample
