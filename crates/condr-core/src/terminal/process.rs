@@ -335,7 +335,8 @@ pub(super) fn resolve_initial_cwd(cwd: PathBuf) -> Option<PathBuf> {
 }
 
 pub(super) fn existing_absolute_directory(cwd: PathBuf) -> Option<PathBuf> {
-    (cwd.is_absolute() && cwd.is_dir()).then_some(cwd)
+    // Windows ends a process's directory with a `\`, which what is told by text would keep.
+    (cwd.is_absolute() && cwd.is_dir()).then(|| cwd.components().collect())
 }
 
 impl ProcessProbe {

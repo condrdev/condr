@@ -152,6 +152,8 @@ pub struct TerminalAgentProbe {
     pub(super) activity_revision: Option<u64>,
     #[cfg(unix)]
     pub(super) last_foreground_group: Option<UnixPid>,
+    #[cfg(windows)]
+    pub(super) commands_ended: u64,
 }
 
 impl TerminalAgentProbe {
@@ -247,7 +249,8 @@ impl TerminalAgentProbe {
         }
     }
 
-    /// A foreground group change (Unix) forces an early process probe.
+    /// A foreground group change forces an early process probe. Windows has no such group:
+    /// there the shell says when a command of its own has ended.
     fn foreground_changed(&mut self) -> bool {
         #[cfg(unix)]
         {
@@ -260,9 +263,11 @@ impl TerminalAgentProbe {
             self.last_foreground_group = group;
             changed
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
         {
-            false
+            let ended = lock_pane(&self.notices)
+                .map_or(self.commands_ended, |notices| notices.commands_ended);
+            std::mem::replace(&mut self.commands_ended, ended) != ended
         }
     }
 

@@ -2016,7 +2016,15 @@ fn a_chat_leaves_for_a_terminal_only_with_nothing_left_behind() {
     rig.chat.ended(rig.chat.generation());
 
     // What went on in the terminal is read, and what failed before it is past.
+    let set = Settings {
+        mode: Some("plan".into()),
+        model: Some("opus".into()),
+        effort: None,
+    };
+    rig.chat.set(set, user()).unwrap();
     rig.chat.come_back("/work/web".into());
+    assert_eq!(rig.chat.settings().mode.as_deref(), Some("plan"));
+    assert_eq!(rig.chat.settings().model, None);
     rig.chat.wake();
     rig.start();
     rig.say(json!({"type": "ready"}));

@@ -1403,13 +1403,14 @@ impl Chat {
         Some(failure.with_detail("processes", others))
     }
 
-    /// The conversation comes back from a terminal: what was said and set there is the CLI's
-    /// to tell, and what was cut off here is past.
+    /// The conversation comes back from a terminal: what was said there, and with which model,
+    /// is the CLI's to tell, and what was cut off here is past. It tells no mode, and its own
+    /// might allow more than the one chosen here.
     pub(super) fn come_back(&mut self, directory: PathBuf) {
         self.directory = directory;
         self.at_work();
         self.queue.run();
-        self.mode = Changed::default();
+        self.mode.taken = false;
         self.model = Changed::default();
         self.effort = Changed::default();
         self.release();

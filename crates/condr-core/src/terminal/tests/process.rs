@@ -232,3 +232,11 @@ cat > /dev/null
     nix::sys::signal::killpg(shared, nix::sys::signal::Signal::SIGKILL).expect("it goes on");
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// Windows itself says it with one.
+#[test]
+fn a_processes_directory_ends_without_a_separator() {
+    let directory = process_cwd(Pid::from_u32(std::process::id())).unwrap();
+    let own = std::env::current_dir().unwrap();
+    assert_eq!(directory.as_os_str(), own.as_os_str());
+}

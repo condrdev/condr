@@ -611,6 +611,8 @@ impl TerminalRuntime {
             activity_revision: None,
             #[cfg(unix)]
             last_foreground_group: None,
+            #[cfg(windows)]
+            commands_ended: 0,
         })
     }
 
