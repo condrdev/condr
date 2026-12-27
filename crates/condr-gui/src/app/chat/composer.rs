@@ -925,7 +925,6 @@ impl ChatView {
                     .w_full()
                     .min_w_0()
                     .items_end()
-                    .gap_1()
                     // A round button stands around one centre with the frame's end, and beside
                     // the middle of a line, which is a little taller.
                     .py_1()
@@ -933,7 +932,11 @@ impl ChatView {
                     .child(div().flex_none().py(px(2.)).child(add))
                     .child(
                         div().flex_1().min_w_0().child(
+                            // The least room beside the text, as the buttons have their own.
                             Textarea::new(input)
+                                .xsmall()
+                                .text_sm()
+                                .py_2()
                                 .appearance(false)
                                 .bordered(false)
                                 .aria_label(self.composer.placeholder.clone())
