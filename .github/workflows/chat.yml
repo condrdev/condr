@@ -5,18 +5,9 @@ name: Chat
 # says is compared with the recordings; and a conversation goes from a terminal to a Chat and
 # back with those that are handed over, goes back to an earlier message and is forked with
 # Claude Code and Codex. A vendor's change is no fault of the commit it is found on, so it
-# warns and blocks nothing.
+# warns and blocks nothing, and no push waits for it: Condr's own side is tested by `ci.yml`
+# with a stand-in CLI.
 on:
-  push:
-    branches: [main, worktree/chat-ui]
-    paths:
-      - 'crates/*/src/**/chat*'
-      - 'crates/*/src/**/chat*/**'
-      - 'crates/condr-server/tests/chat_recordings/**'
-      - 'crates/condr-server/tests/chats/**'
-      - 'proto/condr/v1/chat.proto'
-      - 'script/chat-e2e/**'
-      - '.github/workflows/chat.yml'
   schedule:
     - cron: '43 4 * * *'
   workflow_dispatch:
@@ -37,7 +28,7 @@ jobs:
         os: [ubuntu-24.04, windows-2025, macos-15]
         clis: [claude codex, opencode grok omp agy]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
