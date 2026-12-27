@@ -339,7 +339,8 @@ fn an_interrupt_not_obeyed_ends_the_process() {
     let mut chats = Chats::new("chat-stubborn");
     let pane = chats.open();
     let id = chats.say(pane, "stay");
-    until(|| chats.agent_state(pane) == AgentState::Working);
+    // Its Agent's state is Working before there is anything to interrupt.
+    until(|| chats.shown(pane).working);
     let began = Event::TurnStarted {
         id: TurnId::new("t1"),
         message: Some(id),
