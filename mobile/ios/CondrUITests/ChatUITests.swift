@@ -82,7 +82,8 @@ final class ChatUITests: XCTestCase {
         tap(app.buttons["Photos"])
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 20))
-        photo.tap()
+        // The picker is another process's, whose photos iOS 26 calls not hittable.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         tap(app.navigationBars.buttons["Add"].firstMatch)
         XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 10))
         tap(app.buttons["add"])
@@ -274,6 +275,9 @@ final class ChatUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
         XCTAssertFalse(chat.isEnabled)
-        XCTAssertTrue(chat.label.contains("Update Condr on jpdev first"))
+        // The button's second line, which iOS 26 keeps out of its label.
+        let why = NSPredicate(format: "label CONTAINS %@", "Update Condr on jpdev first")
+        let line = app.descendants(matching: .any).matching(why).firstMatch
+        XCTAssertTrue(line.exists, app.debugDescription)
     }
 }
