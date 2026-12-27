@@ -34,6 +34,8 @@
 //! `CONDR_FAKE_AGENT_LOG` is a file it adds a line of JSON to for its start (`args`, `env`,
 //! `cwd`), each frame it is sent (`got`), a command it starts (`started`, its PID), a SIGTERM
 //! it is sent (`signal`), a hook that has run (`hook`) and its end (`exit`), each with its `pid`.
+//! `CONDR_FAKE_AGENT_CONDR` is the `condr` its hooks run in a terminal, instead of the one on
+//! `PATH`.
 
 mod acp;
 mod agent;
@@ -280,6 +282,13 @@ fn main() {
     let in_terminal = !args
         .iter()
         .any(|arg| ["stream-json", "app-server", "acp", "stdio"].contains(&&**arg));
+    #[cfg(windows)]
+    if std::env::current_exe().is_ok_and(|own| own.with_extension("broken").exists()) {
+        eprintln!("no luck");
+        // Long enough to be seen in a terminal.
+        std::thread::sleep(Duration::from_secs(2));
+        leave(1);
+    }
     if is("refuse") {
         eprintln!("Not logged in · Please run {} login", cli.name());
         leave(1);

@@ -16,7 +16,8 @@ pub static IN_TERMINAL: AtomicBool = AtomicBool::new(false);
 
 /// Runs the hook Condr installed for `event`, where this process runs.
 pub fn hook(cli: Cli, event: &str, session: &str, source: &str) {
-    let mut hook = Command::new("condr")
+    let condr = std::env::var_os("CONDR_FAKE_AGENT_CONDR").unwrap_or("condr".into());
+    let mut hook = Command::new(condr)
         .args(["agent-hook", cli.id(), event])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

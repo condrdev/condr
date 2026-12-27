@@ -354,6 +354,8 @@ fn replay(cli: &str, path: &Path) {
     let (mut expected, mut said) = (Vec::new(), Vec::new());
     let mut named = false;
     let work = json!(home.root.join("work")).to_string();
+    // As a key of Codex's settings has it.
+    let quoted = json!(work).to_string();
     // How many frames come of themselves, the last ones not if the process was told to end.
     let mut due = 0;
     for (at, line) in lines.iter().enumerate() {
@@ -429,6 +431,7 @@ fn replay(cli: &str, path: &Path) {
                 let mut frame = frame
                     .to_string()
                     .replace("c0de", "abcd")
+                    .replace(r#"\"/condr-chat/work\""#, &quoted[1..quoted.len() - 1])
                     .replace("/condr-chat/work", work.trim_matches('"'));
                 if !named && frame.contains("scenario ") {
                     // Several begin with a short Turn: the first message says which one is meant.

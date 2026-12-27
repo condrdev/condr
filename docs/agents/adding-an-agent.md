@@ -50,7 +50,7 @@ An Agent whose Chat may say `hands_over` also passes **the handover list**, on o
 3. after each handover the old process and its children are gone
 4. a handover that fails halfway leaves the conversation intact
 
-Set `hands_over: true` in your checkout and run `chat_e2e.py handover <cli>`: with the CLI's hooks installed and a server of its own for it to start, a real Condr Server goes back and forth in one Pane. It runs on macOS and Linux; on Windows go through the list by hand. An Agent that fails has a Chat without the switch.
+Set `hands_over: true` in your checkout and run `chat_e2e.py handover <cli>`: with the CLI's hooks installed and a server of its own for it to start, a real Condr Server goes back and forth in one Pane. It runs on macOS, Linux and Windows. An Agent that fails has a Chat without the switch.
 
 Record what was tested, and what was found, in [chat-agents.md](../research/chat-agents.md), and add the Agent to the table on the website's Chats page, `website/src/content/docs/docs/using/chats.md` and its `zh-cn` twin.
 

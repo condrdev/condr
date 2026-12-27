@@ -8,19 +8,19 @@
 
 | Agent | 协议 | 测过的版本 | 最低版本 | 开放清单 | 交接清单 |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | `stream-json` | 2.1.296、2.1.358 | 2.1.296 | 通过 | macOS 通过 |
-| Codex | `app-server` | 0.165.0、0.177.4 | 0.165 | 通过 | macOS 通过 |
+| Claude Code | `stream-json` | 2.1.296、2.1.358 | 2.1.296 | 通过 | macOS、Windows 通过 |
+| Codex | `app-server` | 0.165.0、0.177.4 | 0.165 | 通过 | macOS、Windows 通过 |
 | OpenCode | ACP v1 | 2.6.7 | 2.6.7 | 通过 | 不通过：终端不报会话 ID，后台服务留着 |
-| Grok Build | ACP v1 | 1.0.116、1.0.120 | 1.0.116 | 通过 | macOS 通过，Windows 没测，所以没开 |
+| Grok Build | ACP v1 | 1.0.116、1.0.120 | 1.0.116 | 通过 | macOS 通过，Windows 没测 |
 | Oh My Pi | ACP v1 | 19.8.14 | 19.8.14 | 通过 | 不通过：终端退出后 MCP 服务器还在 |
-| Antigravity CLI | ACP v1 | 1.6.4 | 1.6.4 | 通过 | macOS 通过，Windows 没测，所以没开 |
+| Antigravity CLI | ACP v1 | 1.6.4 | 1.6.4 | 通过 | macOS 通过，Windows 没测 |
 
 Copilot、Kimi Code、Qwen Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
 
 ## 怎么测的
 
 - 没有登录任何账号，没有花钱。CLI 用自己的临时主目录，除了 `127.0.0.1` 上的假模型，别的网络都不通。
-- 六个都在 macOS（arm64）上跑过。OpenCode、Grok Build 1.0.116、Oh My Pi 和 Antigravity CLI 还在 Linux（Ubuntu 24.04 容器，arm64，完全断网）上用 `check` 跑过全部剧本，都通过。Windows 上还没有跑过，由 `.github/workflows/chat.yml` 跑。
+- 六个都在 macOS（arm64）上跑过。OpenCode、Grok Build 1.0.116、Oh My Pi 和 Antigravity CLI 还在 Linux（Ubuntu 24.04 容器，arm64，完全断网）上用 `check` 跑过全部剧本，都通过。Windows 11（x64）上跑过 Claude Code 2.1.358 和 Codex 0.177.4，见下面“Windows”。
 - `script/chat-e2e/chat_e2e.py record` 按剧本对话，存成 `crates/condr-server/tests/chat_recordings/` 里的录制；`check` 拿今天的 CLI 和录制比；`handover` 用真的 Server 在一个 Pane 里来回交接。
 - 开放清单里“Server 重启后接着聊”分两半：剧本 `resume` 是真的 CLI 换一个进程接着聊；真的 Server 重启用的是替身 `fake-agent`，它放的是上面的录制。
 - 假模型怎么接：OpenCode、Oh My Pi 在配置里加一个 provider，Grok Build 在 `config.toml` 里加 `[model.<名字>]`，三个都说 Anthropic Messages。Antigravity CLI 用 Gemini API：`settings.json` 写 `"modelProvider": "gemini"`，环境变量给 `GEMINI_API_KEY` 和 `GOOGLE_GEMINI_BASE_URL` `[文档]`。ADR 0115 原来猜它接不了假模型，猜错了。
@@ -71,8 +71,18 @@ Copilot、Kimi Code、Qwen Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax 在�
 - **OpenCode**：有两处不通过。Condr 的插件写在 `tui.json` 里，2.x 的终端改用 `cli.json`，不加载它，所以不报会话 ID，从终端切不过来。另外 2.x 的终端都连到一个后台服务（`opencode serve --service`），对话和 MCP 服务器都在那里跑，终端退出后它还在；加 `--standalone` 启动就没有。对话本身两边都看得到，也记得住。
 - **Oh My Pi**：终端把 MCP 服务器放在一个后台进程（`__omp_worker_daemon`）里跑，终端退出后还要留一分钟左右。其余都通过。
 
+## Windows
+
+2026-12-27 在一台 Windows 11 上，Claude Code 2.1.358、Codex 0.177.4：
+
+- `handover` 和 `back` 都通过。
+- `check` 和 macOS 上的录制比，Condr 要用的都在。Claude 的命令没有 `aliases`；Codex 的沙箱没有 `writableRoots` 和 `exclude*`，要批准的次数也更多，所以有几个剧本会等不到下一步；`held` 要建符号链接，没有权限。
+- Codex 用 PowerShell 跑命令，报来的是 `"C:\\…\\pwsh.exe" -Command '…'`，Condr 只显示里面的命令。
+- Codex 启动时的设置警告说两遍，一遍是 `configWarning`，一遍是 `warning`，字一样，Condr 只留一条。
+- Antigravity CLI 1.3.5 没有 `acp`，Chat 和“以前的会话”都会说需要 1.6.4。
+
 ## 没有验证的
 
-- Windows 上真的 CLI，Linux 上真的 Claude Code 和 Codex，Linux 上 Condr 的 Server 配真的 CLI（包括交接），`.github/workflows/chat.yml` 里新加的安装步骤。
+- Windows 上 OpenCode、Grok Build、Oh My Pi 和带 ACP 的 Antigravity CLI；Linux 上真的 Claude Code 和 Codex，Linux 上 Condr 的 Server 配真的 CLI（包括交接），`.github/workflows/chat.yml` 里新加的安装步骤。
 - 用真账号、真模型。
 - OpenCode、Grok Build、Oh My Pi 更早的版本里，哪一个是第一个能用的。

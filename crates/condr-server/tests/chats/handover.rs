@@ -62,7 +62,9 @@ impl HandingOver {
     }
 }
 
-use HandoverProgress::{Done, Ending, Starting, Waiting};
+#[cfg(unix)]
+use HandoverProgress::Waiting;
+use HandoverProgress::{Done, Ending, Starting};
 
 /// Goes over to the other side, which must work.
 fn hand_over(server: &Server, pane: PaneId, to_chat: bool) -> Vec<HandoverProgress> {
@@ -85,7 +87,12 @@ impl Server {
     /// trusted, which the CLIs ask about in a terminal before anything else.
     fn shell(&self, client: &mut ClientConnection) -> PaneId {
         let work = self.work.to_str().unwrap();
-        let claude = json!({ "projects": { work: { "hasTrustDialogAccepted": true } } });
+        let key = if cfg!(windows) {
+            &work.replace('\\', "/")
+        } else {
+            work
+        };
+        let claude = json!({ "projects": { key: { "hasTrustDialogAccepted": true } } });
         std::fs::write(self.root.join("claude/.claude.json"), claude.to_string()).unwrap();
         let codex = format!("[projects.'{work}']\ntrust_level = 'trusted'\n");
         std::fs::write(self.root.join("codex/config.toml"), codex).unwrap();
@@ -101,6 +108,14 @@ impl Server {
     /// As a person types it.
     fn types(&self, pane: PaneId, line: &str) {
         self.run(&["pane", "run", &pane.as_u64().to_string(), line]);
+    }
+
+    /// Starts an Agent once the shell has done what it was told.
+    fn starts_at_the_prompt(&self, args: &[&str]) {
+        let args = [&["agent", "start"], args].concat();
+        until("the shell is at its prompt again", || {
+            printed(self.condr(None, &args).output().unwrap()).ok()
+        });
     }
 
     /// Says something to the terminal's Agent and sees its Turn end.
@@ -133,7 +148,14 @@ impl Server {
 
     /// Every process that the Server's started, theirs too.
     fn below(&self) -> Vec<ProcessIdentity> {
-        let ps = Command::new("ps").args(["-axo", "pid=,ppid="]).output();
+        let ps = if cfg!(windows) {
+            let each =
+                r#"Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId)" }"#;
+            let mut ps = Command::new("powershell.exe");
+            ps.args(["-NoProfile", "-Command", each]).output()
+        } else {
+            Command::new("ps").args(["-axo", "pid=,ppid="]).output()
+        };
         let listed = String::from_utf8(ps.unwrap().stdout).unwrap();
         let mut family = vec![self.child.id()];
         let pairs: Vec<(u32, u32)> = listed
@@ -309,6 +331,13 @@ fn a_teams_message_reaches_a_member_that_became_a_chat() {
     );
 }
 
+/// Something for the shell to run beside the Agent.
+const BESIDE: &str = if cfg!(windows) {
+    "Start-Process -NoNewWindow cmd.exe '/c ping -n 300 127.0.0.1 >nul'"
+} else {
+    "sleep 300 &"
+};
+
 #[test]
 fn a_terminal_that_cannot_go_on_in_a_chat_is_left_alone() {
     with_each(|server| {
@@ -316,15 +345,20 @@ fn a_terminal_that_cannot_go_on_in_a_chat_is_left_alone() {
         let pane = server.shell(&mut client);
         refused(&server, pane, true, kind::AGENT_NOT_FOUND);
         let shown = pane.as_u64().to_string();
-        server.types(pane, "sleep 300 &");
-        let start = ["agent", "start", "worker", "--kind", server.agent.id()];
-        server.run(&[&start[..], &["--pane", &shown]].concat());
+        server.types(pane, BESIDE);
+        let kind = server.agent.id();
+        server.starts_at_the_prompt(&["worker", "--kind", kind, "--pane", &shown]);
         idle(&mut client);
         refused(&server, pane, true, kind::NO_CONVERSATION);
 
         server.prompt(pane, "scenario short");
         let others = refused(&server, pane, true, kind::OTHER_PROCESSES);
-        assert_eq!(others.details["processes"], "sleep");
+        let beside = if cfg!(windows) {
+            "PING.EXE, cmd.exe"
+        } else {
+            "sleep"
+        };
+        assert_eq!(others.details["processes"], beside);
         let ask = ["agent", "prompt", "worker", "scenario permission-allow"];
         server.run(&ask);
         until("it works", || {
@@ -344,14 +378,18 @@ fn what_else_the_shell_runs_ends_with_it_once_someone_said_so() {
     let pane = server.shell(&mut client);
     let shown = pane.as_u64().to_string();
     let file = server.root.join("beside");
-    server.types(pane, &format!("sleep 300 & echo $! > '{}'", file.display()));
+    let file_name = file.display();
+    let line = if cfg!(windows) {
+        format!("({BESIDE} -PassThru).Id | Set-Content '{file_name}'")
+    } else {
+        format!("{BESIDE} echo $! > '{file_name}'")
+    };
+    server.types(pane, &line);
     let beside = until("it runs", || {
         let pid = std::fs::read_to_string(&file).ok()?;
         ProcessIdentity::of(pid.trim().parse().ok()?)
     });
-    server.run(&[
-        "agent", "start", "worker", "--kind", "claude", "--pane", &shown,
-    ]);
+    server.starts_at_the_prompt(&["worker", "--kind", "claude", "--pane", &shown]);
     server.prompt(pane, "scenario short");
     let (steps, over) = HandingOver::begin(&server, pane, true, true).over();
     assert_eq!((steps, over), (vec![Ending, Starting, Done], Ok(())));
@@ -383,9 +421,11 @@ fn a_chat_that_cannot_go_on_in_a_terminal_is_left_alone() {
     });
 }
 
-/// The CLI as one that does not start, until it is put back: its path and what it is.
-struct Broken(PathBuf, PathBuf);
+/// The CLI as one that does not start, until it is put back: its path, and what to put there
+/// or, on Windows, take away.
+struct Broken(PathBuf, Option<PathBuf>);
 
+#[cfg(unix)]
 impl Broken {
     fn new(server: &Server) -> Self {
         use std::os::unix::fs::PermissionsExt as _;
@@ -396,12 +436,34 @@ impl Broken {
         let script = "#!/bin/sh\n[ \"$1\" = --version ] && echo 9.9.9 && exit\necho 'no luck' >&2\nsleep 2\nexit 1\n";
         std::fs::write(&cli, script).unwrap();
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Self(cli, real)
+        Self(cli, Some(real))
     }
 
     fn mend(self) {
         std::fs::remove_file(&self.0).unwrap();
-        std::os::unix::fs::symlink(self.1, self.0).unwrap();
+        std::os::unix::fs::symlink(self.1.unwrap(), self.0).unwrap();
+    }
+}
+
+/// There it is a stand-in that fails while a file beside it says so, put before the real one.
+#[cfg(windows)]
+impl Broken {
+    fn new(server: &Server) -> Self {
+        let cli = server.root.join("bin").join(server.agent.spec().executable);
+        std::fs::write(cli.with_extension("broken"), "").unwrap();
+        let exe = cli.with_extension("exe");
+        let put = !exe.exists();
+        if put {
+            std::fs::copy(env!("CARGO_BIN_EXE_fake-agent"), &exe).unwrap();
+        }
+        Self(cli, put.then_some(exe))
+    }
+
+    fn mend(self) {
+        std::fs::remove_file(self.0.with_extension("broken")).unwrap();
+        if let Some(put) = self.1 {
+            until("it has ended", || std::fs::remove_file(&put).ok());
+        }
     }
 }
 
@@ -466,7 +528,8 @@ fn a_side_that_does_not_start_says_why_and_can_be_tried_again_or_left() {
 }
 
 /// Codex's shared server, which a `codex` a person typed uses, has the conversation for a
-/// while after its terminal has gone.
+/// while after its terminal has gone. The stand-in plays it on Unix alone.
+#[cfg(unix)]
 #[test]
 fn a_handover_waits_for_codexs_shared_server_and_can_be_cancelled_meanwhile() {
     let mut server = Server::with(AgentKind::Codex, |command| {
@@ -547,7 +610,7 @@ fn what_a_chat_knew_is_kept_over_a_restart_while_its_conversation_is_in_a_termin
 }
 
 #[test]
-fn what_was_set_in_a_chat_goes_along_to_the_terminal() {
+fn what_was_set_in_a_chat_goes_along_to_the_terminal_and_its_mode_back() {
     with_each(|server| {
         let mut client = server.connect();
         let pane = server.terminal(&mut client, "worker");
@@ -575,6 +638,15 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal() {
         let args: Vec<_> = last["args"].as_array().unwrap().iter().collect();
         assert!(args.windows(2).any(|two| two == expected), "{args:?}");
         assert!(args.contains(&&json!("a model; exit")), "{args:?}");
+
+        // Its CLI, which tells of no mode of a conversation, would begin with its own.
+        hand_over(&server, pane, true);
+        let mut view = View::open(&server, pane);
+        view.until("it is there, in that mode", |model| {
+            let state = model.state();
+            state.phase == ChatPhase::Ready
+                && mode.is_none_or(|mode| state.mode.as_deref() == Some(mode))
+        });
     });
 }
 

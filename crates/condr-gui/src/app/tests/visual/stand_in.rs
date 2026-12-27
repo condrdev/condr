@@ -40,9 +40,11 @@ pub(super) fn with_stand_in(module: &str, name: &str, test: impl FnOnce(&Path)) 
         let cli = format!("{cli}{}", std::env::consts::EXE_SUFFIX);
         std::fs::copy(&fake, root.0.join("bin").join(cli)).unwrap();
     }
-    // What the stand-in's hooks run in a terminal.
+    // What the stand-in's hooks run in a terminal. On Windows this process has the name there.
     let condr = built("condr");
-    std::fs::copy(&condr, root.0.join("bin").join(condr.file_name().unwrap())).unwrap();
+    let hooks =
+        (root.0.join(if cfg!(windows) { "" } else { "bin" })).join(condr.file_name().unwrap());
+    std::fs::copy(&condr, &hooks).unwrap();
     let bin = [root.0.join("bin")];
     let path = if cfg!(windows) {
         let own = std::env::var_os("PATH").unwrap();
@@ -50,22 +52,35 @@ pub(super) fn with_stand_in(module: &str, name: &str, test: impl FnOnce(&Path)) 
     } else {
         std::env::join_paths(bin.into_iter().chain(["/usr/bin".into(), "/bin".into()]))
     };
+    // The Server is in this process: a hook that looks for it above its Agent stops here, not
+    // at the Agent, or the Server, a developer may run the tests from. On Windows a process has
+    // the name of its file, and a Pane's PATH is the registry's after that file's folder: only
+    // there does its shell find the stand-ins.
+    #[cfg(windows)]
+    let own = {
+        let here = root.0.join("bin/condr.exe");
+        std::fs::hard_link(&own, &here)
+            .or_else(|_| std::fs::copy(&own, &here).map(|_| ()))
+            .unwrap();
+        here
+    };
     let mut command = Command::new(&own);
     let module = module.split_once("::").unwrap().1;
-    // The Server is in this process: a hook that looks for it above its Agent stops here, not
-    // at the Agent a developer may run the tests from.
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        command.arg0("condr").arg("server");
-    }
+    std::os::unix::process::CommandExt::arg0(&mut command, "condr");
     command
-        .args(["--exact", &format!("{module}::{name}"), "--nocapture"])
+        .args([
+            "server",
+            "--exact",
+            &format!("{module}::{name}"),
+            "--nocapture",
+        ])
         .env(ROOT, &root.0)
         .env("PATH", path.unwrap())
         .env("CLAUDE_CONFIG_DIR", root.0.join("claude"))
         .env("CODEX_HOME", root.0.join("codex"))
-        .env("CONDR_FAKE_AGENT_LOG", root.0.join("log"));
+        .env("CONDR_FAKE_AGENT_LOG", root.0.join("log"))
+        .env("CONDR_FAKE_AGENT_CONDR", hooks);
     // A shell of the user's could put another `claude` first.
     #[cfg(unix)]
     command
@@ -94,7 +109,9 @@ pub(super) fn gui(
     let installed = [AgentKind::Claude, AgentKind::Codex];
     assert!(wait_until(window, |window| window.read(|app| {
         let agents = &view.read(app).connection(1).unwrap().agents;
-        agents.on_path.as_deref() == Some(&installed)
+        // On Windows the developer's own others are found as well.
+        (agents.on_path.as_deref())
+            .is_some_and(|found| installed.iter().all(|agent| found.contains(agent)))
     })));
     (view, window, server)
 }

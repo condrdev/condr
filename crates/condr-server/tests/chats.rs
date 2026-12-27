@@ -35,11 +35,8 @@ macro_rules! call {
     };
 }
 
-// Its terminals run `sh`, and the stand-in in one was only tried on Unix.
-#[cfg(unix)]
 #[path = "chats/back.rs"]
 mod back;
-#[cfg(unix)]
 #[path = "chats/handover.rs"]
 mod handover;
 
@@ -117,7 +114,20 @@ impl Server {
             std::env::join_paths(bin.into_iter().chain(["/usr/bin".into(), "/bin".into()]))
         };
         let endpoint = Endpoint::local(root.join("server.sock"));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_condr"));
+        let condr = PathBuf::from(env!("CARGO_BIN_EXE_condr"));
+        // A Pane's PATH on Windows is the registry's, after the folder of the Server's own
+        // `condr`: only there does its shell find the stand-ins.
+        #[cfg(windows)]
+        let condr = {
+            for file in ["condr.exe", "conpty.dll", "OpenConsole.exe"] {
+                let (built, here) = (condr.with_file_name(file), root.join("bin").join(file));
+                std::fs::hard_link(&built, &here)
+                    .or_else(|_| std::fs::copy(&built, &here).map(|_| ()))
+                    .unwrap();
+            }
+            root.join("bin/condr.exe")
+        };
+        let mut command = Command::new(condr);
         command
             .args(["server", "run", "--endpoint"])
             .arg(endpoint.as_local_path().unwrap())
@@ -131,6 +141,8 @@ impl Server {
             // Antigravity keeps the folders it trusts there.
             .env("HOME", &root)
             .env("USERPROFILE", &root)
+            // PowerShell keeps what was typed there.
+            .env("APPDATA", &root)
             .env("CLAUDE_CONFIG_DIR", root.join("claude"))
             .env("CODEX_HOME", root.join("codex"))
             .env("CONDR_FAKE_AGENT_HOME", root.join("acp"))
@@ -349,7 +361,6 @@ fn message(pane: PaneId, parts: Vec<MessagePart>) -> ChatSend {
 
 /// A Server with the installed CLI `script/chat-e2e/chat_e2e.py` names, in a home it made and
 /// with a model it plays: no account. The CLI's environment, too.
-#[cfg(unix)]
 fn real_cli() -> (Server, Vec<(String, String)>) {
     let about = std::env::var("CONDR_REAL_CLI").expect("the script names a file");
     let about: Value = serde_json::from_slice(&std::fs::read(about).unwrap()).unwrap();
@@ -369,8 +380,12 @@ fn real_cli() -> (Server, Vec<(String, String)>) {
     server.work = about["work"].as_str().unwrap().into();
     for (name, program) in about["programs"].as_object().unwrap() {
         let link = server.root.join("bin").join(name);
-        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_file(link.with_extension(std::env::consts::EXE_EXTENSION));
+        // On Windows it is on this process's own PATH, which the Server has as well.
+        #[cfg(unix)]
         std::os::unix::fs::symlink(program.as_str().unwrap(), link).unwrap();
+        #[cfg(windows)]
+        let _ = program;
     }
     (server, environment)
 }
