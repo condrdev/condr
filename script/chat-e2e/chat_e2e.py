@@ -1407,6 +1407,11 @@ def drive(mode, name, model):
         cli.clean()
 
 
+# Besides `cut`, as there is no SIGTERM to end a CLI with. Codex asks about every edit there,
+# finds no path in what PowerShell runs, and `mkdir -p` fails in it the second time.
+NOT_ON_WINDOWS = {"codex": ("edit", "edit-permission", "plan", "command", "permission-always", "permission-rule")}
+
+
 def main():
     mode, *rest = sys.argv[1:] or [""]
     if mode not in ("record", "check", *DRIVEN):
@@ -1422,7 +1427,7 @@ def main():
         for scenario, play in SCENARIOS[name].items():
             if chosen and scenario not in chosen:
                 continue
-            if scenario == "cut" and os.name == "nt":  # There is no SIGTERM to end it with.
+            if os.name == "nt" and scenario in ("cut", *NOT_ON_WINDOWS.get(name, ())):
                 continue
             cli = CLIS[name](model, scenario)
             try:
