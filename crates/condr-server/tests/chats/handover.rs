@@ -527,6 +527,27 @@ fn a_side_that_does_not_start_says_why_and_can_be_tried_again_or_left() {
     });
 }
 
+/// `cmd.exe` does not say when a command has ended.
+#[cfg(windows)]
+#[test]
+fn a_cli_that_ends_at_once_is_seen_in_cmd_too() {
+    let mut server = Server::new();
+    server.stop();
+    let config = "[server.terminal]\nshell = 'cmd.exe'\n";
+    std::fs::write(server.root.join("condr/config.toml"), config).unwrap();
+    server.start();
+    let mut client = server.connect();
+    let pane = server.chat(&mut client);
+    ask(&mut client, pane, "scenario short");
+
+    let cli = Broken::new(&server);
+    let (_, over) = HandingOver::begin(&server, pane, false, false).over();
+    let failure = over.unwrap_err().expect("a reason");
+    assert!(failure.is(kind::HANDOVER_FAILED), "{failure:?}");
+    cli.mend();
+    assert_eq!(hand_over(&server, pane, false), [Starting, Done]);
+}
+
 /// Codex's shared server, which a `codex` a person typed uses, has the conversation for a
 /// while after its terminal has gone. The stand-in plays it on Unix alone.
 #[cfg(unix)]

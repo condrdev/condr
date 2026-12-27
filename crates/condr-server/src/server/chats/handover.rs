@@ -19,6 +19,9 @@ const LET_GO: Duration = Duration::from_secs(90);
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 /// How long an Agent runs that says nothing of its state before it counts as there.
 const QUIET: Duration = Duration::from_secs(3);
+/// The same on Windows in a shell that does not mark its commands' ends, `cmd.exe` say: only
+/// the next look at the process table, five seconds after the last, tells that it has ended.
+const QUIET_UNMARKED: Duration = Duration::from_secs(6);
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// A Pane between its two sides.
@@ -409,7 +412,13 @@ impl HandingOver {
                         let since = *since.get_or_insert_with(Instant::now);
                         let agent = state.agents.get(&self.pane);
                         let reports = agent.is_some_and(|a| a.state != AgentState::Unknown);
-                        if reports || since.elapsed() >= QUIET {
+                        let marked =
+                            !cfg!(windows)
+                                || state.terminals.running(self.pane).is_some_and(
+                                    |(_, terminal)| terminal.launch_probe().commands_ended().2,
+                                );
+                        let quiet = if marked { QUIET } else { QUIET_UNMARKED };
+                        if reports || since.elapsed() >= quiet {
                             return Ok(());
                         }
                     }
