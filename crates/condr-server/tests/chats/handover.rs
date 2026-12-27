@@ -331,9 +331,10 @@ fn a_teams_message_reaches_a_member_that_became_a_chat() {
     );
 }
 
-/// Something for the shell to run beside the Agent.
+/// Something for the shell to run beside the Agent. Not `cmd.exe`: as it starts it turns the
+/// console's escape sequences off for a moment, which PowerShell, back at its prompt, may keep.
 const BESIDE: &str = if cfg!(windows) {
-    "Start-Process -NoNewWindow cmd.exe '/c ping -n 300 127.0.0.1 >nul'"
+    "Start-Process -NoNewWindow -RedirectStandardOutput beside.txt ping.exe '-n 300 127.0.0.1'"
 } else {
     "sleep 300 &"
 };
@@ -353,11 +354,7 @@ fn a_terminal_that_cannot_go_on_in_a_chat_is_left_alone() {
 
         server.prompt(pane, "scenario short");
         let others = refused(&server, pane, true, kind::OTHER_PROCESSES);
-        let beside = if cfg!(windows) {
-            "PING.EXE, cmd.exe"
-        } else {
-            "sleep"
-        };
+        let beside = if cfg!(windows) { "PING.EXE" } else { "sleep" };
         assert_eq!(others.details["processes"], beside);
         let ask = ["agent", "prompt", "worker", "scenario permission-allow"];
         server.run(&ask);
