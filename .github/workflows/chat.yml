@@ -70,6 +70,9 @@ jobs:
           & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary
           irm https://antigravity.google/cli/install.ps1 | iex
           "$env:LOCALAPPDATA\omp", "$env:LOCALAPPDATA\agy\bin" >> $env:GITHUB_PATH
+          # A Pane has the registry's PATH, to which Grok Build's script adds nothing.
+          $own = [Environment]::GetEnvironmentVariable('PATH', 'User')
+          [Environment]::SetEnvironmentVariable('PATH', "$HOME\.grok\bin;$own", 'User')
       # Codex runs commands in a sandbox of user namespaces, which Ubuntu keeps from programs
       # it does not know.
       - if: runner.os == 'Linux'
