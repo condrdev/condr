@@ -14,7 +14,8 @@ const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
 impl HookTarget {
     /// This machine and this executable.
     pub fn local() -> Option<Self> {
-        let home = dirs::home_dir()?;
+        // As the CLIs find it: on Windows `USERPROFILE` names it before the system does.
+        let home = std::env::home_dir()?;
         let exe = std::env::current_exe().ok()?;
         Some(Self {
             env: true,
