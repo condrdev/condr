@@ -458,16 +458,19 @@ pub(super) fn script(command: &str) -> String {
         Some(words) => words,
         None => return command.to_owned(),
     };
-    match words.as_slice() {
-        [shell, flag, _]
-            if matches!(flag.as_str(), "-c" | "-lc")
-                && matches!(
-                    shell.rsplit('/').next(),
-                    Some("sh" | "bash" | "zsh" | "dash" | "fish")
-                ) =>
-        {
-            words.remove(2)
-        }
+    let [shell, flags @ .., _] = words.as_slice() else {
+        return command.to_owned();
+    };
+    let shell = shell.rsplit(['/', '\\']).next().unwrap_or_default();
+    let flags: Vec<_> = flags.iter().map(String::as_str).collect();
+    let runs_the_last = match shell.trim_end_matches(".exe") {
+        "sh" | "bash" | "zsh" | "dash" | "fish" => matches!(flags[..], ["-c" | "-lc"]),
+        "pwsh" | "powershell" => matches!(flags[..], ["-Command"] | ["-NoProfile", "-Command"]),
+        "cmd" => flags == ["/c"],
+        _ => false,
+    };
+    match words.pop() {
+        Some(script) if runs_the_last => script,
         _ => command.to_owned(),
     }
 }
@@ -523,8 +526,22 @@ mod tests {
             "echo 'a' \"b\" $c"
         );
         assert_eq!(script("bash -lc 'echo '\"'\"'x'\"'\"''"), "echo 'x'");
+        assert_eq!(
+            script(r#""C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "Get-Item 'a\\b'""#),
+            r"Get-Item 'a\b'"
+        );
+        assert_eq!(script("powershell.exe -NoProfile -Command ls"), "ls");
+        assert_eq!(script("cmd.exe /c 'dir /b'"), "dir /b");
         // Anything else stays as it came.
-        for other in ["bash -lc 'a' b", "python -c 'x'", "echo 'open", "ls -l"] {
+        for other in [
+            "bash -lc 'a' b",
+            "bash x",
+            "pwsh -File x",
+            "python -c 'x'",
+            "echo 'open",
+            "ls -l",
+            "",
+        ] {
             assert_eq!(script(other), other);
         }
     }

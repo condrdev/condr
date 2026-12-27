@@ -6,7 +6,7 @@ use crate::poison::OrAbort;
 use condr_core::{ProcessIdentity, ProcessTree, end_left_behind};
 use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Read, Write as _};
-use std::process::{Command, Stdio};
+use std::process::{ChildStderr, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -24,6 +24,34 @@ const MAX_LINE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_BATCH: usize = 256;
 /// The last of what it says on stderr, which is why it ended.
 const KEPT_ERROR_BYTES: usize = 8 * 1024;
+
+/// The end of what a process says on stderr, read so that it never waits to say more.
+pub(super) struct LastErrors(Arc<Mutex<Vec<u8>>>);
+
+impl LastErrors {
+    /// `open` is dropped once there is no more.
+    pub(super) fn of(mut errors: ChildStderr, open: mpsc::Sender<()>) -> io::Result<Self> {
+        let last = Self(Arc::default());
+        let kept = Arc::clone(&last.0);
+        thread::Builder::new()
+            .name("condr-chat-errors".into())
+            .spawn(move || {
+                let _open = open;
+                let mut chunk = [0; 4096];
+                while let Ok(read @ 1..) = errors.read(&mut chunk) {
+                    let mut kept = kept.lock().or_abort();
+                    kept.extend_from_slice(&chunk[..read]);
+                    let over = kept.len().saturating_sub(KEPT_ERROR_BYTES);
+                    kept.drain(..over);
+                }
+            })?;
+        Ok(last)
+    }
+
+    pub(super) fn said(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().or_abort()).into_owned()
+    }
+}
 
 pub(in crate::server) struct ChatProcess {
     state: Mutex<State>,
@@ -91,26 +119,12 @@ impl ChatProcess {
             State::Runs(tree) => (tree.child().stdout.take(), tree.child().stderr.take()),
             _ => (None, None),
         };
-        let (Some(stdout), Some(mut errors)) = (stdout, stderr.take()) else {
+        let (Some(stdout), Some(errors)) = (stdout, stderr.take()) else {
             return Ok(());
         };
-        let last = Arc::new(Mutex::new(Vec::new()));
-        let kept = Arc::clone(&last);
         // Dropped when the output ends, or its reader panics.
         let (open, closed) = mpsc::channel::<()>();
-        let open_errors = open.clone();
-        thread::Builder::new()
-            .name("condr-chat-errors".into())
-            .spawn(move || {
-                let _open = open_errors;
-                let mut chunk = [0; 4096];
-                while let Ok(read @ 1..) = errors.read(&mut chunk) {
-                    let mut kept = kept.lock().or_abort();
-                    kept.extend_from_slice(&chunk[..read]);
-                    let over = kept.len().saturating_sub(KEPT_ERROR_BYTES);
-                    kept.drain(..over);
-                }
-            })?;
+        let last = LastErrors::of(errors, open.clone())?;
         thread::Builder::new()
             .name("condr-chat-reader".into())
             .spawn(move || {
@@ -122,8 +136,7 @@ impl ChatProcess {
             .name("condr-chat-waiter".into())
             .spawn(move || {
                 if process.wait(&closed) {
-                    let last = last.lock().or_abort().clone();
-                    exited(&String::from_utf8_lossy(&last));
+                    exited(&last.said());
                 }
             })?;
         Ok(())

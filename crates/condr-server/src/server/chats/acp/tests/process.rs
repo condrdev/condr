@@ -93,6 +93,27 @@ fn a_list_that_cannot_be_had_says_why() {
     });
 }
 
+#[test]
+fn one_from_before_its_protocol_says_which_version_is_needed() {
+    let executable = std::env::temp_dir().join(format!("condr-acp-{}", uuid::Uuid::now_v7()));
+    let script = "#!/bin/sh\necho \"error: unexpected argument 'acp' found\" >&2\nexit 2\n";
+    std::fs::write(&executable, script).unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let chat = AgentKind::OpenCode.chat().unwrap();
+    let condr_core::ChatProtocol::Acp(spec) = chat.protocol else {
+        panic!("it speaks ACP");
+    };
+    let runs = Runs {
+        executable: Some(executable.clone()),
+        environment: Vec::new(),
+    };
+    let error = conversations(spec, &runs, None).map(|_| ()).unwrap_err();
+    let [major, minor, patch] = chat.oldest;
+    let needed = format!("{major}.{minor}.{patch} is needed");
+    assert!(error.contains(&needed), "{error}");
+    std::fs::remove_file(executable).unwrap();
+}
+
 /// An MCP server for one, which the end of its CLI's input does not end.
 #[test]
 fn what_the_cli_started_ends_with_it() {

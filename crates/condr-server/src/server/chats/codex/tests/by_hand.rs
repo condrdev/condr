@@ -264,10 +264,12 @@ fn a_folder_nobody_decided_on_waits_for_the_person() {
     chat.run(|adapter, out| adapter.trust(out));
     let asked = chat.next();
     assert_eq!(asked["method"], "config/value/write");
+    let work = std::path::absolute(WORK).unwrap();
+    let work = work.to_str().unwrap().replace('\\', r"\\");
     assert_eq!(
         asked["params"],
         json!({
-            "keyPath": "projects.\"/condr-chat/work\".trust_level",
+            "keyPath": format!("projects.\"{work}\".trust_level"),
             "value": "trusted",
             "mergeStrategy": "upsert",
         })
@@ -1071,6 +1073,8 @@ fn what_codex_says_beside_the_conversation_is_one_line_each() {
             json!({ "summary": "Bad key", "details": "in config.toml" }),
         );
     }
+    let again = json!({ "threadId": THREAD, "message": "Bad key\nin config.toml" });
+    chat.tell("warning", again);
     let rerouted = json!({ "threadId": THREAD, "turnId": "t1", "fromModel": "a", "toModel": "b" });
     chat.tell("model/rerouted", rerouted);
     chat.tell(

@@ -108,6 +108,14 @@ fn another_version_of_the_protocol_or_too_old_a_cli_is_no_start() {
     for good in ["2.6.7", "10.0.0-beta.1", "local"] {
         assert_eq!(kind(with(good)), None, "{good}");
     }
+
+    // Antigravity 1.3.5, from before it had `acp`, ends at once.
+    let mut chat = agent(AgentKind::Antigravity, Which::New("ours".into()), true);
+    let said = "Error: unexpected argument \"acp\".\nPrompts are read only from -p/--print.\n";
+    let problem = chat.adapter.ended(said).unwrap();
+    assert_eq!(problem.kind, ChatProblemKind::TooOld);
+    assert_eq!(problem.needed.as_deref(), Some("1.6.4"));
+    assert_eq!(chat.adapter.ended("Killed: 9"), None);
 }
 
 #[test]

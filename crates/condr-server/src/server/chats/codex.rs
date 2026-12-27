@@ -21,6 +21,7 @@ use self::settings::InUse;
 use self::transcript::{CARRY_OUT, Transcript};
 use super::adapter::{
     Adapter, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings, Start, StartFrom,
+    lacks_protocol,
 };
 use super::one_off::Runs;
 use condr_core::chat::{
@@ -737,7 +738,8 @@ impl AppServer {
                 self.transcript.failure(notice.error.message);
             }
             "warning" | "guardianWarning" if own => {
-                self.transcript.say(MarkerKind::Notice, notice.message, out);
+                self.transcript
+                    .say_once(MarkerKind::Notice, notice.message, out);
             }
             "configWarning" => {
                 let details = notice.details.map(|details| format!("\n{details}"));
@@ -990,16 +992,8 @@ impl Adapter for AppServer {
 
     fn ended(&mut self, stderr: &str) -> Option<ChatProblem> {
         // Everything else it says itself, before it ends. One older than `app-server` cannot.
-        let unknown = ["unrecognized subcommand", "unexpected argument"]
-            .iter()
-            .any(|said| stderr.contains(said));
-        (self.thread.is_none() && unknown).then(|| {
-            let [major, minor, patch] = self.oldest;
-            ChatProblem {
-                needed: Some(format!("{major}.{minor}.{patch}")),
-                ..ChatProblem::new(ChatProblemKind::TooOld, stderr.trim())
-            }
-        })
+        let before = self.thread.is_none();
+        before.then(|| lacks_protocol(stderr, self.oldest))?
     }
 }
 

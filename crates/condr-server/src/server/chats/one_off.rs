@@ -1,8 +1,9 @@
 //! A process of its own for what an Agent's CLI tells only while it runs, its conversations
 //! above all, without a Chat being open (ADR 0115): it is asked, answers and ends.
 
+use super::adapter::lacks_protocol;
 use super::entries::said;
-use super::process::{GRACE, read_lines};
+use super::process::{GRACE, LastErrors, read_lines};
 use condr_core::{AgentKind, ProcessTree, agent_discovery, real_path};
 use serde_json::Value;
 use std::io::Write as _;
@@ -13,6 +14,8 @@ use std::time::{Duration, Instant};
 
 /// How long one answer may take.
 const ANSWER: Duration = Duration::from_secs(30);
+/// How long its last words may take once its output has ended.
+const LAST_WORDS: Duration = Duration::from_millis(500);
 
 /// What such a process runs with, which the tests replace.
 #[derive(Default)]
@@ -23,6 +26,7 @@ pub(super) struct Runs {
 }
 
 pub(super) struct OneOff {
+    agent: AgentKind,
     name: &'static str,
     /// What each request of its protocol has beside the request's own.
     frame: Value,
@@ -32,6 +36,9 @@ pub(super) struct OneOff {
     steps: mpsc::Receiver<Vec<Value>>,
     /// The rest of the step at hand.
     lines: std::vec::IntoIter<Value>,
+    errors: LastErrors,
+    /// Closed once it says no more errors.
+    silent: mpsc::Receiver<()>,
 }
 
 impl OneOff {
@@ -53,11 +60,15 @@ impl OneOff {
             .envs(runs.environment.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         let mut tree = ProcessTree::spawn_apart(&mut command)
             .map_err(|error| format!("cannot start {name}: {error}"))?;
         let stdout = tree.child().stdout.take();
         let stdout = stdout.ok_or_else(|| format!("{name} has no output"))?;
+        let (open, silent) = mpsc::channel();
+        let errors = tree.child().stderr.take();
+        let errors = errors.ok_or_else(|| format!("{name} has no errors"))?;
+        let errors = LastErrors::of(errors, open).map_err(|error| error.to_string())?;
         // One that writes faster than it is read waits.
         let (sender, steps) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
@@ -67,12 +78,15 @@ impl OneOff {
             });
         });
         Ok(Self {
+            agent,
             name,
             frame,
             last_id: 0,
             tree,
             steps,
             lines: Vec::new().into_iter(),
+            errors,
+            silent,
         })
     }
 
@@ -91,7 +105,7 @@ impl OneOff {
         request["id"] = self.last_id.into();
         request["method"] = method.into();
         request["params"] = params;
-        self.write(&request)?;
+        self.write(&request).map_err(|_| self.why_it_ended())?;
         let name = self.name;
         let deadline = Instant::now() + ANSWER;
         loop {
@@ -99,7 +113,7 @@ impl OneOff {
                 let left = deadline.saturating_duration_since(Instant::now());
                 let step = self.steps.recv_timeout(left).map_err(|error| match error {
                     mpsc::RecvTimeoutError::Timeout => format!("{name} did not answer {method}"),
-                    mpsc::RecvTimeoutError::Disconnected => format!("{name} ended"),
+                    mpsc::RecvTimeoutError::Disconnected => self.why_it_ended(),
                 })?;
                 self.lines = step.into_iter();
                 continue;
@@ -110,6 +124,23 @@ impl OneOff {
                     None => Ok(line["result"].take()),
                 };
             }
+        }
+    }
+
+    fn why_it_ended(&self) -> String {
+        let name = self.name;
+        let _ = self.silent.recv_timeout(LAST_WORDS);
+        let errors = self.errors.said();
+        let oldest = self.agent.chat().map(|chat| chat.oldest);
+        if let Some(needed) = oldest
+            .and_then(|oldest| lacks_protocol(&errors, oldest))
+            .and_then(|problem| problem.needed)
+        {
+            return format!("{name} is too old, {needed} is needed");
+        }
+        match errors.trim().lines().last() {
+            Some(last) => format!("{name} ended: {last}"),
+            None => format!("{name} ended"),
         }
     }
 }

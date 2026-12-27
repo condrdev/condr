@@ -3,8 +3,8 @@
 //! the process itself, so a recorded conversation tests it whole.
 
 use condr_core::chat::{
-    ChatOffer, ChatProblem, ContextUse, Entry, EntryId, MessageId, RequestAnswer, TodoItem, TurnId,
-    TurnOutcome, Until,
+    ChatOffer, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MessageId, RequestAnswer,
+    TodoItem, TurnId, TurnOutcome, Until,
 };
 use condr_core::protocol::PastConversation;
 use condr_core::{ChatProtocol, ChatSpec};
@@ -202,6 +202,20 @@ pub(in crate::server) trait Adapter: Send {
     /// The process ended by itself, having last written `stderr`: what that says of the Chat,
     /// when it is more than a lost process.
     fn ended(&mut self, stderr: &str) -> Option<ChatProblem>;
+}
+
+/// The problem of a CLI that ended with `stderr` before it said a word, if it is older than
+/// what starts its protocol and knows no such argument.
+pub(super) fn lacks_protocol(stderr: &str, oldest: [u32; 3]) -> Option<ChatProblem> {
+    let unknown = ["unrecognized subcommand", "unexpected argument"];
+    let [major, minor, patch] = oldest;
+    unknown
+        .iter()
+        .any(|said| stderr.contains(said))
+        .then(|| ChatProblem {
+            needed: Some(format!("{major}.{minor}.{patch}")),
+            ..ChatProblem::new(ChatProblemKind::TooOld, stderr.trim())
+        })
 }
 
 /// What an [`Adapter`] wants done.

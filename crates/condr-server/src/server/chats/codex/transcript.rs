@@ -631,11 +631,11 @@ impl Transcript {
         self.say_as(uuid::Uuid::now_v7().to_string(), kind, text, out);
     }
 
-    /// What Codex tells as it starts and again for each conversation it opens: the same words
-    /// stay one Entry.
+    /// What Codex tells as it starts and again, as another kind of warning, for each
+    /// conversation it opens: the same words stay one Entry until a Turn begins or ends.
     pub(super) fn say_once(&self, kind: MarkerKind, text: String, out: &mut Output) {
         let mut hasher = DefaultHasher::new();
-        text.hash(&mut hasher);
+        (self.turn(), &text).hash(&mut hasher);
         self.say_as(format!("said-{:x}", hasher.finish()), kind, text, out);
     }
 

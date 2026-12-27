@@ -20,6 +20,7 @@ use self::settings::{InUse, Setting};
 use self::transcript::Transcript;
 use super::adapter::{
     Adapter, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings, Start, StartFrom,
+    lacks_protocol,
 };
 use super::entries::{said, text};
 use super::one_off::Runs;
@@ -763,8 +764,9 @@ impl Adapter for Live {
         }
     }
 
-    fn ended(&mut self, _stderr: &str) -> Option<ChatProblem> {
-        None
+    fn ended(&mut self, stderr: &str) -> Option<ChatProblem> {
+        let before = self.capabilities.is_null();
+        before.then(|| lacks_protocol(stderr, self.oldest))?
     }
 }
 
