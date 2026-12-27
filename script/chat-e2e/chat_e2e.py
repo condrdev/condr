@@ -292,7 +292,9 @@ class Codex(Cli):
             'model_provider = "fake"\n[model_providers.fake]\nname = "Fake"\nwire_api = "responses"\nrequest_max_retries = 1\nstream_max_retries = 1\n'
             f'base_url = "http://127.0.0.1:{self.model.server_port}"\n')
         trust = f"[projects.{json.dumps(str(self.work))}]\ntrust_level = \"trusted\"\n"
-        (self.config / "config.toml").write_text(f'model = "gpt-6-luna"\ncheck_for_update_on_startup = false\n{provider}[analytics]\nenabled = false\n{trust}')
+        # Without one, Codex on Windows only reads and asks about every command.
+        sandbox = '[windows]\nsandbox = "unelevated"\n' if os.name == "nt" else ""
+        (self.config / "config.toml").write_text(f'model = "gpt-6-luna"\ncheck_for_update_on_startup = false\n{provider}[analytics]\nenabled = false\n{sandbox}{trust}')
         self.count, self.thread = 0, None
 
     def environment(self):
@@ -1419,6 +1421,8 @@ def main():
     for name in names:
         for scenario, play in SCENARIOS[name].items():
             if chosen and scenario not in chosen:
+                continue
+            if scenario == "cut" and os.name == "nt":  # There is no SIGTERM to end it with.
                 continue
             cli = CLIS[name](model, scenario)
             try:

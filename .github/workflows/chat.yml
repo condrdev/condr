@@ -2,9 +2,10 @@ name: Chat
 
 # Whether today's Agent CLIs still speak as a Chat expects (ADR 0115, "Tests"): the newest of
 # each runs scripted conversations with a fake model, with no account and no cost, and what it
-# says is compared with the recordings; and a conversation of Claude Code's and Codex's goes
-# from a terminal to a Chat and back, goes back to an earlier message and is forked. A vendor's change is no fault of the commit it is found
-# on, so it warns and blocks nothing.
+# says is compared with the recordings; and a conversation goes from a terminal to a Chat and
+# back with those that are handed over, goes back to an earlier message and is forked with
+# Claude Code and Codex. A vendor's change is no fault of the commit it is found on, so it
+# warns and blocks nothing.
 on:
   push:
     branches: [main, worktree/chat-ui]
@@ -86,21 +87,24 @@ jobs:
           }
       # A Server of this checkout moves a conversation from a terminal to a Chat and back, and
       # edits and forks one.
-      - if: matrix.clis == 'claude codex'
-        uses: ./.github/actions/zig
-      - if: matrix.clis == 'claude codex'
-        uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/zig
+      - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Hand over between a terminal and a Chat, edit and fork
-        if: matrix.clis == 'claude codex'
         shell: bash
         env:
           PYTHONUTF8: 1
         run: |
-          for mode in handover back; do
-            python script/chat-e2e/chat_e2e.py "$mode" 2> failed.txt || {
+          drive() {
+            python script/chat-e2e/chat_e2e.py "$@" 2> failed.txt || {
               cat failed.txt
-              echo "::warning title=Chat, $mode, on ${{ runner.os }}::$(claude --version), $(codex --version): $(tail -n 1 failed.txt)"
+              echo "::warning title=Chat, $1, on ${{ runner.os }}::$(tail -n 1 failed.txt)"
             }
-          done
+          }
+          if [ '${{ matrix.clis }}' = 'claude codex' ]; then
+            drive handover claude codex
+            drive back claude codex
+          else
+            drive handover grok agy
+          fi
