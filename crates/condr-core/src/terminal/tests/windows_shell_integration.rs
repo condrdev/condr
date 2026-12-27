@@ -67,6 +67,8 @@ fn integrated_powershell(program: &str, name: &str) -> Option<Shell> {
 fn integrated_bash(name: &str) -> Option<Shell> {
     let program = std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|directory| directory.join("bash.exe"))
+        // Git's `cmd`, the one folder its installer puts on PATH, has none.
+        .filter(|path| path.is_file())
         .map(|path| path.display().to_string())
         .find(|path| is_msys_bash(path))?;
     let root = scratch(name);

@@ -205,7 +205,9 @@ fn inflight_worktree() -> InflightWorktree {
         &[
             "config",
             "filter.slow.smudge",
-            &format!("sh '{}'", shell_path(&smudge)),
+            // With a `;` gix leaves it to Git's own shell, which on Windows finds a `sh`
+            // that PATH need not have.
+            &format!("sh '{}';", shell_path(&smudge)),
         ],
     );
 
