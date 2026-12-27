@@ -191,6 +191,11 @@ impl Server {
         command
     }
 
+    fn run(&self, args: &[&str]) -> Value {
+        let output = self.condr(None, args).output().unwrap();
+        printed(output).unwrap_or_else(|code| panic!("{args:?}: {code}"))
+    }
+
     fn workspace(&self, client: &mut ClientConnection, root: &Path) -> WorkspaceId {
         let create = LayoutCommand::CreateWorkspace {
             root_directory: root.to_path_buf(),
@@ -1106,6 +1111,36 @@ fn a_crashed_servers_turn_is_lost_and_its_queue_waits_with_its_images() {
                 || frame["params"]["value"] == set
         }));
     });
+}
+
+/// Waits until `condr pane list` gives a Chat this title, as every Client does.
+fn is_titled(server: &Server, pane: PaneId, title: &str) {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let listed = server.run(&["pane", "list"]);
+        let mut panes = listed["panes"].as_array().unwrap().iter();
+        let listed = panes.find(|listed| listed["pane_id"] == pane.as_u64());
+        let called = listed.map(|listed| listed["title"].clone());
+        if called.as_ref().is_some_and(|called| called == title) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "it is called {called:?}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Codex names no conversation by itself, and Condr makes no name up.
+#[test]
+fn a_conversation_without_a_title_is_called_by_its_first_message() {
+    let mut server = Server::with(AgentKind::Codex, |_| {});
+    let mut client = server.connect();
+    let pane = server.chat(&mut client);
+    ask(&mut client, pane, "scenario short");
+    is_titled(&server, pane, "scenario short");
+    drop(client);
+    server.stop();
+    server.start();
+    is_titled(&server, pane, "scenario short");
 }
 
 /// Neither the process that made the plan is there to be told, nor the Server that showed it.

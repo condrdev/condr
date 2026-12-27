@@ -81,11 +81,6 @@ fn refused(server: &Server, pane: PaneId, to_chat: bool, why: &str) -> Failure {
 }
 
 impl Server {
-    fn run(&self, args: &[&str]) -> Value {
-        let output = self.condr(None, args).output().unwrap();
-        printed(output).unwrap_or_else(|code| panic!("{args:?}: {code}"))
-    }
-
     /// The first Pane of a new Workspace of `work`, with a shell in it. The folder is
     /// trusted, which the CLIs ask about in a terminal before anything else.
     fn shell(&self, client: &mut ClientConnection) -> PaneId {
@@ -197,7 +192,14 @@ fn place(server: &Server, pane: PaneId) -> Value {
         .find(|listed| listed["pane_id"] == pane.as_u64())
         .unwrap()
         .clone();
-    for held in ["kind", "agent", "agent_status", "chat", "session_id"] {
+    for held in [
+        "kind",
+        "title",
+        "agent",
+        "agent_status",
+        "chat",
+        "session_id",
+    ] {
         pane.as_object_mut().unwrap().remove(held);
     }
     pane

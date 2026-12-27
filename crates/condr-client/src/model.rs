@@ -17,8 +17,8 @@ use condr_core::protocol::{
 };
 use condr_core::{
     AgentDisplayState, AgentSnapshot, AgentState, ChatContent, PaneContent, PaneId, Session,
-    SessionSnapshot, Task, TaskId, TerminalHyperlinkBudget, TerminalProgress, TerminalViewFrame,
-    Workspace, WorkspaceId,
+    SessionSnapshot, Tab, Task, TaskId, TerminalHyperlinkBudget, TerminalProgress,
+    TerminalViewFrame, Workspace, WorkspaceId,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -223,6 +223,7 @@ impl SessionModel {
                 );
             }
         }
+        self.take_chat_titles();
         self.agent_unseen = bootstrap
             .agents
             .iter()
@@ -296,6 +297,7 @@ impl SessionModel {
             .retain(|pane_id| live.contains(pane_id));
         self.workspace_git
             .retain(|workspace_id, _| live_workspaces.contains(workspace_id));
+        self.take_chat_titles();
         Ok(previous)
     }
 
@@ -367,6 +369,18 @@ impl SessionModel {
             self.running_commands.insert(pane_id);
         } else {
             self.running_commands.remove(&pane_id);
+        }
+    }
+
+    /// Reads the Chats' titles from the Session, which has them where a terminal has a record.
+    fn take_chat_titles(&mut self) {
+        let workspaces = self.session.iter().flat_map(Session::workspaces);
+        let panes = workspaces.flat_map(|workspace| workspace.tabs().iter().flat_map(Tab::panes));
+        for (pane, chat) in panes.filter_map(|pane| Some((pane.id(), pane.chat()?))) {
+            match &chat.title {
+                Some(title) => self.terminal_titles.insert(pane, title.clone()),
+                None => self.terminal_titles.remove(&pane),
+            };
         }
     }
 

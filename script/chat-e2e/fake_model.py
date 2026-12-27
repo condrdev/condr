@@ -367,6 +367,8 @@ class Model(BaseHTTPRequestHandler):
         last = messages[-1][0] if messages else ""
         if scripts is not CLAUDE and scripts is not CODEX and len(body.get("tools") or []) < 2:
             blocks = [say("A short title")]
+        if scripts is CLAUDE and not body.get("tools"):
+            blocks = [say(json.dumps({"title": "A short title"}))]
         if "summary of the conversation" in last or "CONTEXT CHECKPOINT COMPACTION" in last:
             # Grok refuses a short one.
             blocks = [say(SUMMARY.replace("</summary>", " Nothing else was asked." * 40 + "</summary>") if scripts is ACP["grok"] else SUMMARY)]

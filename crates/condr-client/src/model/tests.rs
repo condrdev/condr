@@ -138,6 +138,46 @@ fn a_bootstrap_keeps_every_record_and_only_the_watched_views() {
     }
 }
 
+/// ADR 0115: a Chat has no terminal record, so its title comes with the Session, on a
+/// Bootstrap and on a structure change alike.
+#[test]
+fn a_chats_title_comes_with_the_session() {
+    let mut session = Session::new();
+    let workspace = session.create_workspace("/tmp".into()).unwrap();
+    let pane_id = session.workspace(workspace).unwrap().tabs()[0].panes()[0].id();
+    let mut chat = |title: Option<&str>| {
+        let content = ChatContent {
+            title: title.map(str::to_owned),
+            ..ChatContent::new(condr_core::AgentKind::Claude, "/tmp".into())
+        };
+        assert!(session.set_pane_content(pane_id, PaneContent::Chat(content)));
+        session.snapshot()
+    };
+    let mut model = SessionModel::default();
+    let bootstrap = SessionBootstrap {
+        server_id: ServerId(1),
+        runtime_epoch: RuntimeEpoch(1),
+        session_id: SessionId(1),
+        sequence: 0,
+        snapshot: chat(Some("Login redirect")),
+        settings: ServerSettings::default(),
+        terminals: Vec::new(),
+        agents: Vec::new(),
+        workspace_git: Vec::new(),
+        zoomed_panes: Vec::new(),
+        tasks: None,
+    };
+    model.apply_bootstrap(bootstrap).unwrap();
+    assert_eq!(model.pane_title(pane_id).as_deref(), Some("Login redirect"));
+
+    model
+        .apply_layout(chat(Some("Another")), Vec::new())
+        .unwrap();
+    assert_eq!(model.pane_title(pane_id).as_deref(), Some("Another"));
+    model.apply_layout(chat(None), Vec::new()).unwrap();
+    assert_eq!(model.pane_title(pane_id), None);
+}
+
 /// ADR 0044: an agent that cleared its record is the same process with nothing to
 /// show, not a new one; only a `Cleared` or another kind starts one.
 #[test]

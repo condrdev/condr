@@ -81,19 +81,22 @@ enum Asked {
     Interrupt,
 }
 
-/// The CLI titles a new conversation itself, but does not say when.
+/// The CLI titles a conversation when it is asked to, and answers with the title it has, if any.
 enum Title {
-    /// To be asked for by the first message's text.
+    /// To be asked for by what was said since the process started: it makes none from less than
+    /// ten characters.
     Missing(String),
     Known,
 }
 
+/// More does not make a better title.
+const TITLED_BY: usize = 1000;
+
 impl Live {
     pub(super) fn new(chat: &ChatSpec, start: Start, place: Option<String>, tasks: Tasks) -> Self {
-        let (id, session, title) = match &start.conversation {
-            StartFrom::New(id) => (id, None, Title::Missing(String::new())),
-            StartFrom::Resume(id) => (id, Some(id.clone()), Title::Known),
-            StartFrom::Fork { id, .. } => (id, None, Title::Known),
+        let (id, session) = match &start.conversation {
+            StartFrom::New(id) | StartFrom::Fork { id, .. } => (id, None),
+            StartFrom::Resume(id) => (id, Some(id.clone())),
         };
         Self {
             oldest: chat.oldest,
@@ -122,7 +125,7 @@ impl Live {
                 .to_vec(),
             offer: None,
             context: None,
-            title,
+            title: Title::Missing(String::new()),
             start,
         }
     }
@@ -190,6 +193,7 @@ impl Live {
             }
             Asked::Title => {
                 if let Some(title) = answer["title"].as_str() {
+                    self.title = Title::Known;
                     out.event(Event::Title(title.to_owned()));
                 }
             }
@@ -470,14 +474,11 @@ impl Live {
                     && let Title::Missing(said) = &self.title
                     && !said.is_empty()
                 {
-                    // It gives the title it is making, or made, and makes one only when it
-                    // did not by itself.
                     let request = json!({
                         "subtype": "generate_session_title",
                         "description": said,
                         "persist": true,
                     });
-                    self.title = Title::Known;
                     self.ask(Asked::Title, request, out);
                 }
             }
@@ -790,10 +791,14 @@ impl Adapter for Live {
         } else if !said.is_empty() {
             content.push(json!({"type": "text", "text": said}));
         }
-        if let Title::Missing(first) = &mut self.title
-            && first.is_empty()
+        if let Title::Missing(before) = &mut self.title
+            && before.len() < TITLED_BY
+            && !said.is_empty()
         {
-            *first = said;
+            if !before.is_empty() {
+                before.push_str("\n\n");
+            }
+            before.push_str(&said);
         }
         self.sent.push((message.id, false));
         out.line(&json!({

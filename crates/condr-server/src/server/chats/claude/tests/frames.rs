@@ -777,25 +777,34 @@ fn the_context_fills_as_it_works() {
     assert!(asked.into_iter().any(|kind| kind == "get_context_usage"));
 }
 
+/// It makes no title from less than ten characters, and answers with the one it has.
 #[test]
-fn a_new_conversation_is_titled_once() {
-    let ask = |live: &mut Live| {
+fn a_title_is_asked_for_until_there_is_one() {
+    let asked = |live: &mut Live| {
         live.says(json!({"type": "result", "is_error": false, "terminal_reason": "completed"}));
         let lines = live.state("idle");
-        let asked = lines.iter().map(|line| line["request"].clone());
-        let mut asked = asked.filter(|request| request["subtype"] == "generate_session_title");
-        asked.next()
+        let mut asked = lines.iter().map(|line| &line["request"]);
+        let request = asked.find(|request| request["subtype"] == "generate_session_title");
+        request.map(|request| request["description"].as_str().unwrap().to_owned())
     };
     let mut live = running();
-    let asked = ask(&mut live).expect("a title is asked for");
-    assert_eq!(asked["description"], "go");
+    assert_eq!(asked(&mut live).as_deref(), Some("go"));
     live.answers("generate_session_title", json!({"title": null}));
     assert_eq!(live.chat.title, None);
-    live.sends(3, "more");
+    live.sends(3, "fix the login");
     live.state("running");
-    assert_eq!(ask(&mut live), None);
-    live.says(json!({"type": "system", "subtype": "session_title_changed", "title": "Going"}));
-    assert_eq!(live.chat.title.as_deref(), Some("Going"));
+    assert_eq!(asked(&mut live).as_deref(), Some("go\n\nfix the login"));
+    live.answers("generate_session_title", json!({"title": "Fix login"}));
+    assert_eq!(live.chat.title.as_deref(), Some("Fix login"));
+    live.sends(4, "more");
+    live.state("running");
+    assert_eq!(asked(&mut live), None);
+
+    // The person's own is one too.
+    let mut live = running();
+    live.says(json!({"type": "system", "subtype": "session_title_changed", "title": "Mine"}));
+    assert_eq!(live.chat.title.as_deref(), Some("Mine"));
+    assert_eq!(asked(&mut live), None);
 }
 
 #[test]

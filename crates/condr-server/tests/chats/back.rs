@@ -45,6 +45,10 @@ fn a_real_cli_goes_back_and_branches_off() {
         (id, over.id)
     };
     let (first, first_turn) = says(&mut client, pane, 1);
+    match server.agent {
+        AgentKind::Claude => is_titled(&server, pane, "A short title"),
+        _ => is_titled(&server, pane, &turn(1)),
+    }
     let (second, _) = says(&mut client, pane, 2);
     says(&mut client, pane, 3);
     edit(&mut client, pane, second, &turn(4));

@@ -219,7 +219,10 @@ pub(super) fn pane_info(
         zoomed: overview.zoomed_panes.contains(&pane_id),
         pinned: pane.is_some_and(Pane::pinned),
         cwd: pane.and_then(Pane::cwd).map(Path::to_path_buf),
-        title: terminal.and_then(|terminal| terminal.title.clone()),
+        title: match pane.and_then(Pane::chat) {
+            Some(chat) => chat.title.clone(),
+            None => terminal.and_then(|terminal| terminal.title.clone()),
+        },
         exited: terminal.is_some_and(|terminal| terminal.exited),
         agent: agent.map(|agent| agent.kind.id()),
         agent_status: agent
