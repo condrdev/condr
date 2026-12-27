@@ -276,6 +276,30 @@ impl Server {
             .collect()
     }
 
+    /// What the Panes show and what the Server logged, for a test that failed.
+    fn shows_and_tells(&self) {
+        for pane in 1..20_u64 {
+            let read = ["pane", "read", &pane.to_string()];
+            if let Ok(screen) = self.condr(None, &read).output()
+                && screen.status.success()
+            {
+                let screen = String::from_utf8_lossy(&screen.stdout);
+                eprintln!("Pane {pane} shows:\n{}", screen.trim_end());
+            }
+        }
+        for file in std::fs::read_dir(self.root.join("condr"))
+            .into_iter()
+            .flatten()
+        {
+            let path = file.expect("a file").path();
+            if path.to_string_lossy().contains(".log")
+                && let Ok(log) = std::fs::read_to_string(&path)
+            {
+                eprintln!("{} says:\n{log}", path.display());
+            }
+        }
+    }
+
     /// The starts of the Agent's CLI, each with its `args`, `env`, `cwd` and `pid`.
     fn starts(&self) -> Vec<Value> {
         let mut log = self.log();
@@ -309,6 +333,9 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        if thread::panicking() {
+            self.shows_and_tells();
+        }
         let _ = condr_host::stop_server(&self.endpoint);
         let deadline = Instant::now() + PATIENCE;
         while self.child.try_wait().ok().flatten().is_none() && Instant::now() < deadline {
