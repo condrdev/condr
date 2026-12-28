@@ -339,6 +339,31 @@ fn an_interrupt_pauses_the_queue_until_a_message_or_continue() {
     assert_eq!(kind_of(nothing), kind::NOTHING_TO_CONTINUE);
 }
 
+/// The state of its Agent is Working then too.
+#[test]
+fn an_interrupt_before_the_process_is_ready_keeps_the_message_in_the_queue() {
+    let mut rig = Rig::new(None);
+    rig.send(1, "one").unwrap();
+    assert_eq!(rig.state(), (AgentState::Working, None));
+    rig.chat.interrupt(agent("dev-1"));
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    assert!(rig.told.is_empty(), "{:?}", rig.told);
+    assert_eq!(rig.chat.paused(), Some(PauseReason::Interrupted));
+    assert_eq!(rig.state(), (AgentState::Idle, None));
+    assert_eq!(rig.said(), ["Interrupted  dev-1"]);
+    // There was no Turn that would have to end within ten seconds.
+    rig.after(11);
+    assert_eq!(rig.ends, 0);
+    rig.chat.go_on(Origin::Desktop).unwrap();
+    rig.settle();
+    assert_eq!(rig.given(), ["one"]);
+
+    let mut idle = Rig::running();
+    idle.chat.interrupt(agent("dev-1"));
+    assert_eq!((idle.chat.paused(), idle.said().len()), (None, 0));
+}
+
 #[test]
 fn an_interrupt_not_obeyed_in_time_ends_the_process() {
     let mut rig = Rig::running();

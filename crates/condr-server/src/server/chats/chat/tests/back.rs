@@ -276,6 +276,30 @@ fn an_agent_on_its_way_back_is_at_work() {
 }
 
 #[test]
+fn an_edit_interrupted_on_its_way_waits_with_everything_as_it_was() {
+    for started in [false, true] {
+        let mut rig = Rig::talked(1..=2);
+        rig.send_instead(9, 2, false).unwrap();
+        if started {
+            rig.start();
+        }
+        rig.chat.interrupt(user());
+        rig.settle();
+        if !started {
+            rig.start();
+        }
+        rig.say(json!({"type": "ready"}));
+        assert_eq!(rig.talk(), ["m1", "a1", "m2", "a2"]);
+        assert_eq!(rig.given(), ["m1", "m2"]);
+        assert_eq!(rig.state(), (AgentState::Idle, None));
+        rig.chat.go_on(Origin::Desktop).unwrap();
+        rig.settle();
+        assert_eq!(rig.given(), ["m1", "m2", "m9"]);
+        assert_eq!(rig.talk(), ["m1", "a1", "m9"]);
+    }
+}
+
+#[test]
 fn only_what_stays_hears_its_answers() {
     let mut rig = Rig::talked(1..=1);
     let ask = |id: &str, turn: &str| json!({"type": "asks", "id": id, "turn": turn, "input": "plan", "blocking": false});

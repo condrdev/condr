@@ -584,8 +584,7 @@ impl Chat {
             }
             return (AgentState::Blocked, Some(detail));
         }
-        // Or is about to be, once its process is where the next message goes.
-        if self.is_working() || self.has_process() && self.queue.is_due() {
+        if self.is_working() || self.is_about_to_work() {
             return (AgentState::Working, None);
         }
         match &self.failure {
@@ -1719,6 +1718,11 @@ impl Chat {
         self.talk.turn.is_some() || !self.sent.is_empty() || !self.talk.subagents.is_empty()
     }
 
+    /// Whether the next message goes as soon as its process is where that goes.
+    fn is_about_to_work(&self) -> bool {
+        self.has_process() && self.queue.is_due()
+    }
+
     /// Whether its process has something to do or to wait for, apart from what it left running.
     fn is_busy(&self) -> bool {
         self.is_working()
@@ -2003,18 +2007,21 @@ impl Chat {
         Ok(new)
     }
 
-    /// Stops the Turn under way, or the subagents that go on after it. The queue waits for a
-    /// new message, or for Continue.
+    /// Stops the Turn under way, or the subagents that go on after it, or the message that was
+    /// about to go. The queue waits for a new message, or for Continue.
     pub(super) fn interrupt(&mut self, by: Sender) {
-        if self.interrupted.is_some() || !self.is_working() {
+        let working = self.is_working();
+        if self.interrupted.is_some() || !working && !self.is_about_to_work() {
             return;
         }
-        self.interrupted = Some(self.now.awake);
         self.completed = false;
         self.queue.pause(PauseReason::Interrupted);
         self.loud = true;
         self.say(MarkerKind::Interrupted, "", by);
-        self.drive(|adapter, out| adapter.interrupt(out));
+        if working {
+            self.interrupted = Some(self.now.awake);
+            self.drive(|adapter, out| adapter.interrupt(out));
+        }
     }
 
     /// Goes on after a problem, a Turn that came to nothing, or a pause.
