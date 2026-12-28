@@ -373,7 +373,7 @@ By hand, at the end of each phase and once more before the merge, with the maint
 
 ## Delivery
 
-Everything is built on this decision's own branch, `worktree/chat-ui`, and merges into `main` when all three phases are done, so no nightly carries half of it and nothing needs an experimental switch. `main` is merged into it often. Where a protocol field, a migration or this decision's number collides, the branch gives way, since it has not shipped. A build of it therefore runs only on data of its own (`script/isolated`): a migration renumbered later makes a Server set the whole `server.sqlite` aside. `ci.yml` and `mobile.yml` run on it as well.
+Everything is built on this decision's own branch, `worktree/chat-ui`, and merges into `main` when all three phases are done, so no nightly carries half of it and nothing needs an experimental switch. `main` is merged into it often. Where a protocol field, a migration or this decision's number collides, the branch gives way, since it has not shipped. A build of it therefore runs only on data of its own (`script/isolated`): a migration renumbered later makes a Server set the whole `server.sqlite` aside.
 
 **Phase one, the desktop with Claude Code and Codex.**
 

@@ -7,7 +7,7 @@ name: Mobile
 # runners are scarce. A crate condr-mobile starts to link joins both lists.
 on:
   push:
-    branches: [main, worktree/chat-ui]
+    branches: [main]
     paths:
       - 'mobile/**'
       - 'crates/condr-mobile/**'
