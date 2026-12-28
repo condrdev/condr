@@ -3,7 +3,7 @@
 
 use super::super::settings::{
     Appearance, SettingRow, SettingsGroup, SettingsView, color_scheme_row, language_row,
-    select_appearance, selected_appearance, terminal_font_size_row,
+    pane_font_size_row, select_appearance, selected_appearance,
 };
 use super::*;
 use crate::i18n::message;
@@ -49,7 +49,7 @@ pub(super) fn render(
         .child(
             SettingsGroup::new()
                 .item(color_scheme_row(owner, mode, &colors))
-                .item(terminal_font_size_row(settings)),
+                .item(pane_font_size_row(settings)),
         )
         .into_any_element()
 }

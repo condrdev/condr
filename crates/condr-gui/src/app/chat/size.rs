@@ -3,7 +3,7 @@
 //! already, a diff, takes the interface's again.
 
 use super::view::ChatView;
-use crate::app::settings::TerminalFont;
+use crate::app::settings::PaneFont;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::component::{ActiveTheme as _, Selectable};
@@ -26,7 +26,7 @@ impl ChatView {
 
     /// How much larger the Chat's text is than by default.
     pub(super) fn scale(&self) -> f32 {
-        self.facts.font_size / TerminalFont::DEFAULT_SIZE
+        self.facts.font_size / PaneFont::DEFAULT_SIZE
     }
 
     /// `button` for a menu `at_interface_size`, itself of the Chat's size.

@@ -77,7 +77,7 @@ impl Condr {
                 .collect(),
             started: connection.chat_begun(pane_id, chat),
             connected: connection.status == ConnectionStatus::Connected,
-            font_size: self.terminal_font.size,
+            font_size: self.pane_font.size,
         })
     }
 

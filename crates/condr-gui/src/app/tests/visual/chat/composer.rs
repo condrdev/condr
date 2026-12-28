@@ -337,11 +337,11 @@ fn a_chat_follows_the_font_size() {
     };
     let (button, header, menu) = measure(window);
 
-    let font = TerminalFont {
+    let font = PaneFont {
         size: 21.,
-        ..TerminalFont::default()
+        ..PaneFont::default()
     };
-    window.update(|_, cx| view.update(cx, |this, cx| this.set_terminal_font(font, cx)));
+    window.update(|_, cx| view.update(cx, |this, cx| this.set_pane_font(font, cx)));
     let larger = measure(window);
     assert!(
         (larger.0 - button * 1.5).abs() < px(1.),

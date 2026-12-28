@@ -14,7 +14,7 @@ use condr_host::{SavedServer, load_saved_servers, save_saved_servers};
 use super::open_in::{CustomEditor, FileManager};
 use super::syntax::CodeTheme;
 use super::{
-    Appearance, Condr, Endpoint, OpensAs, OptionAsMeta, SidebarEntries, TerminalFont, UpdateChannel,
+    Appearance, Condr, Endpoint, OpensAs, OptionAsMeta, PaneFont, SidebarEntries, UpdateChannel,
 };
 use std::collections::BTreeMap;
 
@@ -83,7 +83,7 @@ pub(super) struct LoadedConfig {
     pub sidebar_entries: SidebarEntries,
     pub auto_check_updates: bool,
     pub update_channel: UpdateChannel,
-    pub terminal_font: TerminalFont,
+    pub pane_font: PaneFont,
     pub dark_color_scheme: SharedString,
     pub light_color_scheme: SharedString,
     pub code_theme: SharedString,
@@ -196,9 +196,9 @@ impl LoadedConfig {
         };
         let terminal = value("terminal");
         let code = value("code");
-        let mut terminal_font = TerminalFont::default();
+        let mut pane_font = PaneFont::default();
         if let Some(family) = nonempty_string(terminal.and_then(|v| v.get(FONT_FAMILY_KEY))) {
-            terminal_font.family = family.to_owned().into();
+            pane_font.family = family.to_owned().into();
         }
         if let Some(size) = terminal
             .and_then(|v| v.get(FONT_SIZE_KEY))
@@ -207,7 +207,7 @@ impl LoadedConfig {
                     .or_else(|| size.as_integer().map(|size| size as f64))
             })
         {
-            terminal_font.size = TerminalFont::clamp_size(size as f32);
+            pane_font.size = PaneFont::clamp_size(size as f32);
         }
         let keybindings = match value("keybindings") {
             None => toml::Table::new(),
@@ -263,7 +263,7 @@ impl LoadedConfig {
                 .and_then(|v| v.get(CHANNEL_KEY))
                 .and_then(toml::Value::as_str)
                 .map_or_else(UpdateChannel::of_this_build, UpdateChannel::parse),
-            terminal_font,
+            pane_font,
             dark_color_scheme: nonempty_string(terminal.and_then(|v| v.get(DARK_COLOR_SCHEME_KEY)))
                 .unwrap_or_default()
                 .to_owned()
@@ -447,9 +447,9 @@ impl Condr {
 
     /// The default family is left out of the file, so a later default reaches whoever never
     /// chose one.
-    pub(super) fn save_terminal_font(&mut self, cx: &mut Context<Self>) {
-        let font = self.terminal_font.normalized();
-        let family = (font.family != TerminalFont::default().family)
+    pub(super) fn save_pane_font(&mut self, cx: &mut Context<Self>) {
+        let font = self.pane_font.normalized();
+        let family = (font.family != PaneFont::default().family)
             .then(|| toml_edit::value(font.family.as_ref()));
         self.save_config(cx, move |path| {
             condr_core::update_config_values(
@@ -711,8 +711,8 @@ mod tests {
         let config =
             LoadedConfig::from_snapshot(Some(path), Ok(DeviceKey::from_seed([1; 32])), snapshot);
         assert_eq!(config.appearance, Appearance::Dark);
-        assert_eq!(config.terminal_font.family, "Cascadia Mono");
-        assert_eq!(config.terminal_font.size, 17.);
+        assert_eq!(config.pane_font.family, "Cascadia Mono");
+        assert_eq!(config.pane_font.size, 17.);
         assert!(config.error.is_none());
         assert!(config.servers_error.is_none());
         fs::remove_dir_all(directory).unwrap();
@@ -742,8 +742,8 @@ mod tests {
         assert!(config.fps_monitor);
         assert!(config.notifications);
         assert!(config.auto_check_updates);
-        assert_eq!(config.terminal_font.family, "Cascadia Mono");
-        assert_eq!(config.terminal_font.size, TerminalFont::default().size);
+        assert_eq!(config.pane_font.family, "Cascadia Mono");
+        assert_eq!(config.pane_font.size, PaneFont::default().size);
         assert!(config.workspace_editors.is_empty());
         assert!(config.custom_editors.is_empty());
         assert_eq!(config.servers.len(), 1);
@@ -1031,16 +1031,16 @@ mod tests {
     }
 
     #[test]
-    fn terminal_font_round_trips_and_tolerates_bad_values() {
+    fn pane_font_round_trips_and_tolerates_bad_values() {
         let directory = std::env::temp_dir().join(format!(
-            "condr-client-terminal-font-{}-{:?}",
+            "condr-client-pane-font-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
         let path = directory.join("config.toml");
         fs::create_dir_all(&directory).unwrap();
 
-        assert_eq!(read_config(&path).terminal_font, TerminalFont::default());
+        assert_eq!(read_config(&path).pane_font, PaneFont::default());
 
         write_value(
             &path,
@@ -1050,7 +1050,7 @@ mod tests {
         )
         .unwrap();
         write_value(&path, &TERMINAL_TABLE, FONT_SIZE_KEY, toml_edit::value(15)).unwrap();
-        let font = read_config(&path).terminal_font;
+        let font = read_config(&path).pane_font;
         assert_eq!(font.family.as_ref(), "Cascadia Mono");
         assert_eq!(font.size, 15.);
         let saved = fs::read_to_string(&path).unwrap();
@@ -1067,9 +1067,9 @@ mod tests {
             toml_edit::value(1000),
         )
         .unwrap();
-        let font = read_config(&path).terminal_font;
-        assert_eq!(font.family, TerminalFont::default().family);
-        assert_eq!(font.size, TerminalFont::MAX_SIZE);
+        let font = read_config(&path).pane_font;
+        assert_eq!(font.family, PaneFont::default().family);
+        assert_eq!(font.size, PaneFont::MAX_SIZE);
         fs::remove_dir_all(directory).unwrap();
     }
 

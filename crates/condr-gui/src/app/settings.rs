@@ -305,8 +305,8 @@ pub(super) struct SettingsView {
     /// The font as last committed from this window. `Condr` only ever holds the
     /// normalized form, so a half-edited value never reaches the theme or the config
     /// file, and reopening Settings starts from what is actually in use.
-    pub(super) font_draft: TerminalFont,
-    /// The terminal font's family, Default first, then every family this machine has once
+    pub(super) font_draft: PaneFont,
+    /// The Font dropdown, Default first, then every family this machine has once
     /// they are listed (ADR 0101).
     pub(super) font_family: Entity<FontSelect>,
     /// The Device the Device section shows; this machine whenever Settings opens.
@@ -454,7 +454,7 @@ impl SettingsView {
         });
         let font_draft = owner
             .upgrade()
-            .map(|owner| owner.read(cx).terminal_font.clone())
+            .map(|owner| owner.read(cx).pane_font.clone())
             .unwrap_or_default();
         // This machine, every time Settings opens (ADR 0089).
         let selected_device = owner
@@ -722,7 +722,7 @@ impl SettingsView {
     fn commit_font(&self, cx: &mut Context<Self>) -> bool {
         let font = self.font_draft.clone();
         self.owner
-            .update(cx, move |owner, cx| owner.set_terminal_font(font, cx))
+            .update(cx, move |owner, cx| owner.set_pane_font(font, cx))
             .is_ok()
     }
 }
@@ -1100,9 +1100,9 @@ mod tests {
     #[cfg(feature = "test-support")]
     use gpui_kit::component::ActiveTheme as _;
 
-    use super::{Appearance, TerminalFont};
+    use super::{Appearance, PaneFont};
     #[cfg(feature = "test-support")]
-    use super::{apply_appearance, apply_terminal_font};
+    use super::{apply_appearance, apply_pane_font};
 
     #[test]
     fn appearance_round_trips_through_its_stored_name() {
@@ -1118,38 +1118,35 @@ mod tests {
     }
 
     #[test]
-    fn terminal_font_size_stays_within_bounds() {
-        assert_eq!(TerminalFont::clamp_size(1.), TerminalFont::MIN_SIZE);
-        assert_eq!(TerminalFont::clamp_size(500.), TerminalFont::MAX_SIZE);
-        assert_eq!(TerminalFont::clamp_size(14.), 14.);
-        assert_eq!(TerminalFont::clamp_size(13.5), 14.);
-        assert_eq!(
-            TerminalFont::clamp_size(f32::NAN),
-            TerminalFont::default().size
-        );
+    fn pane_font_size_stays_within_bounds() {
+        assert_eq!(PaneFont::clamp_size(1.), PaneFont::MIN_SIZE);
+        assert_eq!(PaneFont::clamp_size(500.), PaneFont::MAX_SIZE);
+        assert_eq!(PaneFont::clamp_size(14.), 14.);
+        assert_eq!(PaneFont::clamp_size(13.5), 14.);
+        assert_eq!(PaneFont::clamp_size(f32::NAN), PaneFont::default().size);
 
         // Typed values stay as typed; only the normalized copy is corrected.
-        let typed = TerminalFont {
+        let typed = PaneFont {
             family: "  ".into(),
             size: 1.,
         };
         let normalized = typed.normalized();
-        assert_eq!(normalized.family, TerminalFont::default().family);
-        assert_eq!(normalized.size, TerminalFont::MIN_SIZE);
+        assert_eq!(normalized.family, PaneFont::default().family);
+        assert_eq!(normalized.size, PaneFont::MIN_SIZE);
         assert_eq!(typed.family.as_ref(), "  ");
     }
 
     #[cfg(feature = "test-support")]
     #[gpui_kit::test]
-    fn the_terminal_font_survives_an_appearance_change(cx: &mut gpui_kit::TestAppContext) {
+    fn the_pane_font_survives_an_appearance_change(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             // The bundled family, not Kit's own default, which a mode change would restore.
-            let font = TerminalFont {
+            let font = PaneFont {
                 family: crate::fonts::DEFAULT_FAMILY.into(),
                 size: 17.,
             };
-            apply_terminal_font(&font, cx);
+            apply_pane_font(&font, cx);
             apply_appearance(Appearance::Dark, None, cx);
             apply_appearance(Appearance::Light, None, cx);
             assert_eq!(

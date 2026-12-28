@@ -163,17 +163,16 @@ use server_admin::{ServerHealth, ServerInvite};
 use server_connection::*;
 use server_management::AddDeviceDialog;
 use settings::{
-    Appearance, SettingsView, TerminalFont, apply_appearance, apply_color_schemes,
-    apply_terminal_font, sync_theme_with_system,
+    Appearance, PaneFont, SettingsView, apply_appearance, apply_color_schemes, apply_pane_font,
+    sync_theme_with_system,
 };
 #[cfg(all(test, feature = "test-support"))]
 use settings::{
-    code_theme_is_dirty, color_scheme_is_dirty, reset_code_theme, select_appearance,
-    select_code_theme, select_server_shell, select_settings_device, select_settings_page,
-    select_terminal_font_family, select_terminal_font_size, selected_appearance,
-    selected_code_theme, server_listen, server_shell, set_proxy_mode, set_proxy_url,
-    set_server_listen, step_terminal_font_size, terminal_font_family,
-    terminal_font_family_is_dirty, terminal_font_size,
+    code_theme_is_dirty, color_scheme_is_dirty, pane_font_family, pane_font_family_is_dirty,
+    pane_font_size, reset_code_theme, select_appearance, select_code_theme,
+    select_pane_font_family, select_pane_font_size, select_server_shell, select_settings_device,
+    select_settings_page, selected_appearance, selected_code_theme, server_listen, server_shell,
+    set_proxy_mode, set_proxy_url, set_server_listen, step_pane_font_size,
 };
 use startup::connect_to_server;
 #[cfg(test)]
@@ -408,7 +407,7 @@ pub(crate) struct Condr {
     drop_batches: HashMap<u64, transfers::DropBatch>,
     /// Whether the transfer strip lists each file.
     transfer_strip_open: bool,
-    terminal_font: TerminalFont,
+    pane_font: PaneFont,
     /// `[client.keybindings]` as last read or written; `keymap` is what it comes to.
     keybindings: toml::Table,
     keymap: keymap::Keymap,
@@ -531,7 +530,7 @@ impl Condr {
             sidebar_entries,
             auto_check_updates,
             update_channel,
-            terminal_font,
+            pane_font,
             dark_color_scheme,
             light_color_scheme,
             code_theme,
@@ -566,7 +565,7 @@ impl Condr {
             });
         apply_appearance(appearance, Some(window), cx);
         crate::fonts::load(cx);
-        apply_terminal_font(&terminal_font, cx);
+        apply_pane_font(&pane_font, cx);
         // On Linux a chosen font draws once the scan finds swash can draw it (ADR 0101).
         #[cfg(target_os = "linux")]
         cx.spawn(async move |this, cx| {
@@ -575,7 +574,7 @@ impl Condr {
                     crate::fonts::linux::undrawable();
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| apply_terminal_font(&this.terminal_font, cx));
+            let _ = this.update(cx, |this, cx| apply_pane_font(&this.pane_font, cx));
         })
         .detach();
         apply_color_schemes(&dark_color_scheme, &light_color_scheme, cx);
@@ -593,7 +592,7 @@ impl Condr {
             this.stop_server_before_quit();
             // A change made less than a debounce before quitting is still saved.
             if this._font_save.is_some() {
-                this.save_terminal_font(cx);
+                this.save_pane_font(cx);
             }
             let pending = this.config_save.take();
             this.save_state_now(cx);
@@ -676,7 +675,7 @@ impl Condr {
             next_transfer_id: 0,
             drop_batches: HashMap::new(),
             transfer_strip_open: false,
-            terminal_font,
+            pane_font,
             keybindings,
             keymap: keymap::Keymap::default(),
             recent_actions: Vec::new(),
