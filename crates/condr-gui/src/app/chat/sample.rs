@@ -1,6 +1,5 @@
 //! Chats made up for the tests and the screenshots.
 
-#[cfg(target_os = "macos")]
 use super::folds::Fold;
 #[cfg(test)]
 use super::rows::Row;
