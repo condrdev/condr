@@ -279,7 +279,6 @@ impl ChatView {
                     .min_w_0()
                     .truncate()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(rems(0.75))
                     .child(text.to_owned()),
             )
             .into_any_element()
@@ -454,7 +453,7 @@ impl ChatView {
         let fork = turn.cloned();
         let fork = fork.and_then(|turn| self.render_fork(&turn, cx));
         let state = self.texts.markdown(TextKey::of(id), text, cx);
-        let view = markdown_view(&state, &self.facts.places, self.facts.code_font_size, cx);
+        let view = markdown_view(&state, &self.facts.places, cx);
         let copy = Clipboard::new(SharedString::from(format!("chat-copy-{id}")))
             .xsmall()
             .tooltip(t!("chat.copy"))
@@ -550,7 +549,7 @@ impl ChatView {
             .border_1()
             .border_color(theme.border)
             .rounded(theme.radius_lg)
-            .text_size(rems(0.8125))
+            .text_size(rems(0.875))
             .child(
                 h_flex()
                     .px_2p5()
@@ -685,7 +684,7 @@ pub(super) fn path_text(path: &str, cx: &App) -> Div {
     div()
         .min_w_0()
         .font_family(cx.theme().mono_font_family.clone())
-        .text_size(rems(0.75))
+        .text_size(rems(0.875))
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis_start()

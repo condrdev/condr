@@ -467,10 +467,10 @@ settings:
       zh-TW: 字型
       ja: フォント
     font_description:
-      en: Font family used in terminals.
-      zh-CN: 终端中使用的字体。
-      zh-TW: 終端機使用的字型。
-      ja: ターミナルで使用するフォント。
+      en: For terminals and code.
+      zh-CN: 用于终端和代码。
+      zh-TW: 用於終端機與程式碼。
+      ja: ターミナルとコードで使用します。
     default_font:
       en: Default (%{family})
       zh-CN: 默认（%{family}）
@@ -492,10 +492,10 @@ settings:
       zh-TW: 字型大小
       ja: フォントサイズ
     font_size_description:
-      en: In pixels.
-      zh-CN: 单位为像素。
-      zh-TW: 單位為像素。
-      ja: ピクセル単位。
+      en: For terminals, code and Chats, in pixels.
+      zh-CN: 用于终端、代码和对话，单位为像素。
+      zh-TW: 用於終端機、程式碼與聊天，單位為像素。
+      ja: ターミナル、コード、チャットで使用します。ピクセル単位。
     decrease_font_size:
       en: Decrease font size
       zh-CN: 减小字号
@@ -506,11 +506,11 @@ settings:
       zh-CN: 增大字号
       zh-TW: 放大字型
       ja: フォントサイズを拡大
-    syntax:
-      en: Syntax
-      zh-CN: 语法高亮
-      zh-TW: 語法醒目提示
-      ja: シンタックスハイライト
+    colors:
+      en: Colors
+      zh-CN: 配色
+      zh-TW: 配色
+      ja: 配色
     dark_colors:
       en: Dark colors
       zh-CN: 深色配色

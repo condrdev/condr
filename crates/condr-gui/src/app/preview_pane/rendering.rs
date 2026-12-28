@@ -529,7 +529,7 @@ impl Condr {
                     .style(markdown_style(
                         theme,
                         theme.mono_font_family.clone(),
-                        px(self.code_font_size),
+                        theme.mono_font_size,
                     ))
                     .shared_code_block_highlighter(syntax::code_block_highlighter(cx))
                     .markdown_extensions(

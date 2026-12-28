@@ -36,7 +36,8 @@ pub(super) const COLUMN: f32 = 47.;
 /// How far beyond the window rows are built, which is also how early an earlier page is
 /// asked for.
 const OVERDRAW: Pixels = px(400.);
-/// Below this width the Pane is narrow: less at the sides, wider messages.
+/// Below this width the Pane is narrow: less at the sides, wider messages. At the default
+/// text size, as larger text needs more.
 const NARROW: Pixels = px(480.);
 
 /// What the view knows of the Session and its Device, looked up again whenever Condr says
@@ -55,7 +56,8 @@ pub(in crate::app) struct ChatFacts {
     /// It has a conversation, so an empty view of it is one still on its way.
     pub(in crate::app) started: bool,
     pub(in crate::app) connected: bool,
-    pub(in crate::app) code_font_size: f32,
+    /// What the text of an answer takes; the rest of the Chat keeps its proportion to it.
+    pub(in crate::app) font_size: f32,
 }
 
 /// A message on its way.
@@ -163,6 +165,9 @@ impl ChatView {
                 if let Some(facts) = facts.filter(|facts| *facts != this.facts) {
                     if this.facts.connected && !facts.connected {
                         this.disconnected();
+                    }
+                    if this.facts.font_size != facts.font_size {
+                        this.list.remeasure();
                     }
                     this.facts = facts;
                     cx.notify();
@@ -643,7 +648,7 @@ impl ChatView {
     }
 
     pub(super) fn is_narrow(&self) -> bool {
-        self.width < NARROW
+        self.width < NARROW * self.scale()
     }
 
     /// The space at either side: the least that keeps clear of the Kit's scrollbar.
@@ -791,7 +796,7 @@ impl ChatView {
             .debug_selector(|| "chat-jump".into())
             .small()
             .icon(IconName::ArrowDown)
-            .rounded(px(15.))
+            .rounded(px(999.))
             .bg(theme.popover)
             .border_1()
             .border_color(if waits { theme.danger } else { theme.border })

@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
-/// The narrowest Pane with the card.
+/// The narrowest Pane with the card, at the default text size.
 const WIDE: Pixels = px(1040.);
 /// In rems, since it holds text.
 const CARD_WIDTH: f32 = 15.625;
@@ -30,7 +30,7 @@ impl ChatView {
     /// Whether the card is there: the Pane is wide and there is something to put in it.
     pub(super) fn has_aside(&self) -> bool {
         let state = self.model.state();
-        self.width >= WIDE && !(state.todo.is_empty() && state.subagents.is_empty())
+        self.width >= WIDE * self.scale() && !(state.todo.is_empty() && state.subagents.is_empty())
     }
 
     pub(super) fn render_aside(&self, cx: &App) -> Option<AnyElement> {
@@ -103,7 +103,7 @@ impl ChatView {
                 .debug_selector(move || id.into())
                 .outline()
                 .xsmall()
-                .rounded(px(13.))
+                .rounded(px(999.))
                 .icon(icon)
                 .label(text)
         };

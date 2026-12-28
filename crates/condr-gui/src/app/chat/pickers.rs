@@ -3,6 +3,7 @@
 //! used.
 
 use super::device::BY;
+use super::size::at_interface_size;
 use super::view::ChatView;
 use crate::widgets::dropdown::capped_dropdown;
 use crate::widgets::icons::agent_mark;
@@ -184,14 +185,16 @@ impl ChatView {
     pub(super) fn render_add(&self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.weak_entity();
         let empty = self.composer.is_empty(cx);
-        Button::new("chat-add")
+        let button = Button::new("chat-add")
             .debug_selector(|| "chat-add".into())
             .ghost()
             .rounded(px(999.))
             .icon(IconName::Plus)
             .tooltip(t!("chat.composer.add"))
-            .accessibility_label(t!("chat.composer.add"))
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            .accessibility_label(t!("chat.composer.add"));
+        let menu = self.menu_button(button, cx).dropdown_menu_with_anchor(
+            Anchor::BottomLeft,
+            move |menu, _, _| {
                 let on = |act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
                     let view = view.clone();
                     move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -214,8 +217,9 @@ impl ChatView {
                         .disabled(!empty)
                         .on_click(on(|this, window, cx| this.type_sign("/", window, cx))),
                 )
-            })
-            .into_any_element()
+            },
+        );
+        at_interface_size(menu, cx).into_any_element()
     }
 
     /// Types what opens a list, and has it open.
@@ -266,7 +270,7 @@ impl ChatView {
         let mode = state.mode.as_deref().map(|id| {
             let (modes, current) = (offer.modes.clone(), id.to_owned());
             let view = cx.weak_entity();
-            Button::new("chat-mode")
+            let button = Button::new("chat-mode")
                 .debug_selector(|| "chat-mode".into())
                 .ghost()
                 .small()
@@ -274,10 +278,13 @@ impl ChatView {
                 .icon(Glyph::Shield)
                 .label(label(&offer.modes, id))
                 .tooltip(t!("chat.picker.mode"))
-                .disabled(modes.is_empty())
+                .disabled(modes.is_empty());
+            let menu = self
+                .menu_button(button, cx)
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                     choices(menu, &modes, Some(&current), &view, Change::Mode)
-                })
+                });
+            at_interface_size(menu, cx)
         });
         let model = state.model.as_deref().map(|id| {
             let current = self.current_model();
@@ -298,7 +305,7 @@ impl ChatView {
                 .label(text)
                 .tooltip(t!("chat.picker.model"))
                 .disabled(offer.models.is_empty());
-            self.model_popover(button, cx)
+            at_interface_size(self.model_popover(button, cx), cx)
         });
         // A long name beside it leaves each at least its icon.
         let capped = |button: AnyElement| capped_dropdown(button).min_w(px(32.));
@@ -326,7 +333,7 @@ impl ChatView {
             .appearance(false)
             .overlay_closable(false)
             .anchor(Anchor::BottomLeft)
-            .trigger(button)
+            .trigger(self.menu_button(button, cx))
             .open(popup.is_some())
             // Opened by a command it takes the keyboard on its next frame, for the menu.
             .when_some(popup.as_ref(), |this, popup| {
@@ -364,14 +371,16 @@ impl ChatView {
         let (owner, chosen_owner) = (self.owner.clone(), self.owner.clone());
         let key = self.key;
         let muted = cx.theme().muted_foreground;
-        Button::new("chat-agent")
+        let button = Button::new("chat-agent")
             .debug_selector(|| "chat-agent".into())
             .ghost()
             .small()
             .text_color(muted)
             .icon(agent_mark(current, muted))
             .label(current.label())
-            .dropdown_caret(true)
+            .dropdown_caret(true);
+        let menu = self
+            .menu_button(button, cx)
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
                 agents.iter().fold(menu, |menu, (agent, installed)| {
                     let (view, owner, agent) = (view.clone(), chosen_owner.clone(), *agent);
@@ -396,8 +405,8 @@ impl ChatView {
                 if *open {
                     let _ = owner.update(cx, |app, _| app.ask_chat_agents(key));
                 }
-            })
-            .into_any_element()
+            });
+        at_interface_size(menu, cx).into_any_element()
     }
 
     /// The ring that fills as the context does, and says how much on a click.
@@ -419,7 +428,7 @@ impl ChatView {
         );
         let compact = self.model.offer().abilities.compact;
         let view = cx.weak_entity();
-        Button::new("chat-context")
+        let button = Button::new("chat-context")
             .debug_selector(|| "chat-context".into())
             .flex_none()
             .ghost()
@@ -427,11 +436,13 @@ impl ChatView {
             .accessibility_label(used.clone())
             .child(
                 ProgressCircle::new("chat-context-ring")
-                    .size(px(16.))
+                    .size(rems(1.))
                     .color(color)
                     .value(share),
-            )
-            .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+            );
+        let menu = self.menu_button(button, cx).dropdown_menu_with_anchor(
+            Anchor::BottomRight,
+            move |menu, _, _| {
                 let view = view.clone();
                 menu.label(used.clone()).when(compact, |menu| {
                     menu.item(PopupMenuItem::new(t!("chat.context.compact")).on_click(
@@ -443,8 +454,9 @@ impl ChatView {
                         },
                     ))
                 })
-            })
-            .into_any_element()
+            },
+        );
+        at_interface_size(menu, cx).into_any_element()
     }
 }
 

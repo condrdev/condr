@@ -313,10 +313,7 @@ impl ChatView {
                     part: plan.len(),
                 };
                 let state = self.texts.markdown(key, plan, cx);
-                body.push(
-                    markdown_view(&state, &self.facts.places, self.facts.code_font_size, cx)
-                        .into_any_element(),
-                );
+                body.push(markdown_view(&state, &self.facts.places, cx).into_any_element());
             }
             RequestKind::Question { questions, .. } => {
                 body.extend(questions.iter().map(|question| {

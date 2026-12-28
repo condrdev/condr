@@ -297,7 +297,7 @@ impl Condr {
                             .appearance(false)
                             .bordered(false)
                             .font_family(theme.mono_font_family.clone())
-                            .text_size(px(self.code_font_size))
+                            .text_size(theme.mono_font_size)
                             .h(relative(1.)),
                     )
                     .into_any_element()

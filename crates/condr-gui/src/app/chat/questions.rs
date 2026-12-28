@@ -279,10 +279,7 @@ impl ChatView {
                     part: before.sum::<usize>() + option_ix,
                 };
                 let state = self.texts.markdown(key, preview, cx);
-                Some(
-                    markdown_view(&state, &self.facts.places, self.facts.code_font_size, cx)
-                        .into_any_element(),
-                )
+                Some(markdown_view(&state, &self.facts.places, cx).into_any_element())
             })
             .collect();
         let choices =

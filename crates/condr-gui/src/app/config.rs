@@ -43,7 +43,8 @@ const FILE_MANAGER_KEY: &str = "file_manager";
 const FILE_MANAGER_TABLE: [&str; 2] = ["client", FILE_MANAGER_KEY];
 /// `[[client.workspace_editors]]`: each project's "Open in" choice, keyed by its root.
 const WORKSPACE_EDITORS_KEY: &str = "workspace_editors";
-/// `[client.terminal]` holds every Terminal preference.
+/// `[client.terminal]` holds every Terminal preference, and the font that code and Chats
+/// take too (ADR 0115).
 const TERMINAL_TABLE: [&str; 2] = ["client", "terminal"];
 const FONT_FAMILY_KEY: &str = "font_family";
 const FONT_SIZE_KEY: &str = "font_size";
@@ -86,7 +87,6 @@ pub(super) struct LoadedConfig {
     pub dark_color_scheme: SharedString,
     pub light_color_scheme: SharedString,
     pub code_theme: SharedString,
-    pub code_font_size: f32,
     pub default_editor: Option<String>,
     pub custom_editors: Vec<CustomEditor>,
     pub editors_error: Option<String>,
@@ -200,7 +200,15 @@ impl LoadedConfig {
         if let Some(family) = nonempty_string(terminal.and_then(|v| v.get(FONT_FAMILY_KEY))) {
             terminal_font.family = family.to_owned().into();
         }
-        terminal_font.size = font_size(terminal.and_then(|v| v.get(FONT_SIZE_KEY)));
+        if let Some(size) = terminal
+            .and_then(|v| v.get(FONT_SIZE_KEY))
+            .and_then(|size| {
+                size.as_float()
+                    .or_else(|| size.as_integer().map(|size| size as f64))
+            })
+        {
+            terminal_font.size = TerminalFont::clamp_size(size as f32);
+        }
         let keybindings = match value("keybindings") {
             None => toml::Table::new(),
             Some(toml::Value::Table(table)) => table.clone(),
@@ -270,7 +278,6 @@ impl LoadedConfig {
                 .unwrap_or_default()
                 .to_owned()
                 .into(),
-            code_font_size: font_size(code.and_then(|v| v.get(FONT_SIZE_KEY))),
             keybindings,
             option_as_meta: terminal
                 .and_then(|v| v.get(OPTION_AS_META_KEY))
@@ -318,19 +325,6 @@ fn nonempty_string(value: Option<&toml::Value>) -> Option<&str> {
         .and_then(toml::Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
-}
-
-fn font_size(value: Option<&toml::Value>) -> f32 {
-    value
-        .and_then(|value| {
-            value
-                .as_float()
-                .or_else(|| value.as_integer().map(|v| v as f64))
-        })
-        .map_or_else(
-            || TerminalFont::default().size,
-            |size| TerminalFont::clamp_size(size as f32),
-        )
 }
 
 impl Condr {
@@ -576,13 +570,6 @@ impl Condr {
                     )
                 }),
             )
-        });
-    }
-
-    pub(super) fn save_code_font_size(&mut self, cx: &mut Context<Self>) {
-        let size = f64::from(self.code_font_size);
-        self.save_config(cx, move |path| {
-            write_value(path, &CODE_TABLE, FONT_SIZE_KEY, toml_edit::value(size))
         });
     }
 
@@ -1119,7 +1106,7 @@ mod tests {
     }
 
     #[test]
-    fn code_theme_and_font_size_round_trip_and_default() {
+    fn code_theme_round_trips_and_defaults() {
         let directory = std::env::temp_dir().join(format!(
             "condr-client-code-theme-{}-{:?}",
             std::process::id(),
@@ -1131,15 +1118,6 @@ mod tests {
         assert_eq!(read_config(&path).code_theme, "");
         write_value(&path, &CODE_TABLE, CODE_THEME_KEY, "Dracula".into()).unwrap();
         assert_eq!(read_config(&path).code_theme, "Dracula");
-
-        assert_eq!(
-            read_config(&path).code_font_size,
-            TerminalFont::default().size
-        );
-        write_value(&path, &CODE_TABLE, FONT_SIZE_KEY, 17.into()).unwrap();
-        assert_eq!(read_config(&path).code_font_size, 17.);
-        write_value(&path, &CODE_TABLE, FONT_SIZE_KEY, 500.0.into()).unwrap();
-        assert_eq!(read_config(&path).code_font_size, TerminalFont::MAX_SIZE);
         fs::remove_dir_all(directory).unwrap();
     }
 

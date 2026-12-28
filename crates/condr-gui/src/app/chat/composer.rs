@@ -876,7 +876,7 @@ impl ChatView {
         let button = if running && self.composer.edit.is_none() {
             Button::new("chat-interrupt")
                 .debug_selector(|| "chat-interrupt".into())
-                .child(div().size(px(10.)).rounded(px(2.)).bg(theme.foreground))
+                .child(div().size(rems(0.625)).rounded(px(2.)).bg(theme.foreground))
                 .tooltip(t!("chat.composer.interrupt"))
                 .accessibility_label(t!("chat.composer.interrupt"))
                 .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {

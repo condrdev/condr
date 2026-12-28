@@ -305,3 +305,48 @@ fn the_key_goes_back_to_the_pane_of_a_tab_without_a_chat() {
     window.dispatch_action(FocusChat);
     assert!(has_keyboard(window));
 }
+
+/// Everything in a Chat keeps its proportion to the font size; a menu it opens and the
+/// window around it stay as they are.
+#[test]
+fn a_chat_follows_the_font_size() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    window.simulate_resize(size(px(1000.), px(700.)));
+    let mut sample = Sample::new();
+    sample.state.empty = true;
+    let chat = show(window, &view, pane, &sample);
+    let measure = |window: &mut VisualTestContext| {
+        settle(window, &chat);
+        let height = |window: &mut VisualTestContext, selector| {
+            window.debug_bounds(selector).expect(selector).size.height
+        };
+        let header: &'static str =
+            Box::leak(format!("viewer-pane-header-{}", pane.as_u64()).into_boxed_str());
+        let button = height(window, "chat-model");
+        let header = height(window, header);
+        click(window, "chat-model");
+        settle(window, &chat);
+        let menu = height(window, "chat-effort");
+        window.simulate_keystrokes("escape");
+        settle(window, &chat);
+        (button, header, menu)
+    };
+    let (button, header, menu) = measure(window);
+
+    let font = TerminalFont {
+        size: 21.,
+        ..TerminalFont::default()
+    };
+    window.update(|_, cx| view.update(cx, |this, cx| this.set_terminal_font(font, cx)));
+    let larger = measure(window);
+    assert!(
+        (larger.0 - button * 1.5).abs() < px(1.),
+        "{:?} from {button:?}",
+        larger.0
+    );
+    assert_eq!((larger.1, larger.2), (header, menu));
+}

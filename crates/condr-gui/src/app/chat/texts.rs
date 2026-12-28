@@ -2,6 +2,7 @@
 //! Markdown of an answer, a thought or a plan, and the Kit's `Diff` of an edit. New text goes
 //! into the one it belongs to, so nothing else is parsed or highlighted again.
 
+use super::size::at_interface_size;
 use super::view::ChatView;
 use crate::app::diff_pane::patch_text;
 use crate::app::preview_pane::{LinkTarget, UnreachableImages, link_target, markdown_style};
@@ -126,7 +127,6 @@ impl Texts {
         &mut self,
         key: TextKey,
         diff: &ToolDiff,
-        window: &Window,
         cx: &mut Context<ChatView>,
     ) -> Option<AnyElement> {
         let highlighter = syntax::diff_highlighter(cx);
@@ -168,7 +168,7 @@ impl Texts {
         }
         let state = self.diffs[&key].state.as_ref()?;
         // The Kit's own row height, since a `Diff` fills what it is given.
-        let rem = window.rem_size();
+        let rem = cx.theme().font_size;
         let row = rem * (f32::from(cx.theme().mono_font_size) / 16.) * 1.6;
         let lines: usize = diff.hunks.iter().map(|hunk| hunk.lines.len()).sum();
         let height = row * lines as f32 + rem * 0.25 * diff.hunks.len() as f32;
@@ -180,7 +180,7 @@ impl Texts {
             div()
                 .w_full()
                 .h(height.min(rem * DIFF_MAX_HEIGHT))
-                .child(diff)
+                .child(at_interface_size(diff, cx))
                 .into_any_element(),
         )
     }
@@ -191,7 +191,6 @@ impl Texts {
 pub(super) fn markdown_view(
     state: &Entity<TextViewState>,
     places: &Places,
-    code_size: f32,
     cx: &mut Context<ChatView>,
 ) -> TextView {
     let theme = cx.theme();
@@ -202,7 +201,7 @@ pub(super) fn markdown_view(
         .style(markdown_style(
             theme,
             theme.mono_font_family.clone(),
-            px(code_size),
+            theme.mono_font_size,
         ))
         .shared_code_block_highlighter(syntax::code_block_highlighter(cx))
         .markdown_extensions(

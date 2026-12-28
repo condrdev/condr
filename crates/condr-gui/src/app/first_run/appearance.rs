@@ -48,7 +48,6 @@ pub(super) fn render(
         )
         .child(
             SettingsGroup::new()
-                .title(message!("settings.terminal"))
                 .item(color_scheme_row(owner, mode, &colors))
                 .item(terminal_font_size_row(settings)),
         )

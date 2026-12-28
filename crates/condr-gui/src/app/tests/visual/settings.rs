@@ -1331,19 +1331,6 @@ fn the_code_theme_dropdown_reaches_the_editor_and_default_follows_the_mode() {
     window.update(|_, cx| select_code_theme(&owner, "".into(), cx));
     window.run_until_parked();
     assert_eq!(editor_background(window), github_dark, "back to Default");
-
-    // Their font size is their own, apart from the terminal's.
-    let default_size = TerminalFont::default().size;
-    window.update(|_, cx| step_code_font_size(&owner, 1., cx));
-    assert_eq!(
-        window.read(|app| code_font_size(&owner, app)),
-        default_size + 1.
-    );
-    assert_eq!(
-        window.read(|app| view.read(app).terminal_font.size),
-        default_size,
-        "the terminal keeps its own size"
-    );
     drop(server);
 }
 
@@ -2664,20 +2651,20 @@ fn the_settings_search_goes_to_a_setting_and_marks_it() {
     } else {
         "ctrl-f"
     });
-    window.simulate_input("font size");
+    window.simulate_input("theme");
     draw(window);
     window.simulate_keystrokes("down enter");
     draw(window);
     assert_eq!(window.read(page), SettingsPageId::Appearance);
     let mark = window.debug_bounds("settings-mark").expect("marked");
-    let stepper = window.debug_bounds("code-font-size-decrease").unwrap();
-    assert!(mark.contains(&stepper.center()));
+    let highlight = window.debug_bounds("code-theme").unwrap();
+    assert!(mark.contains(&highlight.center()));
     let first = window.debug_bounds("settings-result-0").unwrap();
     window.simulate_click(first.center(), Modifiers::default());
     draw(window);
     let mark = window.debug_bounds("settings-mark").expect("marked");
-    let stepper = window.debug_bounds("terminal-font-size-decrease").unwrap();
-    assert!(mark.contains(&stepper.center()));
+    let theme = window.debug_bounds("setting-appearance").unwrap();
+    assert!(mark.contains(&theme.center()));
     assert!(in_field(window), "a click leaves the keyboard in the field");
 
     window.simulate_keystrokes("escape");

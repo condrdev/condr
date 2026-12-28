@@ -1644,6 +1644,9 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05q-settings-appearance-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    in_chinese(cx, window, view, |cx| {
+        shot(cx, window, directory, "05q-settings-appearance-zh")
+    });
     // Settings > Terminal, how terminals behave.
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {

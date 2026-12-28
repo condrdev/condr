@@ -19,6 +19,7 @@ mod reveal;
 mod rows;
 #[cfg(all(feature = "test-support", any(test, target_os = "macos")))]
 pub(super) mod sample;
+mod size;
 mod steps;
 mod texts;
 mod view;
@@ -76,7 +77,7 @@ impl Condr {
                 .collect(),
             started: connection.chat_begun(pane_id, chat),
             connected: connection.status == ConnectionStatus::Connected,
-            code_font_size: self.code_font_size,
+            font_size: self.terminal_font.size,
         })
     }
 

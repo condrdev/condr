@@ -871,6 +871,32 @@ pub(super) fn chats(
     stage.show(cx, &done(true));
     in_chinese(cx, window, view, |cx| stage.shot(cx, "43c-chat-done-zh"));
 
+    // Larger text, and a menu that keeps the interface's size.
+    let font = |size| TerminalFont {
+        size,
+        ..TerminalFont::default()
+    };
+    for (size, name) in [(18., "43h-chat-larger-zh"), (24., "43h-chat-largest-zh")] {
+        update(cx, window, view, |this, _, cx| {
+            this.set_terminal_font(font(size), cx)
+        });
+        in_chinese(cx, window, view, |cx| stage.shot(cx, name));
+    }
+    stage.show(cx, &commands(true, false));
+    update(cx, window, view, |this, _, cx| {
+        this.set_terminal_font(font(18.), cx)
+    });
+    cx.simulate_input(window, "/effort");
+    cx.simulate_keystrokes(window, "enter");
+    settle(cx, window);
+    in_chinese(cx, window, view, |cx| {
+        stage.shot(cx, "43i-chat-larger-menu-zh")
+    });
+    cx.simulate_keystrokes(window, "escape");
+    update(cx, window, view, |this, _, cx| {
+        this.set_terminal_font(TerminalFont::default(), cx)
+    });
+
     // A message under the pointer, and written anew.
     stage.show(cx, &done(false));
     let on_message = point(px(1014.), px(164.));

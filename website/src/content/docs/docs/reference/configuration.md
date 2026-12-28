@@ -20,7 +20,7 @@ Navigation has two sections. **App** holds pages for the local Client and stays 
 
 | Page | Section | Contents |
 | :--- | :--- | :--- |
-| **Appearance** | App | Interface language, theme (System, Light, Dark), terminal font, separate dark and light terminal color schemes (which derive interface colors), and syntax highlighting and font size for the Preview Pane and Diff Pane |
+| **Appearance** | App | Interface language, theme (System, Light, Dark), font for terminals, code and Chats, separate dark and light terminal color schemes (which derive interface colors), and syntax highlighting for the Preview Pane and Diff Pane |
 | **Sidebar** | App | Visibility toggles for top entries in the left sidebar (Search, Tasks, Experts, Forward Ports) |
 | **Notifications** | App | System notifications switch and test notification button |
 | **Power** | App | **Keep the screen awake** switch, synchronized with the footer icon in the sidebar |
@@ -105,7 +105,7 @@ Setting a key to `false` hides the corresponding entry without affecting the fea
 ```toml
 [client.terminal]
 font_family = "Cascadia Mono"
-font_size = 13
+font_size = 14
 dark_color_scheme = "Dracula"
 light_color_scheme = "Catppuccin Latte"
 macos_option_as_meta = "left"
@@ -114,8 +114,8 @@ copy_on_select = true
 
 | Key | Type or values | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `font_family` | string | `JetBrains Mono NL` (bundled with Condr) | Font family for terminals and monospace interface text, matching the **Font** dropdown. Empty uses the default font; an uninstalled family, or on Linux a family whose embedded bitmaps cannot be rendered, renders with the default font while keeping the saved value and showing a notice under the dropdown. |
-| `font_size` | 6 ~ 72 | Base interface monospace size | Size in pixels; floating-point values round to the nearest integer, and out-of-range values clamp to the bounds |
+| `font_family` | string | `JetBrains Mono NL` (bundled with Condr) | Font family for terminals, code and other monospace interface text, matching the **Font** dropdown. Empty uses the default font; an uninstalled family, or on Linux a family whose embedded bitmaps cannot be rendered, renders with the default font while keeping the saved value and showing a notice under the dropdown. |
+| `font_size` | 6 ~ 72 | `14` | Font size of terminals, the Preview Pane, the Diff Pane and Chats, in pixels; floating-point values round to the nearest integer, and out-of-range values clamp to the bounds |
 | `dark_color_scheme` | string | Empty | Terminal Color Scheme in dark mode, matching an entry in **Dark colors**. Interface colors in dark mode derive from this scheme; empty, unrecognized or light schemes fall back to the default dark palette. Programs querying terminal colors (OSC 10/11 or light/dark mode) receive the active mode's scheme; when multiple desktop clients connect to one Device, the last to connect, change schemes or switch modes takes precedence. |
 | `light_color_scheme` | string | Empty | Terminal Color Scheme in light mode, matching an entry in **Light colors**; empty, unrecognized or dark schemes fall back to GitHub Light Default |
 | `macos_option_as_meta` | `off` / `left` / `right` / `both` | `off` | macOS only: selects which `Option` key sends Meta (`Esc` plus the key) instead of typing a character; invalid values fall back to `off`, see [Option as Meta](/docs/reference/keybindings/#option-as-meta) |
@@ -126,13 +126,11 @@ copy_on_select = true
 ```toml
 [client.code]
 theme = "Dracula"
-font_size = 14
 ```
 
 | Key | Type or values | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `theme` | string | Empty | Syntax highlight theme for Preview Pane and Diff Pane, matching an **Appearance › Syntax** option; when empty or unrecognized, light mode uses GitHub Light and dark mode uses GitHub Dark |
-| `font_size` | 6 ~ 72 | Base interface monospace size | Font size for code views, using the same bounds and rounding rules as terminal font size |
+| `theme` | string | Empty | Syntax highlight theme for Preview Pane and Diff Pane, matching an entry in **Highlight theme**; when empty or unrecognized, light mode uses GitHub Light and dark mode uses GitHub Dark |
 
 ### `[client.keybindings]` window shortcuts
 

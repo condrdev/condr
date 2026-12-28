@@ -103,7 +103,7 @@ impl ChatView {
                 .text_center()
                 .child(
                     agent_mark(self.facts.agent, theme.foreground)
-                        .size(px(28.))
+                        .size(rems(1.75))
                         .flex_none(),
                 )
                 .child(div().text_size(rems(0.9375)).font_semibold().child(title))

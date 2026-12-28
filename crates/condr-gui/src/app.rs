@@ -168,12 +168,12 @@ use settings::{
 };
 #[cfg(all(test, feature = "test-support"))]
 use settings::{
-    code_font_size, code_theme_is_dirty, color_scheme_is_dirty, reset_code_theme,
-    select_appearance, select_code_theme, select_server_shell, select_settings_device,
-    select_settings_page, select_terminal_font_family, select_terminal_font_size,
-    selected_appearance, selected_code_theme, server_listen, server_shell, set_proxy_mode,
-    set_proxy_url, set_server_listen, step_code_font_size, step_terminal_font_size,
-    terminal_font_family, terminal_font_family_is_dirty, terminal_font_size,
+    code_theme_is_dirty, color_scheme_is_dirty, reset_code_theme, select_appearance,
+    select_code_theme, select_server_shell, select_settings_device, select_settings_page,
+    select_terminal_font_family, select_terminal_font_size, selected_appearance,
+    selected_code_theme, server_listen, server_shell, set_proxy_mode, set_proxy_url,
+    set_server_listen, step_terminal_font_size, terminal_font_family,
+    terminal_font_family_is_dirty, terminal_font_size,
 };
 use startup::connect_to_server;
 #[cfg(test)]
@@ -425,8 +425,6 @@ pub(crate) struct Condr {
     /// Each mode's terminal colour scheme, empty for its default (ADR 0062).
     dark_color_scheme: SharedString,
     light_color_scheme: SharedString,
-    /// The Preview Pane's font size; it shares the terminal's font family.
-    code_font_size: f32,
     /// What "Open in" offers, once the startup scan has reported; `None` hides the button.
     open_targets: Option<Vec<open_in::OpenTarget>>,
     /// The Workspace whose "Open in" launch is in flight; its button shows a spinner.
@@ -448,8 +446,6 @@ pub(crate) struct Condr {
     settings_leave: Option<settings::SettingsLeave>,
     /// The pending debounced font save; replacing it cancels the previous one.
     _font_save: Option<Task<()>>,
-    /// The same for the Preview and Diff font size.
-    _code_font_save: Option<Task<()>>,
     /// Where the Tab, Workspace or Server being dragged would land; drawn as a line.
     drop_target: Option<left_sidebar::DropTarget>,
     /// What the drag in flight would open in a window of its own if released outside its
@@ -539,7 +535,6 @@ impl Condr {
             dark_color_scheme,
             light_color_scheme,
             code_theme,
-            code_font_size,
             default_editor,
             custom_editors,
             editors_error,
@@ -599,9 +594,6 @@ impl Condr {
             // A change made less than a debounce before quitting is still saved.
             if this._font_save.is_some() {
                 this.save_terminal_font(cx);
-            }
-            if this._code_font_save.is_some() {
-                this.save_code_font_size(cx);
             }
             let pending = this.config_save.take();
             this.save_state_now(cx);
@@ -694,7 +686,6 @@ impl Condr {
             language,
             dark_color_scheme,
             light_color_scheme,
-            code_font_size,
             open_targets: None,
             opening_workspace: None,
             default_editor,
@@ -707,7 +698,6 @@ impl Condr {
             settings_return: ContentPage::Workspace,
             settings_leave: None,
             _font_save: None,
-            _code_font_save: None,
             drop_target: None,
             drag_out: None,
             _quit_subscription: quit_subscription,

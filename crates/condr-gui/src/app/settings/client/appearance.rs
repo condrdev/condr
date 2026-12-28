@@ -49,7 +49,8 @@ impl Appearance {
     }
 }
 
-/// The font every Terminal renders with. Lives on the Appearance page.
+/// The one font of terminals, code and Chats, whose size is a Chat's text's too (ADR 0115).
+/// Lives on the Appearance page.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::app) struct TerminalFont {
     /// As chosen, empty for the bundled default; `crate::fonts::drawn` says what it draws
@@ -61,6 +62,8 @@ pub(in crate::app) struct TerminalFont {
 impl TerminalFont {
     pub(in crate::app) const MIN_SIZE: f32 = 6.;
     pub(in crate::app) const MAX_SIZE: f32 = 72.;
+    /// What a Chat's own proportions are drawn for.
+    pub(in crate::app) const DEFAULT_SIZE: f32 = 14.;
 
     /// Whole pixels within bounds: the stepper moves by one and shows integers, so a
     /// hand-edited `13.5` becomes 14 rather than a value the UI cannot display.
@@ -68,7 +71,7 @@ impl TerminalFont {
         if size.is_finite() {
             size.round().clamp(Self::MIN_SIZE, Self::MAX_SIZE)
         } else {
-            Self::default().size
+            Self::DEFAULT_SIZE
         }
     }
 
@@ -90,12 +93,12 @@ impl Default for TerminalFont {
     fn default() -> Self {
         Self {
             family: SharedString::default(),
-            size: Theme::default().mono_font_size.as_f32(),
+            size: Self::DEFAULT_SIZE,
         }
     }
 }
 
-/// The Terminal reads its font from the theme's mono font, which a mode change keeps. A
+/// Everything reads it from the theme's mono font, which a mode change keeps. A
 /// family that cannot be drawn gives the default its place (ADR 0101).
 pub(in crate::app) fn apply_terminal_font(font: &TerminalFont, cx: &mut App) {
     let (family, _) = crate::fonts::drawn(&font.family, cx);
@@ -491,23 +494,22 @@ pub(in crate::app) fn appearance_page(
         )
         .group(
             SettingsGroup::new()
-                .title(message!("settings.terminal"))
+                .title(message!("settings.appearance.font"))
                 .item(font_family_item(owner, settings, font_family, cx))
                 .item(
                     terminal_font_size_row(settings)
                         .description(message!("settings.appearance.font_size_description")),
-                )
+                ),
+        )
+        .group(
+            SettingsGroup::new()
+                .title(message!("settings.appearance.colors"))
                 .item(color_scheme_item(owner, ThemeMode::Dark, dark_color_scheme))
                 .item(color_scheme_item(
                     owner,
                     ThemeMode::Light,
                     light_color_scheme,
-                )),
-        )
-        .group(
-            SettingsGroup::new()
-                .title(message!("settings.appearance.syntax"))
-                .item(code_font_size_item(owner))
+                ))
                 .item(code_theme_item(owner, code_theme)),
         )
 }
@@ -531,17 +533,12 @@ pub(in crate::app) fn language_row(owner: &WeakEntity<Condr>) -> SettingRow {
     )
 }
 
-/// The terminal's font size, as Appearance and First-run setup show it.
+/// The font size, as Appearance and First-run setup show it.
 pub(in crate::app) fn terminal_font_size_row(settings: &Entity<SettingsView>) -> SettingRow {
     let (size_get, size_set, size_dirty) = (settings.clone(), settings.clone(), settings.clone());
     let default_size = TerminalFont::default().size;
     SettingRow::new(message!("settings.appearance.font_size"), move |_, cx| {
-        let settings = size_get.clone();
-        font_size_stepper(
-            "terminal-font-size",
-            terminal_font_size(&size_get, cx) as f32,
-            move |delta, cx| step_terminal_font_size(&settings, delta, cx),
-        )
+        font_size_stepper(&size_get, cx)
     })
     .reset(
         "terminal-font-size",
@@ -551,31 +548,27 @@ pub(in crate::app) fn terminal_font_size_row(settings: &Entity<SettingsView>) ->
 }
 
 /// A stepper rather than a text field: the number widget rewrites half-typed values that
-/// leave its range, and one pixel at a time is how a font size gets tuned anyway. `id`
-/// names the buttons and their test selectors.
-fn font_size_stepper(
-    id: &'static str,
-    size: f32,
-    step: impl Fn(f32, &mut App) + Clone + 'static,
-) -> Div {
+/// leave its range, and one pixel at a time is how a font size gets tuned anyway.
+fn font_size_stepper(settings: &Entity<SettingsView>, cx: &App) -> Div {
+    let size = settings.read(cx).font_draft.size;
     let button = |direction: &'static str, icon, delta: f32, enabled: bool| {
-        let step = step.clone();
+        let settings = settings.clone();
         let label = if delta < 0. {
             t!("settings.appearance.decrease_font_size")
         } else {
             t!("settings.appearance.increase_font_size")
         };
         div()
-            .debug_selector(move || format!("{id}-{direction}"))
+            .debug_selector(move || format!("terminal-font-size-{direction}"))
             .child(
-                Button::new(format!("{id}-{direction}"))
+                Button::new(format!("terminal-font-size-{direction}"))
                     .icon(icon)
                     .small()
                     .outline()
                     .tooltip(label.clone())
                     .accessibility_label(label)
                     .disabled(!enabled)
-                    .on_click(move |_, _, cx| step(delta, cx)),
+                    .on_click(move |_, _, cx| step_terminal_font_size(&settings, delta, cx)),
             )
     };
     h_flex()
@@ -599,47 +592,6 @@ fn font_size_stepper(
             1.,
             size < TerminalFont::MAX_SIZE,
         ))
-}
-
-/// The Preview Pane's font size, apart from the terminal's; both start at the
-/// theme's mono font size.
-fn code_font_size_item(owner: &WeakEntity<Condr>) -> SettingRow {
-    let get = owner.clone();
-    let dirty = owner.clone();
-    let reset = owner.clone();
-    let default_size = TerminalFont::default().size;
-    SettingRow::new(message!("settings.appearance.font_size"), move |_, cx| {
-        let owner = get.clone();
-        font_size_stepper(
-            "code-font-size",
-            code_font_size(&get, cx),
-            move |delta, cx| step_code_font_size(&owner, delta, cx),
-        )
-    })
-    .reset(
-        "code-font-size",
-        move |cx| code_font_size(&dirty, cx) != default_size,
-        move |_, cx| {
-            let _ = reset.update(cx, |this, cx| this.set_code_font_size(default_size, cx));
-        },
-    )
-    .description(message!("settings.appearance.font_size_description"))
-}
-
-/// What the Syntax Font size stepper shows.
-pub(in crate::app) fn code_font_size(owner: &WeakEntity<Condr>, cx: &App) -> f32 {
-    owner
-        .upgrade()
-        .map_or(TerminalFont::default().size, |owner| {
-            owner.read(cx).code_font_size
-        })
-}
-
-/// What the Syntax Font size stepper buttons do: one pixel at a time.
-pub(in crate::app) fn step_code_font_size(owner: &WeakEntity<Condr>, delta: f32, cx: &mut App) {
-    let _ = owner.update(cx, |this, cx| {
-        this.set_code_font_size(this.code_font_size + delta, cx)
-    });
 }
 
 impl Condr {
@@ -712,6 +664,8 @@ impl Condr {
         }
         self.terminal_font = font;
         apply_terminal_font(&self.terminal_font, cx);
+        // The Chats take their size from here.
+        cx.notify();
         self._font_save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FONT_SAVE_DEBOUNCE).await;
             // Notify so a save error reaches the UI without waiting for another event.
@@ -767,26 +721,6 @@ impl Condr {
                     .send(ClientMessage::TerminalColors(colors));
             }
         }
-    }
-
-    /// Clamped like the terminal's; saving is debounced so a run of stepper clicks
-    /// rewrites the file once.
-    pub(in crate::app) fn set_code_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
-        let size = TerminalFont::clamp_size(size);
-        if self.code_font_size == size {
-            return;
-        }
-        self.code_font_size = size;
-        cx.notify();
-        // Settings shows the new size too.
-        cx.refresh_windows();
-        self._code_font_save = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(FONT_SAVE_DEBOUNCE).await;
-            let _ = this.update(cx, |this, cx| {
-                this.save_code_font_size(cx);
-                cx.notify();
-            });
-        }));
     }
 
     /// An empty name is Default: GitHub Light in a light GUI, GitHub Dark in a dark one.

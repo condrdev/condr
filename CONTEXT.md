@@ -102,7 +102,7 @@ A page of the main window that covers it whole, opened by Cmd/Ctrl+, from any wi
 _Avoid_: Preferences, options, config
 
 **Appearance**:
-The Settings page owning how the GUI chrome looks, and the `System` / `Light` / `Dark` preference on it, labeled Theme in the UI. `System` follows the operating system's appearance for as long as it stays selected. It also owns the Terminal font family, size and Color Scheme, which apply to every Pane on every connected Server.
+The Settings page owning how the GUI chrome looks, and the `System` / `Light` / `Dark` preference on it, labeled Theme in the UI. `System` follows the operating system's appearance for as long as it stays selected. It also owns the font, whose family terminals and code take and whose size Chats take too, and the Terminal Color Scheme, which apply to every Pane on every connected Server.
 _Avoid_: dark mode, mode
 
 **Color Scheme**:
