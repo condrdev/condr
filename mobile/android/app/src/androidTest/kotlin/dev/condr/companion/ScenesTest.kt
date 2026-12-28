@@ -304,7 +304,7 @@ class ScenesTest {
       compose.onNodeWithTag("message").performTextInput("And the docs")
       compose.onNodeWithTag("send").performClick()
       shows("This is sample data, so nothing was sent.", substring = true)
-      shows("Message Claude")
+      shows("How can I help you?")
     }
   }
 
@@ -328,7 +328,7 @@ class ScenesTest {
       compose.onNodeWithTag("message").assertTextEquals(LAST_MESSAGE)
       compose.onNodeWithContentDescription("Cancel").performClick()
       compose.onNodeWithTag("editing").assertDoesNotExist()
-      shows("Message Claude")
+      shows("How can I help you?")
       compose.onNodeWithText("All tests and clippy pass", substring = true).assertIsDisplayed()
     }
   }
@@ -357,7 +357,7 @@ class ScenesTest {
       compose.onNodeWithText("Do the second").assertIsDisplayed()
       compose.onNodeWithText(LAST_MESSAGE).assertDoesNotExist()
       compose.onNodeWithTag("request").assertDoesNotExist()
-      shows("Message Claude")
+      shows("How can I help you?")
     }
   }
 

@@ -294,6 +294,7 @@
     <string name="image_not_shown">画像を開けませんでした: %1$s</string>
     <string name="image_unreadable">%1$sは開ける画像ではありません</string>
     <string name="model_takes_no_images">このモデルは画像に対応していません</string>
+    <string name="how_can_i_help">何をお手伝いしましょうか？</string>
     <string name="queue_message">メッセージをキューに追加</string>
     <string name="interrupt">中断</string>
     <string name="add">追加</string>

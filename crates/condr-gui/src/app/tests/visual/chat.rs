@@ -2,6 +2,7 @@
 //! and the stand-in CLI.
 
 mod back;
+mod composer;
 mod real;
 mod steps;
 

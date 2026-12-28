@@ -401,6 +401,36 @@ impl Condr {
             .map(|(slot, _)| *slot)
     }
 
+    /// Gives the keyboard to a Chat of the shown Tab: the focused Pane's, else the one that
+    /// had it last. Without one there the focused Pane takes it.
+    pub(super) fn focus_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_tasks_mode(self.window_view(window)) {
+            return self.focus_selected_card(window, cx);
+        }
+        let focused = self.focused_pane();
+        let Some((key, session, _, tab_id)) = self.presented() else {
+            return;
+        };
+        let Some(tab) = session.tab(tab_id) else {
+            return;
+        };
+        let is_chat = |pane: &PaneId| session.pane(*pane).is_some_and(|it| it.chat().is_some());
+        let chat = focused
+            .into_iter()
+            .chain(tab.focus_history().iter().rev().copied())
+            .chain(tab.panes().iter().map(|pane| pane.id()))
+            .find(is_chat);
+        let Some(pane_id) = chat.or(focused) else {
+            return;
+        };
+        let zoomed = self.connection(key).and_then(|it| it.zoomed_pane(tab));
+        if zoomed.is_some_and(|zoomed| zoomed != pane_id) {
+            // It is hidden, and takes the zoom to be seen.
+            self.send_layout_to(key, LayoutCommand::TogglePaneZoom { pane_id });
+        }
+        self.select_pane_as(key, pane_id, true, window, cx);
+    }
+
     /// Names files of the Device in what is being written; whether `pane` is a Chat.
     pub(super) fn insert_in_chat(
         &mut self,

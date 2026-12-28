@@ -1997,6 +1997,28 @@
         }
       }
     },
+    "How can I help you?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何をお手伝いしましょうか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有什么可以帮助你？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有什麼可以幫助你？"
+          }
+        }
+      }
+    },
     "Image" : {
       "localizations" : {
         "ja" : {

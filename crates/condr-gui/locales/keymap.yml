@@ -237,6 +237,11 @@ keymap:
       zh-CN: 在终端中查找
       zh-TW: 在終端機中尋找
       ja: ターミナル内を検索
+    focus_chat:
+      en: Focus chat
+      zh-CN: 聚焦对话
+      zh-TW: 聚焦聊天
+      ja: チャットにフォーカス
     split_right:
       en: Split right
       zh-CN: 向右拆分

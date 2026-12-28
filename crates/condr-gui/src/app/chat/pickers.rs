@@ -1,6 +1,6 @@
-//! The menus around the composer (ADR 0115): what can be added at its left, and under it the
-//! Agent of an empty Chat, the model with its effort, a slider, the mode, and how much of the
-//! context is used.
+//! The menus in the composer's row of buttons (ADR 0115): what can be added, the Agent of an
+//! empty Chat, the model with its effort, a slider, the mode, and how much of the context is
+//! used.
 
 use super::device::BY;
 use super::view::ChatView;
@@ -252,8 +252,8 @@ impl ChatView {
         .detach();
     }
 
-    /// The row under the composer.
-    pub(super) fn render_under(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// What the message goes to and how, between the buttons at the composer's ends.
+    pub(super) fn render_choices(&self, cx: &mut Context<Self>) -> Div {
         let offer = self.model.offer();
         let state = self.model.state();
         let label = |choices: &[ChatChoice], id: &str| {
@@ -300,26 +300,23 @@ impl ChatView {
                 .disabled(offer.models.is_empty());
             self.model_popover(button, cx)
         });
+        // A long name beside it leaves each at least its icon.
+        let capped = |button: AnyElement| capped_dropdown(button).min_w(px(32.));
         h_flex()
-            .debug_selector(|| "chat-under".into())
-            .w_full()
+            .flex_1()
             .min_w_0()
-            .pt_1()
-            .px_1()
             .gap_1()
-            .text_color(cx.theme().muted_foreground)
             .when(state.empty && self.is_empty(), |this| {
-                this.child(self.render_agent_picker(cx))
+                this.child(capped(self.render_agent_picker(cx)))
             })
-            .children(model.map(capped_dropdown))
-            .children(mode.map(capped_dropdown))
+            .children(model.map(|button| capped(button.into_any_element())))
+            .children(mode.map(|button| capped(button.into_any_element())))
             .child(div().flex_1())
             .children(
                 state
                     .context
                     .map(|context| self.render_context(context, cx)),
             )
-            .into_any_element()
     }
 
     fn model_popover(&self, button: Button, cx: &mut Context<Self>) -> Popover {

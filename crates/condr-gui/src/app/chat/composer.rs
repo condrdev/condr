@@ -1,5 +1,5 @@
-//! What is written to a Chat (ADR 0115): one line that grows, with files and `@` references
-//! as pieces in the text and images above it. Enter queues and Cmd/Ctrl+Enter steers, the
+//! What is written to a Chat (ADR 0115): a text that grows, with files and `@` references as
+//! pieces in it, images above it and a row of buttons below. Enter queues and Cmd/Ctrl+Enter steers, the
 //! button interrupts while a Turn runs, and while a permission request or a plan waits what
 //! is sent answers that. Sending takes only what was sent.
 
@@ -29,9 +29,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Half the height of one line in its frame, whose ends are round then.
-pub(super) const FRAME_RADIUS: Rems = rems(1.4375);
+/// The corners of the cards that take the composer's place.
+pub(super) const FRAME_RADIUS: Pixels = px(10.);
 
+/// The lines there is room for while less is written.
+const MIN_LINES: usize = 2;
 /// The most lines the composer grows to before it scrolls.
 const MAX_LINES: usize = 12;
 /// A file past this is not read to see whether it is an image that can be sent.
@@ -274,7 +276,7 @@ fn new_input(
 ) -> (Entity<TextareaState>, Subscription) {
     let input = cx.new(|cx| {
         TextareaState::new(window, cx)
-            .auto_grow(1, MAX_LINES)
+            .auto_grow(MIN_LINES, MAX_LINES)
             .submit_on_enter(true)
     });
     let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
@@ -411,7 +413,7 @@ impl ChatView {
             Some((_, RequestKind::PlanReview { .. })) => t!("chat.composer.plan"),
             Some(_) => t!("chat.composer.deny", agent = agent),
             None if self.model.state().working => t!("chat.composer.queue"),
-            None => t!("chat.composer.message", agent = agent),
+            None => t!("chat.composer.message"),
         }
         .into();
         if self.composer.placeholder != placeholder {
@@ -755,6 +757,15 @@ impl ChatView {
         .detach();
     }
 
+    /// Why the last image of the message did not get to the Device.
+    #[cfg(test)]
+    pub(in crate::app) fn upload_failure(&self) -> Option<SharedString> {
+        match &self.composer.images.last()?.state {
+            Upload::Failed(_, reason) => Some(reason.clone()),
+            _ => None,
+        }
+    }
+
     /// The images of the message, each a tile that can be opened and taken away.
     fn render_attached(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.composer.images.is_empty() {
@@ -787,7 +798,7 @@ impl ChatView {
                 let name = super::images::image_name(&image);
                 let id = image.id;
                 let (open, retry, remove) = (id.clone(), id.clone(), id.clone());
-                Attachment::new()
+                let tile = Attachment::new()
                     .id(SharedString::from(format!("chat-attached-{id}")))
                     .small()
                     .axis(Axis::Vertical)
@@ -798,9 +809,12 @@ impl ChatView {
                     })
                     .when(refused, |this| this.border_color(cx.theme().warning))
                     .tooltip(reason.unwrap_or_else(|| name.clone()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_image(open.clone(), name.clone(), window, cx)
-                    }))
+                    // What opens it lies over the button to try again, and would take its click.
+                    .when(!again, |this| {
+                        this.on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_image(open.clone(), name.clone(), window, cx)
+                        }))
+                    })
                     .when(again, |this| {
                         this.on_retry(cx.listener(move |this, _, _, cx| {
                             this.upload(retry.clone(), cx);
@@ -808,10 +822,16 @@ impl ChatView {
                         }))
                     })
                     .on_remove(cx.listener(move |this, _, _, cx| {
+                        // Its button lies over what opens the image.
+                        cx.stop_propagation();
                         this.composer.remove_image(&remove);
                         this.draft_changed(cx);
                         cx.notify();
-                    }))
+                    }));
+                div()
+                    .debug_selector(|| "chat-attached-image".into())
+                    .flex_none()
+                    .child(tile)
                     .into_any_element()
             })
             .collect();
@@ -847,6 +867,7 @@ impl ChatView {
         let attached = self.render_attached(cx);
         let completion = self.render_completion(cx);
         let add = self.render_add(cx);
+        let choices = self.render_choices(cx);
         let input = &self.composer.input;
         let focused = input.focus_handle(cx).is_focused(window);
         let theme = cx.theme();
@@ -921,32 +942,32 @@ impl ChatView {
             .children(edit)
             .children(attached)
             .child(
+                // Its words begin where the icon under them does.
+                div().w_full().min_w_0().px(px(10.)).pt_1().child(
+                    // The least room beside the text.
+                    Textarea::new(input)
+                        .xsmall()
+                        .text_sm()
+                        .py_2()
+                        .appearance(false)
+                        .bordered(false)
+                        .aria_label(self.composer.placeholder.clone())
+                        .on_paste(move |item, _, cx| {
+                            view.update(cx, |this, cx| this.paste(item, cx))
+                                .unwrap_or(false)
+                        }),
+                ),
+            )
+            .child(
                 h_flex()
                     .w_full()
                     .min_w_0()
-                    .items_end()
-                    // A round button stands around one centre with the frame's end, and beside
-                    // the middle of a line, which is a little taller.
-                    .py_1()
+                    .gap_1()
                     .px(px(6.))
-                    .child(div().flex_none().py(px(2.)).child(add))
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            // The least room beside the text, as the buttons have their own.
-                            Textarea::new(input)
-                                .xsmall()
-                                .text_sm()
-                                .py_2()
-                                .appearance(false)
-                                .bordered(false)
-                                .aria_label(self.composer.placeholder.clone())
-                                .on_paste(move |item, _, cx| {
-                                    view.update(cx, |this, cx| this.paste(item, cx))
-                                        .unwrap_or(false)
-                                }),
-                        ),
-                    )
-                    .child(div().flex_none().py(px(2.)).child(button.rounded(px(999.)))),
+                    .pb(px(6.))
+                    .child(div().flex_none().child(add))
+                    .child(choices)
+                    .child(div().flex_none().child(button.rounded(px(999.)))),
             )
             .children(completion)
             .into_any_element()

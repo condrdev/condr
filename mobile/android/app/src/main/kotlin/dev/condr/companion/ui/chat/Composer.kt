@@ -106,7 +106,6 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
   val edit = writing.edit
   // An edited message does not wait for it.
   val running = now?.turn != null && edit == null
-  val name = agent?.label.orEmpty()
   LaunchedEffect(edit) { if (edit != null) focus.requestFocus() }
   Column(Modifier.fillMaxWidth()) {
     val asked = completing(writing.typed.text, writing.typed.selection.end)
@@ -146,7 +145,7 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
                   if (writing.typed.text.isEmpty()) {
                     Text(
                       if (running) stringResource(R.string.queue_message)
-                      else stringResource(R.string.message_agent, name),
+                      else stringResource(R.string.how_can_i_help),
                       style = MaterialTheme.typography.bodyLarge,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                       maxLines = 1,

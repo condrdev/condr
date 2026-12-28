@@ -322,7 +322,7 @@ impl Render for TerminalPanel {
         let body = div()
             .id(format!("terminal-pane-{key}-{}", pane_id.as_u64()))
             .debug_selector(move || format!("terminal-pane-{}", pane_id.as_u64()))
-            .key_context("CondrTerminal")
+            .key_context(super::keymap::TERMINAL_CONTEXT)
             .track_focus(&self.focus_handle)
             // The macOS Edit menu's items, and Kit's Cmd+C and Cmd+V bindings, which
             // dispatch before `Condr::key_down` sees the keys. Elsewhere there is no

@@ -28,7 +28,7 @@ The CLI must be installed and signed in on the Device; Condr installs no CLI and
 - **By default**: under **Settings › Terminal**, set **New tab opens** to **Chat** for **+**, its shortcut and the first Pane of a new Workspace or worktree.
 - **Worktrees and Tasks**: **Create Worktree** and a Task's **Start** section offer **Terminal** or **Chat**. A Chat started on a Task receives the title and description as its first message.
 
-A new Chat uses the Agent chosen last; choose another at the left below the text field. The first message fixes the Agent.
+A new Chat uses the Agent chosen last; choose another beside **+** in the text field. The first message fixes the Agent.
 
 ### Folder trust
 
@@ -53,6 +53,8 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 
 ## Messages
 
+Press `Cmd + L` on macOS or `Ctrl + L` on Windows and Linux to go to the text field from anywhere in the Tab. In a terminal, `Ctrl + L` still clears the screen; see [Pane layout and navigation](/docs/reference/keybindings/#pane-layout-and-navigation).
+
 - **Queuing**: while the Agent works, `Enter` queues the message for the next turn, and `Cmd + Enter` on macOS or `Ctrl + Enter` on Windows and Linux sends it into the current one. Only Claude Code and Codex take a message in the middle of a turn; with the others it waits in the queue. Queued messages are listed above the text field, each with **Send now** and **Take back**. `↑` in an empty field takes back the last queued message, or recalls earlier ones.
 - **Interrupting**: while the Agent works, press `Esc` in the text field, as in the CLI's own terminal, or click **Interrupt**, which replaces the send button.
 - **Paused queue**: an interrupt, a failed turn or a Server restart pauses the queue without losing messages. **Continue** or a new message resumes it.
@@ -60,7 +62,7 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 - **Files**: type `@` to refer to a file or folder of the Workspace. Files that Git ignores are not listed.
 - **Images and attachments**: paste, drop or add them with **+**. An image can be up to 16 MiB. Any other file is passed to the Agent as a path; on a remote Device it is first uploaded to `.condr/drops/`, as in a [file drop](/docs/using/terminal/#file-drop).
 
-Model, effort and mode are below the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
+Model, effort and mode are at the bottom of the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
 
 ### Editing a message
 

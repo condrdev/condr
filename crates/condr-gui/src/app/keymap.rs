@@ -65,6 +65,9 @@ const OS: OperatingSystem = if MAC {
 /// The key context the window shortcuts are bound in.
 pub(in crate::app) const SHORTCUT_CONTEXT: &str = "Condr";
 
+/// The key context of a terminal, inside the window's.
+pub(super) const TERMINAL_CONTEXT: &str = "CondrTerminal";
+
 /// Held with a digit to pick the Nth Tab: Cmd on macOS and Alt elsewhere.
 #[cfg(test)]
 pub(super) const TAB_MODIFIER: &str = if MAC { "cmd" } else { "alt" };
@@ -424,6 +427,14 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
                 Needs::Pane,
                 on(&["cmd-f"], &["ctrl-shift-f"]),
             ),
+            // paseo's; a terminal keeps Ctrl+L, which clears it (ADR 0115).
+            shortcut(
+                "focus-chat",
+                "keymap.action.focus_chat",
+                &FocusChat,
+                Needs::Tab,
+                on(&["cmd-l"], &[CLEARS_TERMINAL]),
+            ),
             shortcut(
                 "split-right",
                 "keymap.action.split_right",
@@ -553,6 +564,15 @@ const SYSTEM: &[(&str, &dyn Action)] = if MAC {
 } else {
     &[]
 };
+
+/// What clears a terminal's screen, which no program there can do without.
+const CLEARS_TERMINAL: &str = "ctrl-l";
+
+/// Whether `key` stays the terminal's while one has the keyboard, though it is `shortcut`'s
+/// everywhere else.
+fn yields_to_terminal(shortcut: &Shortcut, key: &Keystroke) -> bool {
+    shortcut.action.as_any().is::<FocusChat>() && parse(CLEARS_TERMINAL).as_ref() == Some(key)
+}
 
 /// Every shortcut, in `GROUPS` order; a shortcut's index is its place here.
 pub(super) fn all() -> impl Iterator<Item = &'static Shortcut> + Clone {
@@ -733,7 +753,9 @@ impl Keymap {
         let stroke = normalize(stroke);
         all()
             .zip(&self.keys)
-            .find(|(_, keys)| keys.contains(&stroke))
+            .find(|(shortcut, keys)| {
+                keys.contains(&stroke) && !yields_to_terminal(shortcut, &stroke)
+            })
             .map(|(shortcut, _)| shortcut.action)
             .or_else(|| {
                 SYSTEM
@@ -751,25 +773,32 @@ const WINDOW_BINDING: KeyBindingMetaIndex = KeyBindingMetaIndex(u32::MAX);
 
 /// Makes `keymap` the window shortcuts every window answers, and the app menu's.
 pub(super) fn install(keymap: &Keymap, cx: &mut App) {
-    let context = |name| {
+    let context = |name: &str| {
         Some(Rc::new(
             KeyBindingContextPredicate::parse(name).expect("a valid key context"),
         ))
     };
     let (window, search) = (context(SHORTCUT_CONTEXT), context(search::CONTEXT));
+    let no_terminal = context(&format!("{SHORTCUT_CONTEXT} && !{TERMINAL_CONTEXT}"));
     // The last binding added for an action is the one tooltips and the menu show.
     let window_bindings = all()
         .zip(&keymap.keys)
-        .flat_map(|(shortcut, keys)| keys.iter().rev().map(|key| (written(key), shortcut.action)))
+        .flat_map(|(shortcut, keys)| {
+            keys.iter().rev().map(|key| {
+                let yields = yields_to_terminal(shortcut, key);
+                (written(key), shortcut.action, yields)
+            })
+        })
         .chain(
             SYSTEM
                 .iter()
-                .map(|(key, action)| ((*key).to_owned(), *action)),
+                .map(|(key, action)| ((*key).to_owned(), *action, false)),
         )
         // Search, while open, sits outside the window's context, and its own keys
         // close it there (ADR 0064).
-        .flat_map(|(key, action)| {
+        .flat_map(|(key, action, yields)| {
             let in_search = action.as_any().is::<OpenSearch>();
+            let window = if yields { &no_terminal } else { &window };
             [Some(window.clone()), in_search.then(|| search.clone())]
                 .into_iter()
                 .flatten()

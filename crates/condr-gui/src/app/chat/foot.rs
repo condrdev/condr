@@ -53,15 +53,7 @@ impl ChatView {
         };
         let written = match form {
             Some(form) => form,
-            None => {
-                let composer = self.render_composer(window, cx);
-                v_flex()
-                    .w_full()
-                    .min_w_0()
-                    .child(composer)
-                    .child(self.render_under(cx))
-                    .into_any_element()
-            }
+            None => self.render_composer(window, cx),
         };
         column.child(written)
     }

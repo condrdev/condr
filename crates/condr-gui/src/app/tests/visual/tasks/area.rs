@@ -131,6 +131,40 @@ fn arrows_preview_without_the_keyboard_and_enter_hands_it_over() {
     assert!(!window.read(|app| view.read(app).tasks_previews(1, pane_id)));
 }
 
+/// A card's Chat takes the keyboard as a terminal does, by Enter and by the key that leads to a
+/// Chat (ADR 0115).
+#[test]
+fn a_selected_chat_is_handed_the_keyboard() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, pane_id) = tasks_mode_with_an_agent(&mut cx);
+    let content = condr_core::ChatContent::new(AgentKind::Claude, std::env::temp_dir());
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.put_chat(1, pane_id, content, window, cx)
+        });
+    });
+    let has_keyboard = |window: &mut VisualTestContext| {
+        window.run_until_parked();
+        draw(window);
+        window.update(|window, cx| view.read(cx).focused_chat(window, cx)) == Some((1, pane_id))
+    };
+    for by_enter in [true, false] {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.select_task_card(1, pane_id, false, window, cx);
+            });
+        });
+        assert!(!has_keyboard(window));
+        if by_enter {
+            window.simulate_keystrokes("enter");
+        } else {
+            window.dispatch_action(crate::app::FocusChat);
+        }
+        assert!(has_keyboard(window), "by Enter: {by_enter}");
+    }
+}
+
 #[test]
 fn a_click_on_the_cards_background_closes_the_terminal_and_a_drag_does_not() {
     let _serial_guard = acquire_visual_test_lock();

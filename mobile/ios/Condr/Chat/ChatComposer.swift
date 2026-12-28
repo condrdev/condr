@@ -116,7 +116,7 @@ struct ChatComposer: View {
 
     private var prompt: LocalizedStringKey {
         room.queuesMessages && writer.editing == nil
-            ? "Queue a message" : "Message \(agent.label)"
+            ? "Queue a message" : "How can I help you?"
     }
 
     private var settings: some View {

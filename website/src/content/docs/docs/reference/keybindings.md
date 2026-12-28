@@ -115,7 +115,9 @@ These keys apply when the [Git Graph](/docs/using/changes/#git-graph) Pane has k
 | Toggle zoom | `Cmd + Shift + Enter` | `Alt + Shift + Enter` |
 | Focus adjacent Pane | `Cmd + Option + Arrow` | `Alt + Arrow` |
 | Resize Pane | `Cmd + Ctrl + Arrow` | `Alt + Shift + Arrow` |
+| Focus chat | `Cmd + L` | `Ctrl + L` |
 
+- **Focus chat**: goes to the text field of the [Chat](/docs/using/chats/) in the focused Pane, or else of the Chat in this Tab that had the focus last. In a Tab without a Chat, the keyboard returns to the focused Pane. While a terminal has the keyboard, `Ctrl + L` is sent to it and clears the screen; in Git Graph the key goes to the text filter.
 - **Resize step**: each keypress adjusts width or height proportion by 5%.
 - **Drag and drop**:
   - **Swap positions**: drag a Pane title bar and drop it onto the center of another Pane.

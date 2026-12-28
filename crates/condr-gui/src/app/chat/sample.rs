@@ -256,10 +256,11 @@ impl Condr {
         connection.chats.drafts.remove(&pane);
         let mut session = connection.session().expect("it has a Session").clone();
         assert!(session.set_pane_content(pane, PaneContent::Chat(chat)));
+        let zoomed_panes = connection.model.zoomed_panes().iter().copied().collect();
         connection
             .put_event(SessionEvent::LayoutChanged {
                 snapshot: session.snapshot(),
-                zoomed_panes: Vec::new(),
+                zoomed_panes,
             })
             .expect("the Session takes the layout");
         self.prune_dock_cache(key, cx);

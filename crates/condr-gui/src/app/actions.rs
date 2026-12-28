@@ -188,6 +188,7 @@ action_handlers! {
     action_swap_down(SwapDown) |this, window, cx| { this.swap_direction(PaneDirection::Down); }
     action_toggle_zoom(ToggleZoom) |this, window, cx| { this.toggle_zoom(); }
     action_find(Find) |this, window, cx| { this.open_find(window, cx); }
+    action_focus_chat(FocusChat) |this, window, cx| { this.focus_chat(window, cx); }
     action_toggle_sidebar(ToggleSidebar) |this, window, cx| { this.toggle_sidebar(window, cx); }
     action_toggle_right_sidebar(ToggleRightSidebar) |this, window, cx| { this.toggle_right_sidebar(cx); }
     action_open_git_graph(OpenGitGraph) |this, window, cx| { this.open_git_graph_action(window, cx); }

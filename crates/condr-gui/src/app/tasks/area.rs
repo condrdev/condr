@@ -81,11 +81,7 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(focus) = self
-            .panels
-            .get(&(key, pane_id))
-            .map(|panel| panel.read(cx).focus_handle.clone())
-        else {
+        let Some(focus) = self.pane_focus(key, pane_id, cx) else {
             return;
         };
         let owner = cx.weak_entity();
@@ -187,6 +183,18 @@ impl Condr {
         self.select_task_card(key, pane_id, keyboard, window, cx);
     }
 
+    /// Gives the keyboard to the selected card's Pane.
+    pub(in crate::app) fn focus_selected_card(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(selected) = self.tasks_view().tasks.selection {
+            let (key, pane_id, task) = (selected.key, selected.pane_id, selected.task);
+            self.select_card(key, pane_id, task, true, window, cx);
+        }
+    }
+
     /// The card area's keys: the arrows move the selection and keep the keyboard here,
     /// so neither an arrow nor Enter reaches an Agent by accident; Enter gives the
     /// selected terminal the keyboard.
@@ -203,12 +211,7 @@ impl Condr {
         match stroke.key.as_str() {
             "up" | "left" => self.step_task_card(-1, false, window, cx),
             "down" | "right" => self.step_task_card(1, false, window, cx),
-            "enter" => {
-                if let Some(selected) = self.tasks_view().tasks.selection {
-                    let (key, pane_id, task) = (selected.key, selected.pane_id, selected.task);
-                    self.select_card(key, pane_id, task, true, window, cx);
-                }
-            }
+            "enter" => self.focus_selected_card(window, cx),
             _ => return,
         }
         cx.stop_propagation();

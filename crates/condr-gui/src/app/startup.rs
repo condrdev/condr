@@ -21,8 +21,12 @@ macro_rules! secondary {
 
 pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("tab", TerminalTab, Some("CondrTerminal")),
-        KeyBinding::new("shift-tab", TerminalBackTab, Some("CondrTerminal")),
+        KeyBinding::new("tab", TerminalTab, Some(super::keymap::TERMINAL_CONTEXT)),
+        KeyBinding::new(
+            "shift-tab",
+            TerminalBackTab,
+            Some(super::keymap::TERMINAL_CONTEXT),
+        ),
         KeyBinding::new(secondary!("s"), SaveFile, Some("CondrPreview")),
         KeyBinding::new(
             secondary!("s"),

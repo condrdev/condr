@@ -294,6 +294,7 @@
     <string name="image_not_shown">無法開啟圖片：%1$s</string>
     <string name="image_unreadable">%1$s 不是可以開啟的圖片</string>
     <string name="model_takes_no_images">這個模型不支援圖片</string>
+    <string name="how_can_i_help">有什麼可以幫助你？</string>
     <string name="queue_message">將訊息排入佇列</string>
     <string name="interrupt">中斷</string>
     <string name="add">加入</string>

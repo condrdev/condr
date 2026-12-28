@@ -115,7 +115,9 @@ Condr 的快捷键分为两层：
 | 切换放大 | `Cmd + Shift + Enter` | `Alt + Shift + Enter` |
 | 聚焦相邻 Pane | `Cmd + Option + 方向键` | `Alt + 方向键` |
 | 调整 Pane 大小 | `Cmd + Ctrl + 方向键` | `Alt + Shift + 方向键` |
+| 聚焦对话 | `Cmd + L` | `Ctrl + L` |
 
+- **聚焦对话**：跳到当前 Pane 中[对话](/zh-cn/docs/using/chats/)的输入框；当前 Pane 不是对话时，跳到本 Tab 中最近使用的对话。Tab 中没有对话时，键盘焦点回到当前 Pane。终端获得焦点时，`Ctrl + L` 仍发送给终端用于清屏；在 Git Graph 中，该按键用于文本过滤框。
 - **调整步进**：每次按键调整 5% 的宽度或高度比例。
 - **拖拽操作**：
   - **交换位置**：拖动 Pane 标题栏并释放至目标 Pane 中央。

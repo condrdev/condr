@@ -261,7 +261,12 @@ impl Condr {
     }
 
     /// What takes the keyboard for a Pane; in a Chat, its composer or what is in its place.
-    fn pane_focus(&self, key: ConnectionKey, pane_id: PaneId, cx: &App) -> Option<FocusHandle> {
+    pub(super) fn pane_focus(
+        &self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        cx: &App,
+    ) -> Option<FocusHandle> {
         let pane = (key, pane_id);
         if let Some(chat) = self.chat_view(key, pane_id) {
             return Some(chat.focus_handle(cx));

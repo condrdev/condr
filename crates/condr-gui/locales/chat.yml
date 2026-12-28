@@ -776,10 +776,10 @@ chat:
       ja: このモデルは画像に対応していません
   composer:
     message:
-      en: "Message %{agent}"
-      zh-CN: "给 %{agent} 发消息"
-      zh-TW: "傳訊息給 %{agent}"
-      ja: "%{agent}にメッセージを送信"
+      en: How can I help you?
+      zh-CN: 有什么可以帮助你？
+      zh-TW: 有什麼可以幫助你？
+      ja: 何をお手伝いしましょうか？
     queue:
       en: Queue a message
       zh-CN: 排队一条消息

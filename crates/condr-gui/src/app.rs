@@ -233,6 +233,7 @@ actions!(
         SwapDown,
         ToggleZoom,
         Find,
+        FocusChat,
         ToggleSidebar,
         ToggleRightSidebar,
         OpenGitGraph,
