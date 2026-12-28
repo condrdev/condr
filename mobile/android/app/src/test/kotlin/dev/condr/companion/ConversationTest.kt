@@ -1,11 +1,15 @@
 package dev.condr.companion
 
 import dev.condr.companion.model.Conversation
+import dev.condr.companion.ui.chat.countsText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
+import uniffi.condr_mobile.ChatFoot
 import uniffi.condr_mobile.ChatGrowth
 import uniffi.condr_mobile.ChatRowContent
+import uniffi.condr_mobile.ChatStepCount
+import uniffi.condr_mobile.ChatStepKind
 
 /** What the library's changes make of the rows (ADR 0115). */
 class ConversationTest {
@@ -26,7 +30,14 @@ class ConversationTest {
         NOTHING_NEW.copy(
           grown =
             listOf(
-              ChatGrowth("a2", 1u, listOf(paragraph(1u, "four")), false, null, forks = true),
+              ChatGrowth(
+                "a2",
+                1u,
+                listOf(paragraph(1u, "four")),
+                false,
+                null,
+                ChatFoot(6u, 7u, true),
+              ),
             ),
         ),
       )
@@ -34,7 +45,7 @@ class ConversationTest {
     val content = grown.rows[1].content as ChatRowContent.Answer
     assertEquals(2, content.blocks.size)
     assertSame((second.content as ChatRowContent.Answer).blocks[0], content.blocks[0])
-    assertEquals(false to true, content.running to content.forks)
+    assertEquals(false to true, content.running to content.foot?.forks)
   }
 
   @Test
@@ -49,5 +60,23 @@ class ConversationTest {
   @Test
   fun nothingNewIsTheSameConversation() {
     assertSame(conversation, conversation.after(NOTHING_NEW.copy(now = now())))
+  }
+
+  @Test
+  fun aRowTellsHowOftenEachSortOfStepWasTaken() {
+    val counts =
+      listOf(
+        ChatStepCount(ChatStepKind.RUN, "", 1u),
+        ChatStepCount(ChatStepKind.READ, "", 2u),
+        ChatStepCount(ChatStepKind.TOOL, "navigate", 3u),
+      )
+    assertEquals(
+      "Ran 1 command · Read 2 files · Called navigate 3 times",
+      countsText(counts, atWork = false),
+    )
+    assertEquals(
+      "Running 1 command · Reading 2 files · Calling navigate",
+      countsText(counts, atWork = true),
+    )
   }
 }

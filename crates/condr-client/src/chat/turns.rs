@@ -2,8 +2,9 @@
 //! to. The same on a desktop and a phone, however each draws them.
 
 use super::ChatModel;
+use super::steps::shares_row;
 use condr_core::chat::{
-    Entry, EntryContent, EntryId, EntryStatus, Marker, MarkerKind, RequestContent, RequestKind,
+    Entry, EntryContent, EntryId, EntryStatus, MarkerKind, RequestContent, RequestKind,
     RequestOutcome, RequestState, Sender, ToolDiff, Turn, TurnId, TurnOutcome, goes_on,
 };
 use condr_core::{GitChangeStatus, GitDiffStat};
@@ -22,6 +23,14 @@ pub struct Group<'a> {
     pub turn: Option<&'a Turn>,
     pub running: bool,
     pub entries: Vec<&'a Entry>,
+}
+
+/// What stands in one row of the conversation.
+pub struct Run<'a> {
+    /// More than one only for steps, which share theirs.
+    pub entries: Vec<&'a Entry>,
+    /// The Agent is at it: nothing has come after it yet.
+    pub at_work: bool,
 }
 
 /// One file a Turn changed, every change to it added up.
@@ -124,6 +133,41 @@ impl<'a> ByTurn<'a> {
         self.children.get(id).map(Vec::as_slice)
     }
 
+    /// The rows of a group: what the Agent did between two things it said shares one, but an
+    /// edit and a subagent have one each. A Request that waits is none of them, nor is what
+    /// the Turn's outcome says.
+    pub fn runs(&self, group: &Group<'a>) -> Vec<Run<'a>> {
+        let shown = group.entries.iter().copied().filter(|entry| {
+            !entry.request().is_some_and(RequestContent::is_waiting) && !group.outcome_says(entry)
+        });
+        self.rows_of(shown, group.at_work())
+    }
+
+    /// The rows of what the subagent of the call `id` did.
+    pub fn runs_under(&self, id: &EntryId) -> Vec<Run<'a>> {
+        self.rows_of(self.under(id).unwrap_or_default().iter().copied(), None)
+    }
+
+    fn rows_of(
+        &self,
+        entries: impl Iterator<Item = &'a Entry>,
+        at_work: Option<&EntryId>,
+    ) -> Vec<Run<'a>> {
+        // The step it was for says all there is to an allowed one.
+        let entries: Vec<&Entry> = entries
+            .filter(|entry| !entry.request().is_some_and(goes_without_saying))
+            .collect();
+        // One that others name as their parent has them under it.
+        let shares = |entry: &Entry| shares_row(entry) && self.under(&entry.id).is_none();
+        entries
+            .chunk_by(|a, b| shares(a) && shares(b))
+            .map(|run| Run {
+                entries: run.to_vec(),
+                at_work: run.iter().any(|entry| Some(&entry.id) == at_work),
+            })
+            .collect()
+    }
+
     /// Each change the group made to a file, its subagents' among them, first to last. A call
     /// that failed or was refused changed nothing.
     pub fn changes(&self, group: &Group<'a>) -> Vec<&'a ToolDiff> {
@@ -166,32 +210,44 @@ impl<'a> ByTurn<'a> {
     }
 }
 
-impl Group<'_> {
-    pub fn steps(&self) -> usize {
-        self.entries.iter().filter(|entry| is_step(entry)).count()
+impl<'a> Group<'a> {
+    /// The answer its Turn ended with.
+    pub fn last_answer(&self) -> Option<&'a Entry> {
+        self.turn.filter(|_| !self.running)?;
+        let mut entries = self.entries.iter().rev().copied();
+        entries.find(|entry| matches!(entry.content, EntryContent::Answer { .. }))
     }
 
-    /// Whether the Turn's outcome says what the marker does, though not who did it.
-    pub fn outcome_says(&self, marker: &Marker) -> bool {
+    /// The marker that says what its Turn's outcome does, and who did it.
+    pub fn end_marker(&self) -> Option<&'a Entry> {
+        let mut entries = self.entries.iter().rev().copied();
+        entries.find(|entry| self.outcome_says(entry))
+    }
+
+    fn outcome_says(&self, entry: &Entry) -> bool {
+        let EntryContent::Marker(marker) = &entry.content else {
+            return false;
+        };
         matches!(
             (marker.kind, self.turn.map(|turn| turn.outcome)),
             (MarkerKind::Interrupted, Some(TurnOutcome::Interrupted))
                 | (MarkerKind::Failed, Some(TurnOutcome::Failed))
         )
     }
-}
 
-/// Whether it counts as a step.
-pub fn is_step(entry: &Entry) -> bool {
-    matches!(
-        entry.content,
-        EntryContent::Thought { .. } | EntryContent::Tool(_)
-    )
+    /// The step the Agent is at: the last one, until something comes after it.
+    fn at_work(&self) -> Option<&'a EntryId> {
+        let asks = |request| goes_without_saying(request) || request.is_waiting();
+        let mut entries = self.entries.iter().rev().copied().filter(|_| self.running);
+        let last = entries.find(|entry| !entry.request().is_some_and(asks))?;
+        let step = matches!(last.content, EntryContent::Tool(_)) || shares_row(last);
+        step.then_some(&last.id)
+    }
 }
 
 /// Whether it is a permission the user gave in an app, for a step that is shown and says it
 /// all.
-pub fn goes_without_saying(request: &RequestContent) -> bool {
+fn goes_without_saying(request: &RequestContent) -> bool {
     matches!(request.kind, RequestKind::Permission { call: Some(_), .. })
         && matches!(
             &request.state,

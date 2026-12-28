@@ -15,7 +15,7 @@ use crate::app::{Condr, ConnectionKey};
 use condr_client::chat::{ChatChanges, ChatModel, Received};
 use condr_core::chat::{
     ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId,
-    MessagePart, RequestContent, RequestKind, Turn, TurnId, TurnOutcome,
+    MessagePart, RequestContent, RequestKind, Turn, TurnOutcome,
 };
 use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend, Failure, kind};
 use condr_core::{AgentKind, PaneId, WorkspaceId};
@@ -256,16 +256,10 @@ impl ChatView {
             self.replaced().cloned(),
             self.sending.len(),
         );
-        let ran = self.running_turn().map(|turn| turn.id.clone());
         let received = self.model.receive(outcome);
         match &received {
             Received::Applied(changes) => {
-                let completed = ran.filter(|id| {
-                    let turn = self.model.turn(id);
-                    !changes.replaced
-                        && turn.is_some_and(|turn| turn.outcome == TurnOutcome::Completed)
-                });
-                self.updated(changes, puts, before, completed, cx)
+                self.updated(changes, puts, before, cx);
             }
             Received::Reopen => {}
             Received::Ended(reason) => {
@@ -281,7 +275,6 @@ impl ChatView {
         changes: &ChatChanges,
         puts: bool,
         (history, replaced, sending): (ChatHistory, Option<EntryId>, usize),
-        completed: Option<TurnId>,
         cx: &mut Context<Self>,
     ) {
         self.watch_failed = None;
@@ -303,9 +296,7 @@ impl ChatView {
         }
         self.settle_sending();
         // Text grows within its row, and the rest of the state has none.
-        if let Some(turn) = completed {
-            self.turn_completed(turn, cx);
-        } else if changes.replaced
+        if changes.replaced
             || puts
             || !changes.turns.is_empty()
             || self.model.state().history != history
@@ -703,7 +694,6 @@ impl ChatView {
             Row::User(id) => self.render_user(&id, cx),
             Row::Sending(id) => self.render_sending(id, cx),
             Row::Answer { id, depth, last } => self.render_answer(&id, depth, last, cx),
-            Row::Fold { turn, steps, open } => self.render_fold(&turn, steps, open, cx),
             Row::Step {
                 entries,
                 depth,
@@ -729,7 +719,8 @@ impl ChatView {
             .when(self.is_left_behind(ix), |this| this.opacity(0.4));
         match shown {
             Some(shown) => {
-                let id = SharedString::from(format!("chat-row-{}", self.rows[ix].key()));
+                let key = self.rows[ix].entries().first().map_or("", EntryId::as_str);
+                let id = SharedString::from(format!("chat-row-{key}"));
                 Reveal::new(id, shown, row).into_any_element()
             }
             None => row.into_any_element(),
@@ -888,15 +879,9 @@ fn watch_focus(
 
 /// The space above a row, in rems: steps stand close, a message starts anew.
 fn gap(before: Option<&Row>, row: &Row) -> f32 {
-    let step = |row: &Row| {
-        matches!(
-            row,
-            Row::Step { .. } | Row::Unknown(_) | Row::Running(_) | Row::Fold { .. }
-        )
-    };
+    let step = |row: &Row| matches!(row, Row::Step { .. } | Row::Unknown(_) | Row::Running(_));
     match (before, row) {
         (None, _) => 1.375,
-        (Some(Row::Fold { .. }), Row::Step { .. }) => 0.5,
         (Some(before), row) if step(before) && step(row) => 0.375,
         (_, Row::User(_) | Row::Sending(_)) => 1.625,
         // What can be done with the message stands between.

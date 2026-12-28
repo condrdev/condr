@@ -16,11 +16,11 @@ import uniffi.condr_mobile.ChatPhase
 import uniffi.condr_mobile.ChatRow
 import uniffi.condr_mobile.ChatRowContent
 import uniffi.condr_mobile.ChatSent
+import uniffi.condr_mobile.ChatStep
 import uniffi.condr_mobile.ChatStepContent
-import uniffi.condr_mobile.ChatSteps
 import uniffi.condr_mobile.RichText
 
-val NOTHING_NEW = ChatChanges(null, emptyList(), emptyList(), null, null, null, null, emptyList())
+val NOTHING_NEW = ChatChanges(null, emptyList(), emptyList(), null, null, null, null, false)
 
 fun now(updating: Boolean = false) =
   ChatNow(
@@ -29,7 +29,7 @@ fun now(updating: Boolean = false) =
     empty = false,
     earlier = ChatEarlier.Nothing,
     phase = ChatPhase.Ready,
-    turn = null,
+    running = false,
     todo = emptyList(),
     subagents = emptyList(),
     mode = null,
@@ -46,7 +46,7 @@ fun paragraph(id: UInt, text: String) =
   ChatBlock(id, emptyList(), null, ChatBlockContent.Paragraph(RichText(text, emptyList())))
 
 fun answer(id: String, vararg blocks: ChatBlock, running: Boolean = false) =
-  ChatRow(id, ChatRowContent.Answer(blocks.toList(), running, cut = null, forks = false))
+  ChatRow(id, ChatRowContent.Answer(blocks.toList(), running, cut = null, foot = null))
 
 fun message(id: String, text: String, sending: Boolean = false) =
   ChatRow(
@@ -141,7 +141,7 @@ class FakeChat : ChatInterface {
 
   override fun searchFiles(query: String): List<ChatFile> = emptyList()
 
-  override fun steps(turn: String): ChatSteps? = null
+  override fun steps(row: String): List<ChatStep> = emptyList()
 
   override fun step(id: String): ChatStepContent? = null
 

@@ -1,13 +1,12 @@
 //! The conversation's rows apart from steps and Requests (ADR 0115): messages at the right
-//! on a tint, answers unframed, what an ended Turn folds into, the files it changed and how
-//! it ended, and the lines between.
+//! on a tint, answers unframed, the files a Turn changed and how it ended, and the lines
+//! between.
 
 use super::device::actor;
-use super::folds::Fold;
 use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
 use crate::app::left_sidebar::working_dot;
-use crate::widgets::format::file_size_text;
+use crate::widgets::format::{file_size_text, message_time};
 use crate::widgets::git_marks::diff_stat;
 use crate::widgets::problem_box::{Tone, problem_box};
 use crate::widgets::spinner::spinner;
@@ -27,6 +26,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
+use std::borrow::Cow;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -70,6 +70,26 @@ fn turn_duration(turn: &Turn) -> Option<u64> {
             .unwrap_or_else(now_ms)
             .saturating_sub(turn.started_at?),
     )
+}
+
+/// How a Turn ended and how long it took.
+fn timed(outcome: Cow<'_, str>, turn: &Turn) -> String {
+    match turn_duration(turn).filter(|_| turn.ended_at.is_some()) {
+        Some(took) => format!("{outcome} · {}", duration_text(took)),
+        None => outcome.into_owned(),
+    }
+}
+
+/// How long a Turn took and when it ended, where its outcome does not say so: some Agents
+/// record neither.
+fn end_text(turn: &Turn) -> Option<String> {
+    let ended = turn
+        .ended_at
+        .filter(|_| turn.outcome == TurnOutcome::Completed)?;
+    let took = turn_duration(turn).map(duration_text);
+    let at = message_time(ended, &jiff::ZonedDateTime::now());
+    let parts: Vec<String> = took.into_iter().chain(at).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Who did something, and the mark that goes with it.
@@ -429,7 +449,9 @@ impl ChatView {
             return div().into_any_element();
         };
         let cut = *cut;
-        let fork = turn.clone().filter(|_| last);
+        let turn = turn.as_ref().filter(|_| last);
+        let end = turn.and_then(|turn| end_text(self.model.turn(turn)?));
+        let fork = turn.cloned();
         let fork = fork.and_then(|turn| self.render_fork(&turn, cx));
         let state = self.texts.markdown(TextKey::of(id), text, cx);
         let view = markdown_view(&state, &self.facts.places, self.facts.code_font_size, cx);
@@ -459,7 +481,16 @@ impl ChatView {
             .children(cut.map(|cut| cut_note(cut, cx)))
             .map(|this| {
                 if last {
-                    this.child(h_flex().pt_1().gap_0p5().child(copy).children(fork))
+                    let end = end.map(|end| {
+                        div()
+                            .debug_selector(|| "chat-turn-end".into())
+                            .pl_1()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(end)
+                    });
+                    let foot = h_flex().pt_1().gap_0p5();
+                    this.child(foot.child(copy).children(fork).children(end))
                 } else {
                     // One on the way to the answer has it while the pointer is on it.
                     this.child(
@@ -475,45 +506,6 @@ impl ChatView {
                     )
                 }
             })
-            .into_any_element()
-    }
-
-    /// The one line an ended Turn's steps fold into.
-    pub(super) fn render_fold(
-        &self,
-        id: &TurnId,
-        steps: usize,
-        open: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let took = self
-            .model
-            .turn(id)
-            .and_then(turn_duration)
-            .map(duration_text);
-        let text = match (took, steps) {
-            (Some(took), 1) => t!("chat.steps.timed.one", time = took, count = 1),
-            (Some(took), _) => t!("chat.steps.timed.other", time = took, count = steps),
-            (None, 1) => t!("chat.steps.one", count = 1),
-            (None, _) => t!("chat.steps.other", count = steps),
-        };
-        let fold = Fold::Turn(id.clone());
-        let theme = cx.theme();
-        let hover = theme.foreground;
-        self.dim_line(cx)
-            .id(SharedString::from(format!("chat-fold-{id}")))
-            .debug_selector(|| "chat-fold".into())
-            .role(Role::Button)
-            .aria_expanded(open)
-            .w_full()
-            .pb_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .cursor_pointer()
-            .hover(move |style| style.text_color(hover))
-            .child(text)
-            .child(chevron(open))
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(fold.clone(), !open, cx)))
             .into_any_element()
     }
 
@@ -602,10 +594,7 @@ impl ChatView {
                     Some(by) => t!("chat.marker.interrupted_by", name = sender_name(by).1),
                     None => t!("chat.marker.interrupted"),
                 };
-                return separator(match turn_duration(turn) {
-                    Some(took) => format!("{line} · {}", duration_text(took)),
-                    None => line.into_owned(),
-                });
+                return separator(timed(line, turn));
             }
             TurnOutcome::Failed => (t!("chat.turn.failed"), detail, Some(t!("chat.retry"))),
             TurnOutcome::Lost => (
@@ -631,7 +620,7 @@ impl ChatView {
                     this.ask(ChatRequest::ContinueChat(actor(this.pane)), cx);
                 }))
         });
-        problem_box(id.as_str(), title, detail, Tone::Danger, cx)
+        problem_box(id.as_str(), timed(title, turn), detail, Tone::Danger, cx)
             .debug_selector(|| "chat-turn-problem".into())
             .children(action)
             .into_any_element()

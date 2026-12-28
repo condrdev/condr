@@ -197,12 +197,6 @@
     <string name="marker_failed">失敗しました</string>
     <string name="message_unconfirmed">未確認</string>
     <string name="message_resend">再送信</string>
-    <plurals name="steps">
-        <item quantity="other">%1$dステップ</item>
-    </plurals>
-    <plurals name="steps_timed">
-        <item quantity="other">%1$s · %2$dステップ</item>
-    </plurals>
     <plurals name="files_changed">
         <item quantity="other">%1$d個のファイルを変更</item>
     </plurals>
@@ -211,19 +205,11 @@
     <string name="turn_server_restarted">Condr Serverが再起動しました</string>
     <string name="turn_unknown">このターンは結果不明のまま終了しました</string>
     <string name="go_to_end">末尾へ移動</string>
-    <string name="working_on_it">処理中</string>
-    <string name="answering">回答中</string>
+    <string name="steps">ステップ</string>
+    <string name="group_failed">%1$d件失敗</string>
     <string name="step_exit">終了コード%1$d</string>
     <string name="step_failed">失敗</string>
-    <string name="step_thinking">思考中</string>
-    <string name="step_thought">思考</string>
     <string name="step_todo">To-do</string>
-    <string name="step_read">読み取り</string>
-    <string name="step_edit">編集</string>
-    <string name="step_run">実行</string>
-    <string name="step_search">検索</string>
-    <string name="step_fetch">取得</string>
-    <string name="step_subagent">サブAgent</string>
     <string name="step_answer">回答</string>
     <string name="step_question">質問</string>
     <string name="step_permission">許可リクエスト</string>

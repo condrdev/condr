@@ -25,10 +25,12 @@ import uniffi.condr_mobile.ChatRuleReach
 import uniffi.condr_mobile.ChatSender
 import uniffi.condr_mobile.ChatSenderKind
 import uniffi.condr_mobile.ChatStep
+import uniffi.condr_mobile.ChatStepCount
 import uniffi.condr_mobile.ChatStepKind
 import uniffi.condr_mobile.ChatStepStatus
 import uniffi.condr_mobile.ChatTodo
 import uniffi.condr_mobile.ChatTodoStatus
+import uniffi.condr_mobile.ChatWork
 
 // A Chat's records in words, as the desktop writes them (ADR 0115).
 
@@ -62,12 +64,43 @@ fun sinceNow(at: ULong): ULong {
   return since.toULong()
 }
 
+/**
+ * "Ran 3 commands · Read 2 files", or "Running" and "Reading" while the Agent is at it. What a step
+ * does is said in English in every language, as the Agents' own terminals say it.
+ */
+fun countsText(counts: List<ChatStepCount>, atWork: Boolean): String =
+  counts.joinToString(" · ") { sort ->
+    val count = sort.count.toInt()
+    fun of(thing: String) = "$count $thing" + if (count == 1) "" else "s"
+    when (sort.kind) {
+      ChatStepKind.THOUGHT -> "Thought"
+      ChatStepKind.TODO -> "Updated the to-dos"
+      ChatStepKind.RUN -> (if (atWork) "Running " else "Ran ") + of("command")
+      ChatStepKind.READ -> (if (atWork) "Reading " else "Read ") + of("file")
+      ChatStepKind.FETCH -> (if (atWork) "Fetching " else "Fetched ") + of("page")
+      ChatStepKind.SEARCH ->
+        when {
+          atWork -> "Searching"
+          count == 1 -> "Searched once"
+          else -> "Searched $count times"
+        }
+      else ->
+        when {
+          atWork -> "Calling ${sort.tool}"
+          count == 1 -> "Called ${sort.tool}"
+          else -> "Called ${sort.tool} $count times"
+        }
+    }
+  }
+
+/** What a step works on: its command, or what it does and to what. */
 @Composable
-fun stepsText(count: Int, took: ULong?): String =
-  if (took == null) pluralStringResource(R.plurals.steps, count, count)
-  // A Turn that only asked, or only wrote its to-do list.
-  else if (count == 0) durationText(took)
-  else pluralStringResource(R.plurals.steps_timed, count, durationText(took), count)
+fun workText(work: ChatWork): String =
+  when (work) {
+    is ChatWork.Command -> "$ " + work.text.trim().lines().joinToString(" ")
+    is ChatWork.Step ->
+      listOf(stepVerb(work.step), work.step.target()).filter { it.isNotEmpty() }.joinToString(" ")
+  }
 
 /** `44k` or `1.2M` tokens. */
 fun tokensText(tokens: ULong): String =
@@ -153,9 +186,11 @@ fun pauseText(pause: ChatPause, agent: String): String =
 fun todoText(todo: List<ChatTodo>): String =
   "${todo.count { it.status == ChatTodoStatus.COMPLETED }} / ${todo.size}"
 
+@DrawableRes fun ChatStep.icon(): Int = kind.icon()
+
 @DrawableRes
-fun ChatStep.icon(): Int =
-  when (kind) {
+fun ChatStepKind.icon(): Int =
+  when (this) {
     ChatStepKind.THOUGHT -> R.drawable.ic_thought
     ChatStepKind.READ -> R.drawable.ic_file
     ChatStepKind.EDIT -> R.drawable.ic_diff
@@ -176,18 +211,14 @@ fun ChatStep.icon(): Int =
 @Composable
 fun stepVerb(step: ChatStep): String =
   when (step.kind) {
-    ChatStepKind.THOUGHT ->
-      stringResource(
-        if (step.status == ChatStepStatus.RUNNING) R.string.step_thinking
-        else R.string.step_thought,
-      )
-    ChatStepKind.READ -> stringResource(R.string.step_read)
-    ChatStepKind.EDIT -> stringResource(R.string.step_edit)
-    ChatStepKind.RUN -> stringResource(R.string.step_run)
-    ChatStepKind.SEARCH -> stringResource(R.string.step_search)
-    ChatStepKind.FETCH -> stringResource(R.string.step_fetch)
-    ChatStepKind.SUBAGENT -> stringResource(R.string.step_subagent)
-    ChatStepKind.TODO -> stringResource(R.string.step_todo)
+    ChatStepKind.THOUGHT -> if (step.status == ChatStepStatus.RUNNING) "Thinking" else "Thought"
+    ChatStepKind.READ -> "Read"
+    ChatStepKind.EDIT -> "Edit"
+    ChatStepKind.RUN -> "Run"
+    ChatStepKind.SEARCH -> "Search"
+    ChatStepKind.FETCH -> "Fetch"
+    ChatStepKind.SUBAGENT -> "Subagent"
+    ChatStepKind.TODO -> "To-dos"
     ChatStepKind.ANSWER -> stringResource(R.string.step_answer)
     ChatStepKind.PERMISSION,
     ChatStepKind.QUESTION,

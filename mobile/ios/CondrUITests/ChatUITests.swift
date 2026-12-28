@@ -108,18 +108,31 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(said("no longer flickers", in: app).waitForExistence(timeout: 5))
     }
 
-    /// The step under way opens the list of them, and each has a page.
-    @MainActor func testTheStepsOpenFromTheOneUnderWay() {
-        let app = launch("working")
-        tap(app.buttons["presentStep"])
-        let todo = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Do the same in the Diff Pane"))
-        XCTAssertTrue(todo.firstMatch.waitForExistence(timeout: 5), "the to-dos are over them")
-        app.swipeUp()
-        tap(app.buttons.matching(identifier: "step").element(boundBy: 2))
+    /// A step there is alone opens its page, several open a list of them, and what was done
+    /// stays once the Turn is over.
+    @MainActor func testTheStepsOpenFromTheirRow() {
+        let app = launch("done")
+        let row = { (label: String) in
+            app.buttons.matching(identifier: "steps")
+                .matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+        }
+        tap(row("Ran 3 commands"))
+        XCTAssertTrue(
+            app.staticTexts["cargo clippy --all-targets"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "step").count, 3)
+        tap(app.buttons["Close"].firstMatch)
+        tap(row("diff_pane.rs"))
         let line = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "self.content.stale = resumed"))
         XCTAssertTrue(line.firstMatch.waitForExistence(timeout: 5), "an edit shows its diff")
+    }
+
+    @MainActor func testTheToDosOpenFromTheirTag() {
+        let app = launch("working")
+        tap(app.buttons["nowTags"])
+        let todo = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Do the same in the Diff Pane"))
+        XCTAssertTrue(todo.firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor func testTheQueueIsTakenBackAndTheTurnInterrupted() {

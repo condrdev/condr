@@ -180,7 +180,7 @@ struct ChatTypeTests {
 /// The rows of a conversation, with what the app puts among them.
 struct ConversationTests {
     private func lines(
-        _ rows: [ChatRowContent], working: Bool = false, earlier: ChatEarlier = .nothing
+        _ rows: [ChatRowContent], earlier: ChatEarlier = .nothing
     )
         -> [String]
     {
@@ -191,62 +191,69 @@ struct ConversationTests {
         for case (let id, .answer(let blocks, _, _, _)) in known {
             texts[id] = type.lay(blocks, row: id)
         }
-        let turn = working ? ChatTurn(id: "t", startedAt: 0, steps: 0, doing: .working) : nil
         let now = ChatNow(
-            updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, turn: turn,
+            updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready,
+            running: false,
             todo: [], subagents: [], mode: nil, model: nil, effort: nil, context: nil,
             working: false, steers: false, handsOver: false, takesImages: true)
         return conversation(order, known, texts: texts, now: now).map { item in
             switch item.body {
             case .text(let piece), .card(let piece, _): piece.spoken
-            case .line(.foot(let answer, let at)): "foot \(answer) \(at ?? 0)"
+            case .line(.foot(let answer, let foot)): "foot \(answer) \(foot.endedAt ?? 0)"
             case .line(.earlier): "earlier"
             case .line(.note): "note"
             case .line(.row(.message(_, let parts, _, _, _, _, _, _))): parts.text
             case .line(.row(.steps)): "steps"
             case .line(.row(.files)): "files"
             case .line(.row(.outcome)): "outcome"
-            case .line(.row(.marker(_, _, let by))): "marker \(by?.name ?? "")"
             case .line: "other"
             }
         }
     }
 
-    private func answer(_ text: String, running: Bool = false, cut: UInt64? = nil) -> ChatRowContent
+    private func answer(
+        _ text: String, running: Bool = false, cut: UInt64? = nil, ended: UInt64? = nil
+    )
+        -> ChatRowContent
     {
-        .answer(blocks: [paragraph(0, text)], running: running, cut: cut, forks: false)
+        .answer(
+            blocks: [paragraph(0, text)], running: running, cut: cut,
+            foot: ended.map { ChatFoot(took: 6, endedAt: $0, forks: true) })
     }
     private func message(_ text: String, steered: Bool = false) -> ChatRowContent {
         .message(
             message: nil, parts: [.text(text: text)], sender: nil, at: nil, steered: steered,
             unconfirmed: false, sending: false, editing: .no)
     }
-    private let steps = ChatRowContent.steps(turn: "t", count: 2, startedAt: 1, endedAt: 7)
+    private let steps = ChatRowContent.steps(
+        line: .group(
+            kind: .run, purpose: nil, counts: [ChatStepCount(kind: .run, tool: "", count: 2)],
+            failed: 0), atWork: false, status: .completed, waits: false, now: nil, only: nil)
     private let files = ChatRowContent.files(turn: "t", files: [], added: 0, deleted: 0)
 
-    @Test func aTurnsLastAnswerCanBeCopiedBelowItsFiles() {
+    @Test func aTurnEndsBelowItsFilesAndLeavesItsStepsWhereTheyWere() {
         #expect(
-            lines([message("Hi"), answer("First"), steps, answer("Last"), files, message("And")])
-                == ["Hi", "First", "steps", "Last", "files", "foot 3 7", "And"])
+            lines([
+                message("Hi"), answer("First"), steps, answer("Last", ended: 7), files,
+                message("And"),
+            ]) == ["Hi", "First", "steps", "Last", "files", "foot 3 7", "And"])
         #expect(
-            lines([answer("First"), message("Wait", steered: true), answer("Last")])
-                == ["First", "Wait", "Last", "foot 2 0"])
+            lines([answer("So", cut: 9, ended: 7), message("And")])
+                == ["So", "note", "foot 0 7", "And"])
+        #expect(lines([answer("So", running: true)]) == ["So"])
     }
 
-    @Test func anAnswerThatMayGoOnHasNoFoot() {
-        #expect(lines([answer("So", running: true)], working: true) == ["So"])
-        #expect(lines([answer("So")], working: true) == ["So"])
-        #expect(lines([answer("So", cut: 9)]) == ["So", "note", "foot 0 0"])
-    }
-
-    @Test func whoInterruptedIsSaidOnce() {
-        let sender = ChatSender(kind: .agent, name: "reviewer", origin: .cli)
-        let end = ChatRowContent.outcome(
-            outcome: .interrupted, detail: nil, cutByRestart: false, goesOn: false)
+    @Test func aRowTellsHowOftenEachSortOfStepWasTaken() {
+        let counts = [
+            ChatStepCount(kind: .run, tool: "", count: 1),
+            ChatStepCount(kind: .read, tool: "", count: 2),
+            ChatStepCount(kind: .tool, tool: "navigate", count: 3),
+        ]
         #expect(
-            lines([message("Go"), .marker(kind: .interrupted, text: "", by: sender), end])
-                == ["Go", "marker reviewer"])
-        #expect(lines([message("Go"), end]) == ["Go", "outcome"])
+            counts.words(atWork: false) == "Ran 1 command · Read 2 files · Called navigate 3 times")
+        #expect(
+            counts.words(atWork: true) == "Running 1 command · Reading 2 files · Calling navigate")
+        #expect(ChatWork.command(text: "a\nb").words == "$ a b")
     }
 
     @Test func whatIsBeforeTheFirstRowStandsAtTheTop() {
@@ -625,7 +632,7 @@ nonisolated private final class ScriptedChat: Chat, @unchecked Sendable {
         state.withLock {
             ChatChanges(
                 order: [], rows: [], grown: [], now: $0.now, queue: nil, requests: $0.requests,
-                offer: $0.offer, steps: [])
+                offer: $0.offer, steps: false)
         }
     }
     override func send(parts: [ChatPart], steer: Bool) throws -> ChatSent {
@@ -667,7 +674,7 @@ nonisolated private final class ScriptedChat: Chat, @unchecked Sendable {
 
 nonisolated private func current(earlier: ChatEarlier) -> ChatNow {
     ChatNow(
-        updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, turn: nil,
+        updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, running: false,
         todo: [], subagents: [], mode: nil, model: nil, effort: nil, context: nil,
         working: false, steers: false, handsOver: false, takesImages: true)
 }
@@ -682,10 +689,13 @@ nonisolated private final class ShortChat: Chat, @unchecked Sendable {
             order: ["a"],
             rows: [
                 ChatRow(
-                    id: "a", content: .answer(blocks: [], running: false, cut: nil, forks: true))
+                    id: "a",
+                    content: .answer(
+                        blocks: [], running: false, cut: nil,
+                        foot: ChatFoot(took: nil, endedAt: nil, forks: true)))
             ],
             grown: [], now: current(earlier: .more), queue: nil, requests: nil, offer: nil,
-            steps: [])
+            steps: false)
     }
     override func loadEarlier() throws {
         asked.withLock { $0 += 1 }
@@ -717,15 +727,16 @@ nonisolated private final class GrowingChat: Chat, @unchecked Sendable {
                 ? [
                     ChatRow(
                         id: "a",
-                        content: .answer(blocks: blocks, running: true, cut: nil, forks: false))
+                        content: .answer(blocks: blocks, running: true, cut: nil, foot: nil))
                 ] : [],
             grown: count == 1
                 ? []
                 : [
                     ChatGrowth(
-                        id: "a", keep: 0, blocks: blocks, running: true, cut: nil, forks: true)
+                        id: "a", keep: 0, blocks: blocks, running: true, cut: nil,
+                        foot: ChatFoot(took: nil, endedAt: nil, forks: true))
                 ],
-            now: nil, queue: nil, requests: nil, offer: nil, steps: [])
+            now: nil, queue: nil, requests: nil, offer: nil, steps: false)
     }
 }
 
@@ -1371,7 +1382,7 @@ struct ChatSessionTests {
         room.answer("edit", .option(id: "yes"))
         #expect(room.answering == ["edit"], "it is not answered twice")
         try await until { room.requests.isEmpty }
-        #expect(room.now?.turn == nil)
+        #expect(room.now?.running == false)
         #expect(room.answering.isEmpty)
     }
 }

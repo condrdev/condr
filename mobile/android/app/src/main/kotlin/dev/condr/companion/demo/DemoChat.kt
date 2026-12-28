@@ -23,10 +23,10 @@ import uniffi.condr_mobile.ChatContext
 import uniffi.condr_mobile.ChatDiff
 import uniffi.condr_mobile.ChatDiffLine
 import uniffi.condr_mobile.ChatDiffLineKind
-import uniffi.condr_mobile.ChatDoing
 import uniffi.condr_mobile.ChatEarlier
 import uniffi.condr_mobile.ChatEditing
 import uniffi.condr_mobile.ChatFile
+import uniffi.condr_mobile.ChatFoot
 import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatInset
 import uniffi.condr_mobile.ChatListMarker
@@ -57,12 +57,13 @@ import uniffi.condr_mobile.ChatSenderKind
 import uniffi.condr_mobile.ChatSent
 import uniffi.condr_mobile.ChatStep
 import uniffi.condr_mobile.ChatStepContent
+import uniffi.condr_mobile.ChatStepCount
 import uniffi.condr_mobile.ChatStepKind
 import uniffi.condr_mobile.ChatStepStatus
-import uniffi.condr_mobile.ChatSteps
+import uniffi.condr_mobile.ChatStepsLine
 import uniffi.condr_mobile.ChatTodo
 import uniffi.condr_mobile.ChatTodoStatus
-import uniffi.condr_mobile.ChatTurn
+import uniffi.condr_mobile.ChatWork
 import uniffi.condr_mobile.FileChange
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.NoHandle
@@ -94,6 +95,8 @@ enum class DemoChatState(val id: String) {
   LOST("lost"),
   UNCONFIRMED("unconfirmed"),
   MARKS("marks"),
+  /** A Turn of a great many steps. */
+  MANY("many"),
   EMPTY("empty"),
   TRUST("trust"),
   MISSING("missing"),
@@ -125,7 +128,7 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
         val phase = state.now.phase
         when {
           state.requests.isNotEmpty() -> AgentStatus.BLOCKED
-          state.now.turn != null -> AgentStatus.WORKING
+          state.now.running -> AgentStatus.WORKING
           phase is ChatPhase.Problem ->
             if (phase.kind == ChatProblem.FOLDER_NOT_TRUSTED) AgentStatus.BLOCKED
             else AgentStatus.ERROR
@@ -156,27 +159,16 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
         queue = state.queue,
         requests = state.requests,
         offer = DemoTalk.offer,
-        steps = listOf("now", "then"),
+        steps = true,
       )
     }
 
-  override fun steps(turn: String): ChatSteps =
-    synchronized(lock) {
-      val running = turn == "now" && state.now.turn != null
-      val steps = if (running) state.steps else DemoTalk.past
-      ChatSteps(
-        running,
-        DemoTalk.start,
-        if (running) null else DemoTalk.start + 192_000u,
-        steps.count { it.kind != ChatStepKind.TODO }.toUInt(),
-        steps,
-      )
-    }
+  override fun steps(row: String): List<ChatStep> =
+    synchronized(lock) { state.steps[row].orEmpty() }
 
   override fun step(id: String): ChatStepContent? {
     val step =
-      synchronized(lock) { (DemoTalk.past + state.steps).firstOrNull { it.id == id } }
-        ?: return null
+      synchronized(lock) { state.steps.values.flatten().firstOrNull { it.id == id } } ?: return null
     return DemoTalk.whole(step)
   }
 
@@ -234,7 +226,7 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
   override fun wholeRequest(request: String) {}
 
   override fun send(parts: List<ChatPart>, steer: Boolean): ChatSent = change {
-    if (now.turn != null && !steer) {
+    if (now.running && !steer) {
       count += 1
       queue =
         queue.copy(
@@ -250,7 +242,7 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
 
   /** What is under way has left something running, which is asked about. */
   override fun sendEdited(row: String, parts: List<ChatPart>, endOthers: Boolean): ChatSent {
-    if (!endOthers && synchronized(lock) { state.now.turn != null })
+    if (!endOthers && synchronized(lock) { state.now.running })
       throw MobileException.OtherProcesses("vite")
     return change {
       goBack(row)
@@ -286,7 +278,7 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
 
   override fun interrupt() = change {
     rest()
-    add(ChatRowContent.Outcome(TurnOutcome.INTERRUPTED, null, false, false))
+    add(DemoTalk.outcome(TurnOutcome.INTERRUPTED))
     if (queue.messages.isNotEmpty())
       queue = queue.copy(paused = ChatPause.INTERRUPTED, goesOn = true)
   }
@@ -364,13 +356,58 @@ internal object DemoTalk {
 
     /** What it asks once those are answered. */
     var next: List<ChatRequest> = emptyList()
-    var steps: List<ChatStep> = emptyList()
+
+    /** Those of each row. */
+    val steps = HashMap<String, List<ChatStep>>()
     val images = HashMap<String, ByteArray>()
     var count = 0
 
     fun add(content: ChatRowContent) {
       count += 1
       rows.add(ChatRow("row$count", content))
+    }
+
+    /** A row of `did`, told by the one there is to tell of or by `counts`. */
+    fun add(
+      vararg did: ChatStep,
+      counts: List<ChatStepCount> = emptyList(),
+      failed: Int = 0,
+      now: ChatWork? = null,
+    ) {
+      val told = did.firstOrNull { it.kind != ChatStepKind.THOUGHT } ?: did[0]
+      add(
+        ChatRowContent.Steps(
+          if (counts.isEmpty()) ChatStepsLine.Step(told)
+          else ChatStepsLine.Group(did[0].kind, null, counts, failed.toUInt()),
+          atWork = now != null,
+          if (now != null) ChatStepStatus.RUNNING else ChatStepStatus.COMPLETED,
+          waits = false,
+          now,
+          did[0].id.takeIf { did.size == 1 },
+        ),
+      )
+      steps[rows.last().id] = did.toList()
+    }
+
+    /** The Turn under way ends, and with it what only a present one shows. */
+    fun endTurn(status: ChatStepStatus = ChatStepStatus.INTERRUPTED) {
+      now =
+        now.copy(
+          running = false,
+          working = false,
+          steers = false,
+          handsOver = true,
+          todo = emptyList(),
+        )
+      rows.removeAll { it.content is ChatRowContent.Running }
+      rows.replaceAll { row ->
+        val content = row.content
+        if (content !is ChatRowContent.Steps || !content.atWork) return@replaceAll row
+        val step = steps.getValue(row.id)[0].copy(status = status, endedAt = start + 24_000u)
+        steps[row.id] = listOf(step)
+        val line = ChatStepsLine.Step(step)
+        row.copy(content = content.copy(line, atWork = false, status, now = null))
+      }
     }
 
     fun unqueue(message: String): ChatQueued? {
@@ -390,8 +427,8 @@ internal object DemoTalk {
     }
 
     /** It does nothing and asks nothing any more. */
-    fun rest() {
-      now = now.copy(turn = null, working = false, steers = false, handsOver = true)
+    fun rest(status: ChatStepStatus = ChatStepStatus.INTERRUPTED) {
+      endTurn(status)
       requests = emptyList()
       next = emptyList()
     }
@@ -405,8 +442,10 @@ internal object DemoTalk {
 
     /** What it was doing is done. */
     fun finish() {
-      rest()
-      add(took)
+      rest(ChatStepStatus.COMPLETED)
+      add(edited2)
+      add(*checked, counts = listOf(count(ChatStepKind.RUN, 3)), failed = 1)
+      add(refused)
       add(result)
       add(changes)
     }
@@ -419,7 +458,7 @@ internal object DemoTalk {
       empty = empty,
       earlier = ChatEarlier.Nothing,
       phase = phase,
-      turn = null,
+      running = false,
       todo = emptyList(),
       subagents = emptyList(),
       mode = "edits",
@@ -496,26 +535,35 @@ internal object DemoTalk {
       answer,
     )
 
-  val past: List<ChatStep> =
-    listOf(
+  private fun count(kind: ChatStepKind, count: Int) = ChatStepCount(kind, "", count.toUInt())
+
+  private val looked =
+    arrayOf(
       step("thought", ChatStepKind.THOUGHT, "", 4),
       step("read", ChatStepKind.READ, "crates/condr-gui/src/app/preview_pane.rs"),
-      step(
-        "edit",
-        ChatStepKind.EDIT,
-        "crates/condr-gui/src/app/preview_pane.rs",
-        added = 3,
-        deleted = 2,
-      ),
-      step("agent", ChatStepKind.SUBAGENT, "Check the other Panes", 38),
+    )
+
+  private val edited1 =
+    step(
+      "edit",
+      ChatStepKind.EDIT,
+      "crates/condr-gui/src/app/preview_pane.rs",
+      added = 3,
+      deleted = 2,
+    )
+
+  private val edited2 =
+    step(
+      "edit2",
+      ChatStepKind.EDIT,
+      "crates/condr-gui/src/app/diff_pane.rs",
+      added = 2,
+      deleted = 1,
+    )
+
+  private val checked =
+    arrayOf(
       step("test", ChatStepKind.RUN, "cargo test -p condr-gui preview_pane", 24, exit = 0),
-      step(
-        "edit2",
-        ChatStepKind.EDIT,
-        "crates/condr-gui/src/app/diff_pane.rs",
-        added = 2,
-        deleted = 1,
-      ),
       step(
         "clippy",
         ChatStepKind.RUN,
@@ -525,13 +573,14 @@ internal object DemoTalk {
         exit = 101,
       ),
       step("clippy2", ChatStepKind.RUN, "cargo clippy --all-targets", 9, exit = 0),
-      step(
-        "refused",
-        ChatStepKind.PERMISSION,
-        "git push origin preview-reconnect",
-        answer =
-          ChatAnswered(ChatAnswerOutcome.DENIED, null, "Not before the tests pass on Linux."),
-      ),
+    )
+
+  private val refused =
+    step(
+      "refused",
+      ChatStepKind.PERMISSION,
+      "git push origin preview-reconnect",
+      answer = ChatAnswered(ChatAnswerOutcome.DENIED, null, "Not before the tests pass on Linux."),
     )
 
   private val running =
@@ -588,7 +637,7 @@ internal object DemoTalk {
       ChatStepKind.SUBAGENT ->
         content.copy(
           input = "Look for other Panes that clear their content on a Bootstrap.",
-          steps = past.subList(1, 3),
+          steps = listOf(looked[1], edited1),
         )
       ChatStepKind.PERMISSION -> content.copy(request = push)
       else -> content.copy(input = step.title)
@@ -655,8 +704,14 @@ internal object DemoTalk {
     depth: Int = 1,
   ) = block(id, ChatBlockContent.Paragraph(rich(words)), List(depth) { ChatInset.LIST }, marker)
 
-  private fun answer(vararg blocks: ChatBlock, cut: ULong? = null, forks: Boolean = true) =
-    ChatRowContent.Answer(blocks.toList(), running = false, cut, forks)
+  /** One that ended its Turn after `took` milliseconds, unless that is null. */
+  private fun answer(vararg blocks: ChatBlock, cut: ULong? = null, took: ULong? = 192_000u) =
+    ChatRowContent.Answer(
+      blocks.toList(),
+      running = false,
+      cut,
+      took?.let { ChatFoot(it, start + it, forks = true) },
+    )
 
   fun message(
     parts: List<ChatPart>,
@@ -673,9 +728,6 @@ internal object DemoTalk {
       sending = false,
       if (unconfirmed) ChatEditing.NO else ChatEditing.POSSIBLE,
     )
-
-  private val took: ChatRowContent =
-    ChatRowContent.Steps("then", past.size.toUInt(), start, start + 192_000u)
 
   private val result: ChatRowContent =
     answer(
@@ -834,14 +886,17 @@ internal object DemoTalk {
   // The states
 
   /** The conversation so far, whose last Turn goes on. */
-  private fun working(doing: ChatDoing = ChatDoing.Step(running)): State {
+  private fun working(): State {
     val state = State(now())
     state.add(
       message(
         listOf(ChatPart.Text("The Preview Pane flickers when a Device connects again. Why?")),
       ),
     )
-    state.add(ChatRowContent.Steps("then", 2u, start, start + 21_000u))
+    state.add(
+      step("thought0", ChatStepKind.THOUGHT, "", 6),
+      step("read0", ChatStepKind.READ, "crates/condr-gui/src/app/session.rs"),
+    )
     state.add(
       answer(
         text("A Bootstrap clears the Pane before its new content is here:"),
@@ -859,6 +914,7 @@ internal object DemoTalk {
         ),
         item("Show a placeholder. That is simpler, but it still flickers.", 4),
         text("I suggest the first.", 5),
+        took = 21_000u,
       ),
     )
     state.add(
@@ -869,29 +925,39 @@ internal object DemoTalk {
         ),
       ),
     )
+    state.add(*looked)
+    state.add(edited1)
     state.add(
       answer(
         text(
           "The old content now stays until the new one is here. I am writing the test, and have a subagent look at the other viewers.",
         ),
-        forks = false,
+        took = null,
       ),
     )
+    state.add(step("agent", ChatStepKind.SUBAGENT, "Check the other Panes", 38))
+    state.add(
+      running,
+      counts = listOf(count(ChatStepKind.RUN, 1)),
+      now = ChatWork.Command(running.title),
+    )
+    state.add(ChatRowContent.Running(start, held = false))
     state.now =
       state.now.copy(
-        turn = ChatTurn("now", start, 3u, doing),
+        running = true,
         todo = todo,
         working = true,
         steers = true,
         handsOver = false,
       )
-    state.steps = past.take(4) + running
     return state
   }
 
   private fun asking(vararg requests: ChatRequest): State {
     val state = working()
     state.now = state.now.copy(steers = false)
+    state.rows[state.rows.lastIndex] =
+      state.rows.last().copy(content = ChatRowContent.Running(start, held = true))
     state.requests = requests.take(1)
     state.next = requests.drop(1)
     return state
@@ -899,8 +965,8 @@ internal object DemoTalk {
 
   private fun ended(vararg rows: ChatRowContent): State {
     val state = working()
-    state.now = state.now.copy(turn = null, working = false, steers = false, handsOver = true)
-    rows.forEach(state::add)
+    state.endTurn()
+    for (row in rows) state.add(row)
     return state
   }
 
@@ -934,12 +1000,52 @@ internal object DemoTalk {
         },
     )
 
-  private fun outcome(
+  private fun done() = working().also { it.finish() }
+
+  /** It writes its last answer. */
+  private fun answering(): State {
+    val state = working()
+    val now = state.now
+    state.endTurn(ChatStepStatus.COMPLETED)
+    state.now = now
+    val words = answer(text("The tests pass. Now the Diff Pane, which was"), took = null)
+    state.add(words.copy(running = true))
+    state.add(ChatRowContent.Running(start, held = false))
+    return state
+  }
+
+  private fun many(): State {
+    val state = working()
+    state.endTurn(ChatStepStatus.COMPLETED)
+    for (at in 1..60) {
+      val path = "crates/condr-gui/src/app/part$at.rs"
+      state.add(
+        step("read$at", ChatStepKind.READ, path),
+        step("search$at", ChatStepKind.SEARCH, "content.clear"),
+        counts = listOf(count(ChatStepKind.READ, 1), count(ChatStepKind.SEARCH, 1)),
+      )
+      state.add(step("edit-$at", ChatStepKind.EDIT, path, added = 3, deleted = 2))
+      if (at % 4 == 0)
+        state.add(answer(text("Part $at keeps its content too. On to the next."), took = null))
+    }
+    state.finish()
+    return state
+  }
+
+  fun outcome(
     outcome: TurnOutcome,
     detail: String? = null,
     byRestart: Boolean = false,
     goesOn: Boolean = false,
-  ) = ChatRowContent.Outcome(outcome, detail, byRestart, goesOn)
+  ) =
+    ChatRowContent.Outcome(
+      outcome,
+      by = null,
+      took = if (outcome == TurnOutcome.LOST) null else 192_000u,
+      detail,
+      byRestart,
+      goesOn,
+    )
 
   private fun marker(kind: ChatMarker, text: String = "", by: ChatSender? = null) =
     ChatRowContent.Marker(kind, text, by)
@@ -947,7 +1053,7 @@ internal object DemoTalk {
   private fun empty(phase: ChatPhase) = State(now(phase, empty = true))
 
   private fun troubled(phase: ChatPhase): State {
-    val state = ended(took, result)
+    val state = ended(result)
     state.now = state.now.copy(phase = phase)
     return state
   }
@@ -1005,16 +1111,15 @@ internal object DemoTalk {
         )
       DemoChatState.PLAN -> asking(plan)
       DemoChatState.WORKING -> working()
-      DemoChatState.ANSWERING -> working(ChatDoing.Answering)
+      DemoChatState.ANSWERING -> answering()
       DemoChatState.QUEUED -> queued(paused = false)
       DemoChatState.PAUSED -> queued(paused = true)
-      DemoChatState.DONE ->
-        ended(took, result, changes).also { it.now = it.now.copy(earlier = ChatEarlier.Dropped) }
-      DemoChatState.EDITING -> ended(took, result, changes)
+      DemoChatState.DONE -> done().also { it.now = it.now.copy(earlier = ChatEarlier.Dropped) }
+      DemoChatState.EDITING -> done()
       DemoChatState.TEXT -> ended(everyText)
       DemoChatState.FAILED ->
-        ended(took, outcome(TurnOutcome.FAILED, "API Error: 529 Overloaded", goesOn = true))
-      DemoChatState.LOST -> ended(took, outcome(TurnOutcome.LOST, byRestart = true, goesOn = true))
+        ended(outcome(TurnOutcome.FAILED, "API Error: 529 Overloaded", goesOn = true))
+      DemoChatState.LOST -> ended(outcome(TurnOutcome.LOST, byRestart = true, goesOn = true))
       DemoChatState.UNCONFIRMED ->
         ended(message(listOf(ChatPart.Text("And check the Diff Pane too")), unconfirmed = true))
       DemoChatState.MARKS ->
@@ -1043,6 +1148,7 @@ internal object DemoTalk {
               else row
             }
           }
+      DemoChatState.MANY -> many()
       DemoChatState.EMPTY -> empty(ChatPhase.Ready)
       DemoChatState.TRUST -> empty(trouble(ChatProblem.FOLDER_NOT_TRUSTED))
       DemoChatState.MISSING -> empty(trouble(ChatProblem.NOT_INSTALLED))

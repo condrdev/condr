@@ -23,17 +23,13 @@ import uniffi.condr_mobile.ChatBlock
 import uniffi.condr_mobile.ChatBlockContent
 import uniffi.condr_mobile.ChatColumn
 import uniffi.condr_mobile.ChatEditing
-import uniffi.condr_mobile.ChatMarker
-import uniffi.condr_mobile.ChatOrigin
+import uniffi.condr_mobile.ChatFoot
 import uniffi.condr_mobile.ChatPart
 import uniffi.condr_mobile.ChatRow
 import uniffi.condr_mobile.ChatRowContent
-import uniffi.condr_mobile.ChatSender
-import uniffi.condr_mobile.ChatSenderKind
 import uniffi.condr_mobile.RichText
 import uniffi.condr_mobile.TextSpan
 import uniffi.condr_mobile.TextStyle
-import uniffi.condr_mobile.TurnOutcome
 
 /** The conversation laid out off the main thread, and what a piece of new text costs (ADR 0115). */
 class ChatLayoutTest {
@@ -60,7 +56,15 @@ class ChatLayoutTest {
     ChatBlock(id, emptyList(), null, content)
 
   private fun answer(id: String, vararg blocks: ChatBlock, running: Boolean = false) =
-    ChatRow(id, ChatRowContent.Answer(blocks.toList(), running, null, false))
+    ChatRow(
+      id,
+      ChatRowContent.Answer(
+        blocks.toList(),
+        running,
+        null,
+        if (running) null else ChatFoot(6u, 7u, forks = true),
+      ),
+    )
 
   private val words = "The old content stays until the new one is here. ".repeat(200)
 
@@ -190,23 +194,5 @@ class ChatLayoutTest {
         answer("a2", text, running = true),
       ),
     )
-  }
-
-  /** A marker names who interrupted; the outcome alone says that the Turn was. */
-  @Test
-  fun anInterruptIsSaidOnce() {
-    val marker =
-      ChatRow(
-        "k1",
-        ChatRowContent.Marker(
-          ChatMarker.INTERRUPTED,
-          "",
-          ChatSender(ChatSenderKind.USER, null, ChatOrigin.CLI),
-        ),
-      )
-    val outcome =
-      ChatRow("o1", ChatRowContent.Outcome(TurnOutcome.INTERRUPTED, null, false, goesOn = false))
-    assertEquals(listOf("m1", "k1"), shown(message("m1"), marker, outcome))
-    assertEquals(listOf("m1", "o1"), shown(message("m1"), outcome))
   }
 }

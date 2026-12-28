@@ -1,7 +1,7 @@
 package dev.condr.companion.ui.chat
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -13,9 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +37,6 @@ import dev.condr.companion.R
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.theme.phrased
-import uniffi.condr_mobile.ChatDoing
 import uniffi.condr_mobile.ChatNow
 import uniffi.condr_mobile.ChatPart
 import uniffi.condr_mobile.ChatPhase
@@ -53,70 +50,40 @@ const val SETTLES = 600L
 
 // What stands between the conversation and the composer (ADR 0115).
 
-/** One line on the Agent's hand, which opens its steps and to-dos. */
+/** How far the to-do list is and how many subagents are at work, which opens both. */
 @Composable
-fun NowLine(now: ChatNow, open: () -> Unit) {
-  val doing = now.turn?.doing
-  val step = (doing as? ChatDoing.Step)?.step
+fun NowTags(now: ChatNow, open: () -> Unit) {
   Surface(
     onClick = open,
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surfaceContainer,
-    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("now"),
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(bottom = 8.dp).testTag("now"),
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp),
     ) {
-      if (step != null) StepMark(step)
-      else
-        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-          CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-        }
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.weight(1f),
-      ) {
-        when (doing) {
-          is ChatDoing.Step -> StepWords(doing.step)
-          null -> LineText(subagentsText(now))
-          is ChatDoing.Thinking -> LineText(stringResource(R.string.step_thinking))
-          is ChatDoing.Answering -> LineText(stringResource(R.string.answering))
-          is ChatDoing.Working -> LineText(stringResource(R.string.working_on_it))
-        }
+      if (now.todo.isNotEmpty())
+        Tag(R.drawable.ic_checklist, todoText(now.todo), stringResource(R.string.step_todo))
+      if (now.subagents.isNotEmpty()) {
+        val count = now.subagents.size
+        Tag(R.drawable.ic_subagent, pluralStringResource(R.plurals.subagents, count, count))
       }
-      val aside =
-        when {
-          now.todo.isNotEmpty() -> todoText(now.todo)
-          doing != null && now.subagents.size > 1 -> subagentsText(now)
-          else -> null
-        }
-      for (text in
-        listOfNotNull(aside, now.turn?.startedAt?.let { durationText(sinceNow(it)) })) Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-      )
-      Icon(
-        Icons.Filled.KeyboardArrowUp,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(20.dp),
-      )
     }
   }
 }
 
 @Composable
-private fun subagentsText(now: ChatNow): String =
-  pluralStringResource(R.plurals.subagents, now.subagents.size, now.subagents.size)
-
-@Composable
-private fun LineText(text: String) =
-  Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+private fun Tag(@DrawableRes icon: Int, text: String, name: String? = null) =
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Icon(painterResource(icon), contentDescription = name, modifier = Modifier.size(18.dp))
+    Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+  }
 
 /** The messages that wait for their Turn, and why they do where they are held. */
 @Composable

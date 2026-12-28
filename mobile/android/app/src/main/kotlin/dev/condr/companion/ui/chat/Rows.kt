@@ -1,5 +1,6 @@
 package dev.condr.companion.ui.chat
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -67,7 +69,6 @@ import dev.condr.companion.R
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.LocalStores
-import java.util.Date
 import kotlinx.coroutines.launch
 import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatPart
@@ -79,7 +80,8 @@ import uniffi.condr_mobile.TurnOutcome
 
 /** What the rows ask of their page. */
 class RowActions(
-  val steps: (turn: String) -> Unit,
+  val steps: (row: String) -> Unit,
+  val step: (id: String) -> Unit,
   val file: (turn: String, path: String) -> Unit,
   val hold: (key: String, row: String, at: Offset) -> Unit,
 )
@@ -91,20 +93,11 @@ fun RowView(line: RowLine, chat: OpenChat, agent: String, actions: RowActions) {
       if (content.sending) SendingRow(content.parts, chat)
       else MessageRow(line, content, chat, actions)
     is ChatRowContent.Steps ->
-      Box(Modifier.padding(start = 4.dp, top = 12.dp)) {
-        TextButton(onClick = { actions.steps(content.turn) }) {
-          Text(
-            stepsText(content.count.toInt(), took(content.startedAt, content.endedAt)),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-          )
-        }
+      StepsRow(content) {
+        val only = content.only
+        if (only != null) actions.step(only) else actions.steps(line.row.id)
       }
+    is ChatRowContent.Running -> RunningRow(content)
     is ChatRowContent.Files -> FilesCard(content, actions)
     is ChatRowContent.Outcome -> OutcomeRow(content, chat)
     is ChatRowContent.Marker -> MarkerRow(markerText(content, agent, chat.offer))
@@ -375,20 +368,53 @@ private fun FileRow(
   }
 }
 
+/** The Turn under way, and how long it has been. */
+@Composable
+private fun RunningRow(content: ChatRowContent.Running) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = MARGIN).testTag("running"),
+  ) {
+    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+      // A Request holds it up.
+      if (content.held)
+        Icon(
+          painterResource(R.drawable.ic_clock),
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(18.dp),
+        )
+      else CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+    }
+    content.startedAt?.let {
+      Text(
+        durationText(sinceNow(it)),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
 @Composable
 private fun OutcomeRow(content: ChatRowContent.Outcome, chat: OpenChat) {
+  val interrupted =
+    content.by?.let { stringResource(R.string.marker_interrupted_by, senderName(it)) }
+      ?: stringResource(R.string.marker_interrupted)
+  val title =
+    when {
+      content.cutByRestart -> stringResource(R.string.turn_server_restarted)
+      content.outcome == TurnOutcome.FAILED -> stringResource(R.string.turn_failed)
+      content.outcome == TurnOutcome.LOST -> stringResource(R.string.turn_lost)
+      content.outcome == TurnOutcome.INTERRUPTED -> interrupted
+      else -> stringResource(R.string.turn_unknown)
+    }
+  val timed = listOfNotNull(title, content.took?.let { durationText(it) }).joinToString(" · ")
   if (content.outcome == TurnOutcome.INTERRUPTED && !content.cutByRestart && !content.goesOn)
-    return MarkerRow(stringResource(R.string.marker_interrupted))
+    return MarkerRow(timed)
   Problem(
-    stringResource(
-      when {
-        content.cutByRestart -> R.string.turn_server_restarted
-        content.outcome == TurnOutcome.FAILED -> R.string.turn_failed
-        content.outcome == TurnOutcome.LOST -> R.string.turn_lost
-        content.outcome == TurnOutcome.INTERRUPTED -> R.string.marker_interrupted
-        else -> R.string.turn_unknown
-      },
-    ),
+    timed,
     content.detail,
     failed = content.outcome == TurnOutcome.FAILED,
   ) {
@@ -476,6 +502,7 @@ fun AnswerEndRow(line: AnswerEnd, chat: OpenChat) {
         modifier = Modifier.padding(start = 12.dp, top = 8.dp),
       )
     }
+    val foot = line.foot ?: return@Column
     Row(verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = { scope.launch { chat.text(line.row)?.let(session::copy) } }) {
         Icon(
@@ -485,18 +512,22 @@ fun AnswerEndRow(line: AnswerEnd, chat: OpenChat) {
           modifier = Modifier.size(18.dp),
         )
       }
-      line.at?.let { at ->
-        val time =
-          remember(at, context) {
-            android.text.format.DateFormat.getTimeFormat(context).format(Date(at.toLong()))
+      val time =
+        remember(foot.endedAt, context) {
+          foot.endedAt?.toLong()?.let {
+            val day = if (DateUtils.isToday(it)) 0 else DateUtils.FORMAT_SHOW_DATE
+            val style = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH or day
+            DateUtils.formatDateTime(context, it, style)
           }
+        }
+      val end = listOfNotNull(foot.took?.let { durationText(it) }, time).joinToString(" · ")
+      if (end.isNotEmpty())
         Text(
-          time,
+          end,
           style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.Normal,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-      }
     }
   }
 }

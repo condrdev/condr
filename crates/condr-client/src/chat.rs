@@ -3,9 +3,11 @@
 
 mod back;
 mod now;
+mod steps;
 mod turns;
 
-pub use turns::{ByTurn, ChangedFile, Group, goes_without_saying, is_step};
+pub use steps::{StepSort, StepsLine, as_tool, command, steps_line, steps_status};
+pub use turns::{ByTurn, ChangedFile, Group, Run};
 
 use crate::{UNKNOWN_MESSAGE_WINDOW, UNREADABLE};
 use condr_core::PaneId;

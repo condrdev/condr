@@ -1,14 +1,18 @@
-//! What of a Chat the conversation shows on a phone, and what its drawer (ADR 0115): the
-//! messages, the answers and the card of changed files; a Turn's steps are elsewhere.
+//! What the conversation of a Chat shows on a phone, a row for each (ADR 0115): the rows a
+//! desktop has, but a Request that waits is below it. A row of steps opens a drawer.
 
 use super::views::*;
-use condr_client::chat::{ByTurn, ChatModel, Group, goes_without_saying, is_step};
+use condr_client::chat::{
+    ByTurn, ChatModel, Group, Run, StepSort, StepsLine, as_tool, command, steps_line, steps_status,
+};
 use condr_core::GitDiffStat;
 use condr_core::chat::{
-    ChatHistory, Editing, Entry, EntryContent, EntryId, EntryStatus, QueuedMessage, RequestState,
-    TurnOutcome as Outcome,
+    ChatHistory, Editing, Entry, EntryContent, EntryId, QueuedMessage, RequestState, ToolCategory,
+    Turn, TurnOutcome as Outcome,
 };
-use std::collections::HashSet;
+
+/// How much of what a step works on is given, more than a phone's lines hold.
+const WORK_LENGTH: usize = 400;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Row {
@@ -17,14 +21,15 @@ pub(super) struct Row {
     pub(super) content: RowContent,
 }
 
+// A conversation has thousands of rows at most, half a kilobyte each.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum RowContent {
     /// Drawn from the Entry, which says itself when it changed.
     Entry {
         id: EntryId,
         editing: Editing,
-        /// Another Chat can begin as this one up to here.
-        forks: bool,
+        foot: Option<ChatFoot>,
     },
     /// Made from a whole Turn, or from a message that is no Entry yet.
     Made(ChatRowContent),
@@ -32,6 +37,8 @@ pub(super) enum RowContent {
 
 /// The row of an Entry, by the Entry's id.
 const ENTRY: &str = "entry:";
+/// The row of steps, by the first one's id.
+const STEPS: &str = "steps:";
 
 /// The Entry a row stands for, by the row's id.
 pub(super) fn entry_of(row: &str) -> Option<EntryId> {
@@ -79,49 +86,37 @@ fn group_rows(
     goes_on: bool,
     model: &ChatModel,
 ) {
-    let mut answers = group.entries.iter().rev().filter(|entry| is_answer(entry));
-    let forks = group.turn.is_some_and(|turn| model.forks(turn));
-    let last_answer = answers.next().filter(|_| forks).map(|entry| &entry.id);
-    let steps = group_steps(group);
-    let folds: HashSet<&EntryId> = steps.iter().map(|step| &step.id).collect();
-    let mut folded = false;
-    for entry in &group.entries {
-        if folds.contains(&entry.id) {
-            if !group.running && !std::mem::replace(&mut folded, true) {
-                rows.push(Row {
-                    id: format!("steps:{}", group.id),
-                    content: RowContent::Made(ChatRowContent::Steps {
-                        turn: group.id.to_owned(),
-                        count: group.steps() as u32,
-                        started_at: started_at(group),
-                        ended_at: ended_at(group),
-                    }),
-                });
-            }
+    let last = group.last_answer().map(|entry| &entry.id);
+    for run in conversation.runs(group) {
+        let entry = run.entries[0];
+        if is_step(entry) {
+            rows.push(Row {
+                id: format!("{STEPS}{}", entry.id),
+                content: RowContent::Made(steps_row(&run, model)),
+            });
             continue;
         }
-        let shows = match &entry.content {
-            EntryContent::User(_) | EntryContent::Answer { .. } | EntryContent::Unknown { .. } => {
-                true
-            }
-            EntryContent::Request(request) => request.state == RequestState::Unsupported,
-            // The Turn's outcome says it, though not who did it.
-            EntryContent::Marker(marker) => marker.by.is_some() || !group.outcome_says(marker),
-            _ => false,
-        };
-        if shows {
-            rows.push(Row {
-                id: row_of(&entry.id),
-                content: RowContent::Entry {
-                    id: entry.id.clone(),
-                    editing: model.editing(entry),
-                    forks: last_answer == Some(&entry.id),
-                },
-            });
-        }
+        let foot = group.turn.filter(|_| last == Some(&entry.id));
+        rows.push(Row {
+            id: row_of(&entry.id),
+            content: RowContent::Entry {
+                id: entry.id.clone(),
+                editing: model.editing(entry),
+                foot: foot.map(|turn| foot_of(turn, model)),
+            },
+        });
     }
-    if group.running {
+    let Some(turn) = group.turn else {
         return;
+    };
+    if group.running {
+        return rows.push(Row {
+            id: format!("running:{}", group.id),
+            content: RowContent::Made(ChatRowContent::Running {
+                started_at: turn.started_at,
+                held: model.is_held(),
+            }),
+        });
     }
     let files = conversation.changed_files(group);
     if !files.is_empty() {
@@ -136,65 +131,124 @@ fn group_rows(
             }),
         });
     }
-    if let Some(turn) = group.turn {
-        let outcome = match turn.outcome {
-            Outcome::Running | Outcome::Completed => return,
-            Outcome::Interrupted => TurnOutcome::Interrupted,
-            Outcome::Failed => TurnOutcome::Failed,
-            Outcome::Lost => TurnOutcome::Lost,
-            Outcome::Unknown => TurnOutcome::Unknown,
-        };
-        rows.push(Row {
-            id: format!("outcome:{}", group.id),
-            content: RowContent::Made(ChatRowContent::Outcome {
-                outcome,
-                detail: turn.detail.clone(),
-                cut_by_restart: turn.cut_by_restart,
-                goes_on,
-            }),
-        });
+    let outcome = match turn.outcome {
+        Outcome::Running | Outcome::Completed => return,
+        Outcome::Interrupted => TurnOutcome::Interrupted,
+        Outcome::Failed => TurnOutcome::Failed,
+        Outcome::Lost => TurnOutcome::Lost,
+        Outcome::Unknown => TurnOutcome::Unknown,
+    };
+    let by = group.end_marker().and_then(|entry| match &entry.content {
+        EntryContent::Marker(marker) => sender(marker.by.as_ref()),
+        _ => None,
+    });
+    rows.push(Row {
+        id: format!("outcome:{}", group.id),
+        content: RowContent::Made(ChatRowContent::Outcome {
+            outcome,
+            by,
+            took: took(turn),
+            detail: turn.detail.clone(),
+            cut_by_restart: turn.cut_by_restart,
+            goes_on,
+        }),
+    });
+}
+
+/// Whether its row is one of steps: a Request is what came of it once it was answered.
+fn is_step(entry: &Entry) -> bool {
+    match &entry.content {
+        EntryContent::Thought { .. } | EntryContent::Tool(_) | EntryContent::Todo(_) => true,
+        EntryContent::Request(request) => request.state != RequestState::Unsupported,
+        _ => false,
     }
 }
 
-/// What the drawer lists: all the Agent did but its last answer, and while the Turn goes on
-/// none of its answers, which the conversation shows as they come.
-fn group_steps<'a>(group: &Group<'a>) -> Vec<&'a Entry> {
-    let mut steps: Vec<&Entry> = group
-        .entries
+fn took(turn: &Turn) -> Option<u64> {
+    Some(turn.ended_at?.saturating_sub(turn.started_at?))
+}
+
+fn foot_of(turn: &Turn, model: &ChatModel) -> ChatFoot {
+    // Any other outcome has a row of its own, which says how long it took.
+    let completed = turn.outcome == Outcome::Completed;
+    ChatFoot {
+        took: took(turn).filter(|_| completed),
+        ended_at: turn.ended_at.filter(|_| completed),
+        forks: model.forks(turn),
+    }
+}
+
+fn steps_row(run: &Run<'_>, model: &ChatModel) -> ChatRowContent {
+    let entries = run.entries.as_slice();
+    let line = match steps_line(entries, run.at_work) {
+        Some(StepsLine::Group {
+            first,
+            purpose,
+            counts,
+            failed,
+        }) => ChatStepsLine::Group {
+            kind: ChatStep::from(first).kind,
+            purpose: purpose.map(ToOwned::to_owned),
+            counts: counts.into_iter().map(count).collect(),
+            failed: failed as u32,
+        },
+        Some(StepsLine::Step(entry)) => ChatStepsLine::Step { step: entry.into() },
+        None => ChatStepsLine::Step {
+            step: entries[0].into(),
+        },
+    };
+    let present = run.at_work.then(|| model.present_step(entries)).flatten();
+    ChatRowContent::Steps {
+        line,
+        at_work: run.at_work,
+        status: steps_status(entries).into(),
+        waits: entries.iter().any(|entry| model.waits(entry)),
+        now: present.map(work),
+        only: match entries {
+            [entry] => Some(entry.id.to_string()),
+            _ => None,
+        },
+    }
+}
+
+fn count((sort, count): (StepSort<'_>, usize)) -> ChatStepCount {
+    let (kind, tool) = match sort {
+        StepSort::Thought => (ChatStepKind::Thought, ""),
+        StepSort::Todo => (ChatStepKind::Todo, ""),
+        StepSort::Run => (ChatStepKind::Run, ""),
+        StepSort::Read => (ChatStepKind::Read, ""),
+        StepSort::Search => (ChatStepKind::Search, ""),
+        StepSort::Fetch => (ChatStepKind::Fetch, ""),
+        StepSort::Call(name) => (ChatStepKind::Tool, name),
+    };
+    ChatStepCount {
+        kind,
+        tool: tool.to_owned(),
+        count: count as u32,
+    }
+}
+
+fn work(entry: &Entry) -> ChatWork {
+    match as_tool(entry).filter(|tool| tool.category == ToolCategory::Run) {
+        Some(tool) => ChatWork::Command {
+            text: command(tool).trim().chars().take(WORK_LENGTH).collect(),
+        },
+        None => ChatWork::Step { step: entry.into() },
+    }
+}
+
+/// What the drawer of a row lists.
+pub(super) fn steps(model: &ChatModel, row: &str) -> Vec<ChatStep> {
+    let first = row.strip_prefix(STEPS).map(EntryId::new);
+    let conversation = model.by_turn();
+    let mut runs = conversation
+        .groups
         .iter()
-        .copied()
-        .filter(|entry| match &entry.content {
-            EntryContent::Thought { .. } | EntryContent::Tool(_) | EntryContent::Todo(_) => true,
-            EntryContent::Request(request) => {
-                !request.is_waiting()
-                    && request.state != RequestState::Unsupported
-                    && !goes_without_saying(request)
-            }
-            _ => false,
-        })
-        .collect();
-    if group.turn.is_some()
-        && !group.running
-        && !steps.is_empty()
-        && let Some(last) = group.entries.iter().rposition(|entry| is_answer(entry))
-    {
-        let earlier = group.entries[..last].iter().copied();
-        steps.extend(earlier.filter(|entry| is_answer(entry)));
-        steps.sort_by_key(|entry| entry.order);
-    }
-    steps
-}
-
-fn is_answer(entry: &Entry) -> bool {
-    matches!(entry.content, EntryContent::Answer { .. })
-}
-
-fn started_at(group: &Group<'_>) -> Option<u64> {
-    group.turn.and_then(|turn| turn.started_at)
-}
-
-fn ended_at(group: &Group<'_>) -> Option<u64> {
-    group.turn.and_then(|turn| turn.ended_at)
+        .flat_map(|group| conversation.runs(group));
+    let run = runs.find(|run| Some(&run.entries[0].id) == first.as_ref());
+    run.map_or_else(Vec::new, |run| {
+        run.entries.into_iter().map(Into::into).collect()
+    })
 }
 
 /// Each change a Turn made to the file, first to last.
@@ -209,18 +263,6 @@ pub(super) fn changed_file(model: &ChatModel, turn: &str, path: &str) -> Vec<Cha
         .collect()
 }
 
-pub(super) fn steps(model: &ChatModel, turn: &str) -> Option<ChatSteps> {
-    let conversation = model.by_turn();
-    let group = conversation.groups.iter().find(|group| group.id == turn)?;
-    Some(ChatSteps {
-        running: group.running,
-        started_at: started_at(group),
-        ended_at: ended_at(group),
-        count: group.steps() as u32,
-        steps: group_steps(group).into_iter().map(Into::into).collect(),
-    })
-}
-
 /// A subagent's own steps. What it was told is the call's input.
 pub(super) fn children(model: &ChatModel, parent: &EntryId) -> Vec<ChatStep> {
     model
@@ -230,47 +272,6 @@ pub(super) fn children(model: &ChatModel, parent: &EntryId) -> Vec<ChatStep> {
         .filter(|entry| !matches!(entry.content, EntryContent::User(_)))
         .map(Into::into)
         .collect()
-}
-
-/// The Turn under way in a line.
-pub(super) fn turn(model: &ChatModel) -> Option<ChatTurn> {
-    let id = model.state().turn.as_ref()?;
-    // A Turn's Entries are the last ones, a line of no Turn among them at most.
-    let mut entries = model
-        .entries()
-        .iter()
-        .rev()
-        .take_while(|entry| entry.turn.as_ref().is_none_or(|turn| turn == id))
-        .filter(|entry| entry.parent.is_none() && entry.turn.is_some())
-        .filter(|entry| is_step(entry) || matches!(entry.content, EntryContent::Answer { .. }))
-        .peekable();
-    let runs = |entry: &Entry| entry.status == EntryStatus::Running;
-    let doing = |entry: &Entry| match &entry.content {
-        EntryContent::Answer { .. } if runs(entry) => ChatDoing::Answering,
-        EntryContent::Thought { .. } if runs(entry) => ChatDoing::Thinking,
-        // What ran last stands until something comes after it.
-        EntryContent::Tool(_) => ChatDoing::Step { step: entry.into() },
-        _ => ChatDoing::Working,
-    };
-    let mut present = entries
-        .peek()
-        .map_or(ChatDoing::Working, |last| doing(last));
-    let mut steps = 0;
-    let mut at_work = entries.peek().is_some_and(|last| runs(last));
-    for entry in entries {
-        steps += u32::from(is_step(entry));
-        // Of several at once, the one still at work.
-        if !at_work && runs(entry) {
-            at_work = true;
-            present = doing(entry);
-        }
-    }
-    Some(ChatTurn {
-        id: id.to_string(),
-        started_at: model.turn(id).and_then(|turn| turn.started_at),
-        steps,
-        doing: present,
-    })
 }
 
 pub(super) fn earlier(model: &ChatModel) -> ChatEarlier {

@@ -27,7 +27,7 @@ impl App {
                 blocks,
                 running,
                 cut,
-                forks,
+                foot,
             }) = self.rows.get_mut(&growth.id)
             else {
                 panic!("{} grew, and is no answer the app has", growth.id);
@@ -35,7 +35,7 @@ impl App {
             blocks.truncate(growth.keep as usize);
             blocks.extend(growth.blocks);
             (*running, *cut) = (growth.running, growth.cut);
-            *forks = growth.forks;
+            *foot = growth.foot;
         }
         if let Some(order) = &taken.order {
             self.order.clone_from(order);
@@ -188,7 +188,7 @@ fn takes(content: &mut Content, update: ChatUpdate) -> bool {
 }
 
 #[test]
-fn an_ended_turn_is_its_message_its_steps_its_last_answer_and_its_files() {
+fn a_turn_is_all_it_did_and_said_and_once_it_ended_the_files_it_changed() {
     let by_subagent = Entry {
         parent: Some(EntryId::new("edit")),
         ..edit(4, "nested", "t", "b.rs", 5)
@@ -211,7 +211,26 @@ fn an_ended_turn_is_its_message_its_steps_its_last_answer_and_its_files() {
             answer(7, "last", "t", "Done."),
         ],
     ));
-    assert_eq!(app.order, ["entry:ask", "steps:t", "entry:last", "files:t"]);
+    assert_eq!(
+        app.order,
+        [
+            "entry:ask",
+            "entry:first",
+            "steps:think",
+            "steps:edit",
+            "steps:refused",
+            "steps:again",
+            "entry:last",
+            "files:t",
+        ]
+    );
+    let foot = |row| match app.row(row) {
+        ChatRowContent::Answer { foot, .. } => *foot,
+        other => panic!("{row} is no answer: {other:?}"),
+    };
+    assert_eq!(foot("entry:first"), None);
+    let last = foot("entry:last").unwrap();
+    assert_eq!((last.took, last.ended_at), (Some(8), Some(9)));
     let ChatRowContent::Files {
         files,
         added,
@@ -229,19 +248,9 @@ fn an_ended_turn_is_its_message_its_steps_its_last_answer_and_its_files() {
     assert_eq!((*added, *deleted), (10, 3));
     assert_eq!(rows::changed_file(&content.model, "t", "a.rs").len(), 2);
 
-    let steps = rows::steps(&content.model, "t").unwrap();
-    let ids: Vec<_> = steps.steps.iter().map(|step| step.id.as_str()).collect();
-    assert_eq!(ids, ["first", "think", "edit", "refused", "again"]);
-    // What it said on the way is listed and is no step.
-    assert_eq!((steps.count, steps.running), (4, false));
     assert!(matches!(
-        app.row("steps:t"),
-        ChatRowContent::Steps {
-            count: 4,
-            started_at: Some(1),
-            ended_at: Some(9),
-            ..
-        }
+        app.row("steps:edit"),
+        ChatRowContent::Steps { only: Some(only), at_work: false, .. } if only == "edit"
     ));
     let step = content.step("edit").unwrap();
     assert_eq!((step.input.as_str(), step.output.as_str()), ("{}", "done"));
@@ -276,7 +285,7 @@ fn only_the_blocks_an_answer_gained_are_given_again() {
     assert_eq!(taken.grown.len(), 1);
     assert_eq!((taken.grown[0].keep, taken.grown[0].blocks.len()), (2, 2));
     // The drawer lists no answer of a Turn under way.
-    assert!(taken.steps.is_empty() && taken.now.is_none() && taken.queue.is_none());
+    assert!(!taken.steps && taken.now.is_none() && taken.queue.is_none());
     let ChatRowContent::Answer { blocks, .. } = app.row("entry:a") else {
         panic!("no answer");
     };
@@ -398,7 +407,7 @@ fn a_turn_that_was_cut_says_so_and_offers_to_go_on_in_one_place() {
 }
 
 #[test]
-fn who_interrupted_a_turn_is_told_beside_its_end() {
+fn who_interrupted_a_turn_is_told_with_its_end() {
     let interrupted = |by| {
         let marker = Marker {
             kind: MarkerKind::Interrupted,
@@ -415,44 +424,92 @@ fn who_interrupted_a_turn_is_told_beside_its_end() {
         ))
         .1
     };
-    assert_eq!(interrupted(None).order, ["entry:ask", "outcome:t"]);
-    let app = interrupted(Some(Sender::user(Origin::Cli)));
-    assert_eq!(app.order, ["entry:ask", "entry:stopped", "outcome:t"]);
-    assert!(matches!(
-        app.row("entry:stopped"),
-        ChatRowContent::Marker { by: Some(_), .. }
-    ));
+    let who = |by| {
+        let app = interrupted(by);
+        assert_eq!(app.order, ["entry:ask", "outcome:t"]);
+        match app.row("outcome:t") {
+            ChatRowContent::Outcome { by, took, .. } => (by.is_some(), *took),
+            other => panic!("it is no end: {other:?}"),
+        }
+    };
+    assert_eq!(who(None), (false, Some(8)));
+    assert_eq!(who(Some(Sender::user(Origin::Cli))), (true, Some(8)));
 }
 
 #[test]
-fn the_turn_under_way_is_told_in_one_line_and_its_steps_by_its_id() {
+fn steps_side_by_side_share_a_row_that_says_what_the_present_one_works_on() {
     let (mut content, mut app) = open(whole(
         vec![turn("t", Ended::Running)],
         Some("t"),
         vec![user(0, "ask", Some("t"), "Go")],
     ));
-    assert_eq!(content.now().turn.unwrap().doing, ChatDoing::Working);
+    assert_eq!(app.order, ["entry:ask", "running:t"]);
+    assert!(content.now().running);
+    let run = |order, id: &str, command: &str| {
+        let mut entry = running(edit(order, id, "t", "a.rs", 0));
+        if let EntryContent::Tool(tool) = &mut entry.content {
+            tool.category = ToolCategory::Run;
+            tool.title = "Run the tests".into();
+            tool.input = command.into();
+            tool.diffs.clear();
+        }
+        entry
+    };
+    let put = |entries: Vec<Entry>| ChatUpdate {
+        caught_up: true,
+        changes: puts(entries),
+        ..ChatUpdate::default()
+    };
+    let steps = |app: &App| match app.row("steps:think") {
+        ChatRowContent::Steps {
+            line, now, only, ..
+        } => (line.clone(), now.clone(), only.clone()),
+        other => panic!("they are no steps: {other:?}"),
+    };
+    let one = vec![thought(1, "think", "t"), run(2, "one", "cargo test")];
+    assert!(takes(&mut content, put(one)));
+    assert!(app.take(&mut content).steps);
+    assert_eq!(app.order, ["entry:ask", "steps:think", "running:t"]);
+    let (line, now, only) = steps(&app);
+    assert!(
+        matches!(&line, ChatStepsLine::Group { purpose: Some(purpose), .. } if purpose == "Run the tests")
+    );
+    let command = |text: &str| Some(ChatWork::Command { text: text.into() });
+    assert_eq!((now, only), (command("cargo test"), None));
+
+    // Of two at once, what the later works on.
     assert!(takes(
         &mut content,
-        ChatUpdate {
-            caught_up: true,
-            changes: puts([
-                thought(1, "think", "t"),
-                running(edit(2, "one", "t", "a.rs", 1)),
-                edit(3, "two", "t", "b.rs", 1),
-            ]),
-            ..ChatUpdate::default()
-        }
+        put(vec![run(3, "two", "cargo clippy")])
     ));
-    let taken = app.take(&mut content);
-    // Steps are the drawer's, not the conversation's.
-    assert_eq!(app.order, ["entry:ask"]);
-    assert_eq!(taken.steps, ["t"]);
-    let turn = taken.now.unwrap().turn.unwrap();
-    assert_eq!((turn.id.as_str(), turn.steps), ("t", 3));
-    // Of two at once, the one still at work.
-    assert!(matches!(turn.doing, ChatDoing::Step { step } if step.id == "one"));
-    assert!(rows::steps(&content.model, "t").unwrap().running);
+    app.take(&mut content);
+    let (line, now, _) = steps(&app);
+    let ChatStepsLine::Group {
+        purpose, counts, ..
+    } = line
+    else {
+        panic!("there are two");
+    };
+    assert_eq!((purpose, now), (None, command("cargo clippy")));
+    assert_eq!(
+        (counts.len(), counts[0].kind, counts[0].count),
+        (1, ChatStepKind::Run, 2)
+    );
+    let listed = rows::steps(&content.model, "steps:think");
+    let ids: Vec<_> = listed.iter().map(|step| step.id.as_str()).collect();
+    assert_eq!(ids, ["think", "one", "two"]);
+
+    // Something comes after them.
+    assert!(takes(
+        &mut content,
+        put(vec![answer(4, "said", "t", "They pass.")])
+    ));
+    app.take(&mut content);
+    assert_eq!(
+        app.order,
+        ["entry:ask", "steps:think", "entry:said", "running:t"]
+    );
+    assert_eq!(steps(&app).1, None);
 }
 
 #[test]
@@ -486,7 +543,11 @@ fn a_request_waits_until_its_answer_and_then_is_a_step() {
         (requests[0].id.as_str(), requests[0].whole),
         ("may-i", false)
     );
-    assert_eq!(app.order, ["entry:ask"]);
+    assert_eq!(app.order, ["entry:ask", "running:t"]);
+    assert!(matches!(
+        app.row("running:t"),
+        ChatRowContent::Running { held: true, .. }
+    ));
     let now = taken.now.unwrap();
     assert!(!now.steers && !now.hands_over);
 
@@ -512,7 +573,8 @@ fn a_request_waits_until_its_answer_and_then_is_a_step() {
     let taken = app.take(&mut content);
     assert_eq!(taken.requests, Some(Vec::new()));
     assert!(taken.now.unwrap().steers);
-    let steps = rows::steps(&content.model, "t").unwrap().steps;
+    assert_eq!(app.order, ["entry:ask", "steps:may-i", "running:t"]);
+    let steps = rows::steps(&content.model, "steps:may-i");
     let answer = steps[0].answer.as_ref().unwrap();
     assert_eq!(answer.outcome, ChatAnswerOutcome::Denied);
     assert_eq!(answer.by, None);
@@ -580,7 +642,10 @@ fn editing(app: &App, row: &str) -> ChatEditing {
 }
 
 fn forks(app: &App, row: &str) -> bool {
-    matches!(app.row(row), ChatRowContent::Answer { forks: true, .. })
+    match app.row(row) {
+        ChatRowContent::Answer { foot, .. } => foot.is_some_and(|foot| foot.forks),
+        other => panic!("{row} is no answer: {other:?}"),
+    }
 }
 
 #[test]
@@ -661,7 +726,7 @@ fn an_edited_message_stands_in_the_others_place_until_something_keeps_it() {
         "entry:first",
         "entry:seen",
         "entry:second",
-        "steps:two",
+        "steps:edit",
         "entry:fixed",
         "files:two",
     ];

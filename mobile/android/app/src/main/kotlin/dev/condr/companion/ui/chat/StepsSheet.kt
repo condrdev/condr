@@ -1,11 +1,13 @@
 package dev.condr.companion.ui.chat
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -18,10 +20,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,70 +68,66 @@ import uniffi.condr_mobile.ChatDiff
 import uniffi.condr_mobile.ChatDiffLine
 import uniffi.condr_mobile.ChatDiffLineKind
 import uniffi.condr_mobile.ChatRequestContent
+import uniffi.condr_mobile.ChatRowContent
 import uniffi.condr_mobile.ChatStep
 import uniffi.condr_mobile.ChatStepContent
 import uniffi.condr_mobile.ChatStepKind
 import uniffi.condr_mobile.ChatStepStatus
-import uniffi.condr_mobile.ChatSteps
-import uniffi.condr_mobile.ChatSubagent
+import uniffi.condr_mobile.ChatStepsLine
 import uniffi.condr_mobile.ChatTodo
 import uniffi.condr_mobile.ChatTodoStatus
 
 /**
- * What a Turn did, step by step, and its to-dos; a step opens on a page of its own here, a
- * subagent's steps from there (ADR 0115).
+ * A list of steps, or the page of `first`; a step opens on a page of its own here, a subagent's
+ * steps from there (ADR 0115).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StepsSheet(chat: OpenChat, turn: String?, dismiss: () -> Unit) {
+fun StepsSheet(
+  chat: OpenChat,
+  dismiss: () -> Unit,
+  first: String? = null,
+  list: @Composable (open: (String) -> Unit) -> Unit,
+) {
   val sheet = rememberBottomSheetState(SheetValue.Hidden)
   /** The steps opened one from another. */
-  var path by rememberSaveable { mutableStateOf(emptyList<String>()) }
-  val back = { path = path.dropLast(1) }
-  var steps by remember { mutableStateOf<ChatSteps?>(null) }
-  LaunchedEffect(turn, chat.stepsRevision, chat.now?.turn?.id) {
-    steps = turn?.let { chat.steps(it) }
-  }
+  var path by rememberSaveable { mutableStateOf(listOfNotNull(first)) }
   ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet) {
     val id = path.lastOrNull()
-    if (id != null) {
-      BackHandler(onBack = back)
-      StepPage(chat, id, open = { path += it }, back = back)
+    if (id == null) {
+      list { path += it }
       return@ModalBottomSheet
     }
-    if (turn == null) {
-      Subagents(chat.now?.subagents.orEmpty()) { path += it }
-      return@ModalBottomSheet
-    }
-    val shown = steps
-    if (shown == null) {
-      Box(Modifier.fillMaxWidth().heightIn(min = 160.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
-      }
-      return@ModalBottomSheet
-    }
-    // To-dos of a Turn that ended are its last to-do step.
-    val todo = if (shown.running) chat.now?.todo.orEmpty() else emptyList()
-    val took =
-      if (shown.running) shown.startedAt?.let { sinceNow(it) }
-      else took(shown.startedAt, shown.endedAt)
-    SheetTitle(stepsText(shown.count.toInt(), took))
-    LazyColumn(Modifier.fillMaxWidth().testTag("steps")) {
-      if (todo.isNotEmpty()) {
-        todo(todo)
-        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
-      }
-      items(shown.steps, key = { it.id }) { StepRow(it) { path += it.id } }
-      item { Box(Modifier.padding(bottom = 24.dp)) }
-    }
+    val back = { path = path.dropLast(1) }.takeIf { id != first || path.size > 1 }
+    if (back != null) BackHandler(onBack = back)
+    StepPage(chat, id, open = { path += it }, back)
   }
 }
 
-/** Those that still work after the Turn that started them. */
+/** The steps of a row, the one under way among them. */
 @Composable
-private fun Subagents(subagents: List<ChatSubagent>, open: (String) -> Unit) {
-  SheetTitle(pluralStringResource(R.plurals.subagents, subagents.size, subagents.size))
+fun Steps(chat: OpenChat, row: String, open: (String) -> Unit) {
+  var steps by remember { mutableStateOf(emptyList<ChatStep>()) }
+  LaunchedEffect(row, chat.stepsRevision) { steps = chat.steps(row) }
+  SheetTitle(stringResource(R.string.steps))
+  LazyColumn(Modifier.fillMaxWidth().testTag("steps")) {
+    items(steps, key = { it.id }) { StepRow(it) { open(it.id) } }
+    item { Box(Modifier.padding(bottom = 24.dp)) }
+  }
+}
+
+/** The to-dos, and the subagents at work. */
+@Composable
+fun Now(chat: OpenChat, open: (String) -> Unit) {
+  val todo = chat.now?.todo.orEmpty()
+  val subagents = chat.now?.subagents.orEmpty()
   LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+    if (todo.isNotEmpty()) {
+      item { SheetTitle(stringResource(R.string.step_todo)) }
+      todo(todo)
+    }
+    if (subagents.isNotEmpty())
+      item { SheetTitle(pluralStringResource(R.plurals.subagents, subagents.size, subagents.size)) }
     items(subagents, key = { it.step }) { subagent ->
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -234,7 +233,7 @@ private fun StepRow(step: ChatStep, open: () -> Unit) {
         .heightIn(min = 48.dp)
         .padding(horizontal = 24.dp),
   ) {
-    StepMark(step)
+    StepMark(step.status, step.icon())
     Row(
       Modifier.weight(1f),
       verticalAlignment = Alignment.CenterVertically,
@@ -246,15 +245,95 @@ private fun StepRow(step: ChatStep, open: () -> Unit) {
   }
 }
 
+/**
+ * What the Agent did between two things it said, on one line, or does: then what the present step
+ * works on is under it.
+ */
 @Composable
-fun StepMark(step: ChatStep) {
+fun StepsRow(content: ChatRowContent.Steps, open: () -> Unit) {
+  val color =
+    if (content.atWork) MaterialTheme.colorScheme.onSurface
+    else MaterialTheme.colorScheme.onSurfaceVariant
+  Column(
+    Modifier.fillMaxWidth()
+      .clickable(onClick = open)
+      .padding(horizontal = MARGIN, vertical = 10.dp)
+      .testTag("steps row"),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.heightIn(min = 24.dp),
+    ) {
+      when (val line = content.line) {
+        is ChatStepsLine.Step -> {
+          // A row leaves a failure to its step.
+          val status = content.status.takeIf { it != ChatStepStatus.COMPLETED } ?: line.step.status
+          StepMark(status, line.step.icon(), content.waits)
+          Row(
+            Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            StepWords(line.step, color)
+          }
+          StepEnd(line.step)
+        }
+        is ChatStepsLine.Group -> {
+          StepMark(content.status, line.kind.icon(), content.waits)
+          Text(
+            line.purpose ?: countsText(line.counts, content.atWork),
+            color = color,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          if (line.failed > 0u)
+            StepNote(
+              stringResource(R.string.group_failed, line.failed.toInt()),
+              MaterialTheme.colorScheme.error,
+            )
+          else StatusNote(content.status)
+        }
+      }
+      Icon(
+        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.outline,
+        modifier = Modifier.size(18.dp),
+      )
+    }
+    content.now?.let {
+      Text(
+        workText(it),
+        style = MaterialTheme.typography.bodySmall,
+        fontFamily = FontFamily.Monospace,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = 28.dp, top = 2.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun StepMark(status: ChatStepStatus, @DrawableRes icon: Int, waits: Boolean = false) {
   Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-    val failed = step.status == ChatStepStatus.FAILED
-    if (step.status == ChatStepStatus.RUNNING)
+    val failed = status == ChatStepStatus.FAILED
+    if (waits)
+      Icon(
+        Icons.Filled.Warning,
+        contentDescription = null,
+        tint = AgentStatus.BLOCKED.tint,
+        modifier = Modifier.size(18.dp),
+      )
+    else if (status == ChatStepStatus.RUNNING)
       CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
     else
       Icon(
-        if (failed) painterResource(R.drawable.ic_close) else painterResource(step.icon()),
+        painterResource(if (failed) R.drawable.ic_close else icon),
         contentDescription = if (failed) stringResource(R.string.step_failed) else null,
         tint =
           if (failed) MaterialTheme.colorScheme.error
@@ -266,8 +345,8 @@ fun StepMark(step: ChatStep) {
 
 /** "Run `cargo test`" */
 @Composable
-fun StepWords(step: ChatStep) {
-  Text(stepVerb(step), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+private fun StepWords(step: ChatStep, color: Color = Color.Unspecified) {
+  Text(stepVerb(step), color = color, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
   val target = step.target()
   if (target.isNotEmpty())
     Text(
@@ -293,19 +372,25 @@ private fun StepEnd(step: ChatStep) {
   when {
     step.added > 0u || step.deleted > 0u -> DiffCount(step.added, step.deleted)
     exit != null && exit != 0 -> StepNote(stringResource(R.string.step_exit, exit))
-    step.status == ChatStepStatus.INTERRUPTED ->
-      StepNote(stringResource(R.string.marker_interrupted))
-    step.status == ChatStepStatus.UNKNOWN -> StepNote("?")
-    took != null && took >= 1000u -> StepNote(durationText(took))
+    step.status == ChatStepStatus.COMPLETED && took != null && took >= 1000u ->
+      StepNote(durationText(took))
+    else -> StatusNote(step.status)
   }
 }
 
 @Composable
-private fun StepNote(text: String) =
+private fun StatusNote(status: ChatStepStatus) {
+  if (status == ChatStepStatus.INTERRUPTED) StepNote(stringResource(R.string.marker_interrupted))
+  // Never taken for success.
+  if (status == ChatStepStatus.UNKNOWN) StepNote("?")
+}
+
+@Composable
+private fun StepNote(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
   Text(
     text,
     style = MaterialTheme.typography.labelMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    color = color,
     maxLines = 1,
   )
 
@@ -349,7 +434,12 @@ private class StepText(val content: ChatStepContent) {
 
 /** Everything one step did: its command and output, its diff, its text. */
 @Composable
-private fun StepPage(chat: OpenChat, id: String, open: (String) -> Unit, back: () -> Unit) {
+private fun StepPage(
+  chat: OpenChat,
+  id: String,
+  open: (String) -> Unit,
+  back: (() -> Unit)?,
+) {
   val session = LocalStores.current.session
   var shown by remember(id) { mutableStateOf<StepText?>(null) }
   LaunchedEffect(id) {

@@ -16,69 +16,37 @@ struct RunningTime: View {
     }
 }
 
-/// The step under way on one line, with how far the to-do list is; it opens the drawer of
-/// all of them.
-struct PresentStep: View {
-    /// None where only subagents go on, whose steps are with those of the Turn that began them.
-    let turn: ChatTurn?
+/// How far the to-do list is and how many subagents are at work; it opens a drawer of them.
+struct NowTags: View {
     let todo: [ChatTodo]
     let subagents: Int
     let open: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.mini).tint(.orange)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    switch turn?.doing {
-                    case nil: Text("\(subagents) subagents")
-                    case .working:
-                        Text(LocalizedStringResource("chat.working", defaultValue: "Working"))
-                    case .thinking: Text("Thinking")
-                    case .answering: Text("Answering")
-                    case .step(let step):
-                        Text(verbatim: step.verb)
-                        Text(verbatim: step.target)
-                            .font(
-                                step.targetsCode
-                                    ? .system(.footnote, design: .monospaced) : .subheadline
-                            )
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .lineLimit(1)
-                Spacer(minLength: 4)
-                // The drawer has it where the largest type leaves no room.
-                if let from = turn?.startedAt, !typeSize.isAccessibilitySize {
-                    RunningTime(from: from).lineLimit(1)
-                }
-                if subagents > 0, turn != nil {
-                    Label("\(subagents)", systemImage: "person.2")
-                        .labelStyle(.titleAndIcon)
-                        .accessibilityLabel("\(subagents) subagents")
-                }
+            HStack(spacing: 14) {
                 if !todo.isEmpty {
-                    Text(verbatim: "\(todo.count { $0.status == .completed })/\(todo.count)")
+                    let done = "\(todo.count { $0.status == .completed })/\(todo.count)"
+                    Label(done, systemImage: "checklist")
                         .accessibilityLabel("To-dos")
-                        .accessibilityValue(
-                            "\(todo.count { $0.status == .completed })/\(todo.count)")
+                        .accessibilityValue(done)
                 }
-                if turn != nil { Image(systemName: "chevron.up").imageScale(.small) }
+                if subagents > 0 { Label("\(subagents) subagents", systemImage: "person.2") }
             }
+            .labelStyle(.titleAndIcon)
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .monospacedDigit()
+            .lineLimit(1)
             .padding(.horizontal, 16)
-            .frame(minHeight: 44)
+            .frame(minHeight: 36)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
-        .allowsHitTesting(turn != nil)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityRemoveTraits(turn == nil ? .isButton : [])
-        .accessibilityIdentifier("presentStep")
+        .accessibilityIdentifier("nowTags")
     }
 }
 

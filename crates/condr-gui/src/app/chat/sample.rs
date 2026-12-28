@@ -311,16 +311,20 @@ impl ChatView {
         self.texts.built
     }
 
-    /// Has a Turn's steps open, of them the rows `steps` and in those the steps `parts`.
+    /// Opens or closes a row as a click on it does.
+    #[cfg(test)]
+    pub(in crate::app) fn toggle_step(&mut self, id: &str, open: bool, cx: &mut Context<Self>) {
+        self.toggle(Fold::Step(EntryId::new(id)), open, cx);
+    }
+
+    /// Has the rows `steps` open, and in those the steps `parts`.
     #[cfg(target_os = "macos")]
     pub(in crate::app) fn open_for_picture(
         &mut self,
-        turn: TurnId,
         steps: &[&str],
         parts: &[&str],
         cx: &mut Context<Self>,
     ) {
-        self.folds.set(Fold::Turn(turn), true);
         for id in steps {
             self.folds.set(Fold::Step(EntryId::new(*id)), true);
         }

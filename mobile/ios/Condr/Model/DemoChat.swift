@@ -12,6 +12,8 @@ nonisolated enum DemoChatState: String {
     case edit, question, several, secret, plan, long
     case working, answering, queued, paused
     case done, editing, text, failed, lost, unconfirmed, marks
+    /// A Turn of a great many steps.
+    case many
     case empty, trust, missing, signin, old, held, gone, failedstart, updating
 
     static var launched: DemoChatState {
@@ -28,10 +30,29 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
         var requests: [ChatRequest] = []
         /// What it asks once those are answered.
         var next: [ChatRequest] = []
-        var steps: [ChatStep] = []
+        /// Those of each row.
+        var steps: [String: [ChatStep]] = [:]
         var images: [String: Data] = [:]
         var said: Set<String> = []
         var count = 0
+
+        /// A row of `steps`, told by the one there is to tell of or by `counts`.
+        mutating func add(
+            _ steps: [ChatStep], counts: [ChatStepCount] = [], failed: UInt32 = 0,
+            atWork: ChatWork? = nil
+        ) {
+            let id = "steps:" + steps[0].id
+            let told = steps.first { $0.kind != .thought } ?? steps[0]
+            self.steps[id] = steps
+            add(
+                .steps(
+                    line: counts.isEmpty
+                        ? .step(step: told)
+                        : .group(kind: steps[0].kind, purpose: nil, counts: counts, failed: failed),
+                    atWork: atWork != nil,
+                    status: atWork != nil ? .running : .completed,
+                    waits: false, now: atWork, only: steps.count == 1 ? steps[0].id : nil), id: id)
+        }
 
         mutating func add(_ content: ChatRowContent, id: String? = nil) {
             count += 1
@@ -40,11 +61,26 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
             rows[id] = content
         }
 
+        /// The Turn under way ends, and with it what only a present one shows.
+        mutating func endTurn(_ status: ChatStepStatus = .interrupted) {
+            (now.running, now.working, now.todo, now.subagents) = (false, false, [], [])
+            order.removeAll { $0 == DemoChat.present }
+            for (id, row) in rows {
+                guard case .steps(_, true, _, _, _, let only) = row, var step = steps[id]?.first
+                else { continue }
+                (step.status, step.endedAt) = (status, step.startedAt.map { $0 + 24_000 })
+                steps[id] = [step]
+                rows[id] = .steps(
+                    line: .step(step: step), atWork: false, status: status, waits: false, now: nil,
+                    only: only)
+            }
+        }
+
         /// Lets go of a message and of all that came after it.
         mutating func goBack(to row: String) {
             guard let at = order.firstIndex(of: row) else { return }
             order.removeSubrange(at...)
-            (now.turn, now.working) = (nil, false)
+            endTurn()
             (requests, next) = ([], [])
         }
     }
@@ -70,11 +106,12 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
     var status: AgentStatus {
         state.withLock { state in
             if !state.requests.isEmpty { return .blocked }
-            if state.now.turn != nil { return .working }
+            if state.now.running { return .working }
             if case .problem(let kind, _, _, _, _, _, _) = state.now.phase {
                 return kind == .folderNotTrusted ? .blocked : .error
             }
-            if case .outcome(.failed, _, _, _) = state.order.last.flatMap({ state.rows[$0] }) {
+            if case .outcome(.failed, _, _, _, _, _) = state.order.last.flatMap({ state.rows[$0] })
+            {
                 return .error
             }
             return .idle
@@ -90,20 +127,17 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
                 rows: state.order.compactMap { id in
                     state.rows[id].map { ChatRow(id: id, content: $0) }
                 }, grown: [], now: state.now, queue: state.queue, requests: state.requests,
-                offer: Self.offer, steps: ["now", "then"])
+                offer: Self.offer, steps: true)
         }
     }
 
-    override func steps(turn: String) -> ChatSteps? {
-        let running = state.withLock { $0.now.turn != nil } && turn == "now"
-        let steps = running ? state.withLock { $0.steps } : Self.past
-        return ChatSteps(
-            running: running, startedAt: Self.start, endedAt: running ? nil : Self.start + 192_000,
-            count: UInt32(steps.count { $0.kind != .todo }), steps: steps)
+    override func steps(row: String) -> [ChatStep] {
+        state.withLock { $0.steps[row] ?? [] }
     }
 
     override func step(id: String) -> ChatStepContent? {
-        guard let step = (Self.past + state.withLock { $0.steps }).first(where: { $0.id == id })
+        guard
+            let step = state.withLock({ $0.steps.values.joined().first { $0.id == id } })
         else { return nil }
         var content = ChatStepContent(
             step: step, blocks: [], input: "", output: "", diffs: [], images: [], todo: [],
@@ -133,7 +167,7 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
         case .todo: content.todo = Self.todo
         case .subagent:
             content.input = "Look for other Panes that clear their content on a Bootstrap."
-            content.steps = Array(Self.past[1...2])
+            content.steps = [Self.looked[1], Self.edited]
         default: content.input = step.title
         }
         return content
@@ -187,7 +221,7 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
 
     override func send(parts: [ChatPart], steer: Bool) throws -> ChatSent {
         change { state in
-            if state.now.turn != nil, !steer {
+            if state.now.running, !steer {
                 state.count += 1
                 state.queue.messages.append(
                     ChatQueued(
@@ -202,7 +236,7 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
 
     /// What is under way has left something running, which is asked about.
     override func sendEdited(row: String, parts: [ChatPart], endOthers: Bool) throws -> ChatSent {
-        if !endOthers, state.withLock({ $0.now.turn != nil }) {
+        if !endOthers, state.withLock({ $0.now.running }) {
             throw MobileError.OtherProcesses(message: "vite")
         }
         return change { state in
@@ -255,11 +289,10 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
 
     override func interrupt() throws {
         change { state in
-            (state.now.turn, state.now.working) = (nil, false)
+            state.endTurn()
             state.requests = []
             state.next = []
-            state.add(
-                .outcome(outcome: .interrupted, detail: nil, cutByRestart: false, goesOn: false))
+            state.add(Self.outcome(.interrupted))
             if !state.queue.messages.isEmpty {
                 state.queue.paused = .interrupted
                 state.queue.goesOn = true
@@ -273,9 +306,10 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
             state.queue.paused = nil
             state.queue.goesOn = false
             for (id, row) in state.rows {
-                if case .outcome(let outcome, let detail, let cut, true) = row {
+                if case .outcome(let outcome, let by, let took, let detail, let cut, true) = row {
                     state.rows[id] = .outcome(
-                        outcome: outcome, detail: detail, cutByRestart: cut, goesOn: false)
+                        outcome: outcome, by: by, took: took, detail: detail, cutByRestart: cut,
+                        goesOn: false)
                 }
             }
             let waiting = state.queue.messages
@@ -327,16 +361,15 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
                     text(
                         "This is sample data, so nothing was sent. Pair a computer to start a chat."
                     )
-                ], running: false, cut: nil, forks: true))
+                ], running: false, cut: nil,
+                foot: ChatFoot(took: nil, endedAt: nil, forks: true)))
     }
 
     /// What it was doing is done.
     private static func finish(_ state: inout State) {
-        (state.now.turn, state.now.working) = (nil, false)
-        state.add(
-            .steps(
-                turn: "then", count: UInt32(past.count), startedAt: start, endedAt: start + 192_000
-            ))
+        state.endTurn(.completed)
+        state.add([edited2])
+        state.add(checked, counts: [count(.run, 3)], failed: 1)
         state.add(answer)
         state.add(changes)
     }
@@ -349,7 +382,8 @@ nonisolated extension DemoChat {
 
     private static func now(_ phase: ChatPhase = .ready, empty: Bool = false) -> ChatNow {
         ChatNow(
-            updating: false, ended: nil, empty: empty, earlier: .nothing, phase: phase, turn: nil,
+            updating: false, ended: nil, empty: empty, earlier: .nothing, phase: phase,
+            running: false,
             todo: [], subagents: [], mode: "edits", model: "large", effort: "high",
             context: empty ? nil : ChatContext(used: 44_000, total: 200_000), working: false,
             steers: false, handsOver: !empty, takesImages: true)
@@ -400,17 +434,37 @@ nonisolated extension DemoChat {
             deleted: deleted, exitCode: exit, answer: nil)
     }
 
-    private static let past = [
+    /// The row of the Turn under way.
+    fileprivate static let present = "running"
+
+    private static let looked = [
         step("thought", .thought, "", seconds: 4),
         step("read", .read, "crates/condr-gui/src/app/preview_pane.rs"),
-        step("edit", .edit, "crates/condr-gui/src/app/preview_pane.rs", added: 3, deleted: 2),
-        step("agent", .subagent, "Check the other Panes", seconds: 38),
+    ]
+    private static let edited = step(
+        "edit", .edit, "crates/condr-gui/src/app/preview_pane.rs", added: 3, deleted: 2)
+    private static let subagent = step("agent", .subagent, "Check the other Panes", seconds: 38)
+    private static let edited2 = step(
+        "edit2", .edit, "crates/condr-gui/src/app/diff_pane.rs", added: 2, deleted: 1)
+    private static let checked = [
         step("test", .run, "cargo test -p condr-gui preview_pane", seconds: 24, exit: 0),
-        step("edit2", .edit, "crates/condr-gui/src/app/diff_pane.rs", added: 2, deleted: 1),
         step(
             "clippy", .run, "cargo clippy --all-targets", seconds: 11, status: .failed, exit: 101),
         step("clippy2", .run, "cargo clippy --all-targets", seconds: 9, exit: 0),
     ]
+
+    private static func count(_ kind: ChatStepKind, _ count: UInt32) -> ChatStepCount {
+        ChatStepCount(kind: kind, tool: "", count: count)
+    }
+
+    private static func outcome(
+        _ outcome: TurnOutcome, took: UInt64? = 192_000, detail: String? = nil,
+        cutByRestart: Bool = false, goesOn: Bool = false
+    ) -> ChatRowContent {
+        .outcome(
+            outcome: outcome, by: nil, took: took, detail: detail, cutByRestart: cutByRestart,
+            goesOn: goesOn)
+    }
 
     /// `text` with its `code` and **bold** parts.
     private static func rich(_ text: String) -> RichText {
@@ -469,7 +523,8 @@ nonisolated extension DemoChat {
             item("The Diff Pane was written the same way, so I changed it too.", 2),
             item("A new test, `marks_stale_on_reconnect`, covers both.", 3),
             text("All tests and clippy pass. I did not run it on Windows.", 4),
-        ], running: false, cut: nil, forks: true)
+        ], running: false, cut: nil,
+        foot: ChatFoot(took: 192_000, endedAt: start + 192_000, forks: true))
 
     private static let changes = ChatRowContent.files(
         turn: "then",
@@ -595,10 +650,6 @@ nonisolated extension DemoChat {
     private static let running = step(
         "running", .run, "cargo test -p condr-gui preview_pane", status: .running)
 
-    private static func turn(_ doing: ChatDoing) -> ChatTurn {
-        ChatTurn(id: "now", startedAt: start, steps: 3, doing: doing)
-    }
-
     /// The row of the second message, and what it says.
     static let second = "second"
     static let secondParts: [ChatPart] = [
@@ -608,15 +659,17 @@ nonisolated extension DemoChat {
 
     /// The conversation so far, whose last Turn goes on.
     private static func working(
-        _ doing: ChatDoing = .step(step: running), editing: ChatEditing = .possible
+        held: Bool = false, editing: ChatEditing = .possible
     ) -> State {
         var state = State(now: now())
         state.add(
             message(
                 [.text(text: "The Preview Pane flickers when a Device connects again. Why?")],
                 editing: editing))
-        state.add(
-            .steps(turn: "then", count: 2, startedAt: start, endedAt: start + 21_000), id: "before")
+        state.add([
+            step("thought0", .thought, "", seconds: 6),
+            step("read0", .read, "crates/condr-gui/src/app/session.rs"),
+        ])
         state.add(
             .answer(
                 blocks: [
@@ -634,25 +687,30 @@ nonisolated extension DemoChat {
                         3),
                     item("Show a placeholder. That is simpler, but it still flickers.", 4),
                     text("I suggest the first.", 5),
-                ], running: false, cut: nil, forks: true))
+                ], running: false, cut: nil,
+                foot: ChatFoot(took: 21_000, endedAt: start + 21_000, forks: true)))
         state.add(message(secondParts, editing: editing), id: second)
+        state.add(looked)
+        state.add([edited])
         state.add(
             .answer(
                 blocks: [
                     text(
                         "The old content now stays until the new one is here. I am writing the test, and have a subagent look at the other viewers."
                     )
-                ], running: false, cut: nil, forks: false))
-        (state.now.turn, state.now.working) = (turn(doing), true)
+                ], running: false, cut: nil, foot: nil))
+        state.add([subagent])
+        state.add([running], counts: [count(.run, 1)], atWork: .command(text: running.title))
+        state.add(.running(startedAt: start, held: held), id: present)
+        (state.now.running, state.now.working) = (true, true)
         state.now.todo = todo
         state.now.steers = true
         state.now.handsOver = false
-        state.steps = Array(past.prefix(4)) + [running]
         return state
     }
 
     private static func asking(_ request: ChatRequest, then next: [ChatRequest] = []) -> State {
-        var state = working()
+        var state = working(held: true)
         state.now.steers = false
         state.requests = [request]
         state.next = next
@@ -663,7 +721,7 @@ nonisolated extension DemoChat {
         -> State
     {
         var state = working(editing: editing)
-        (state.now.turn, state.now.working) = (nil, false)
+        state.endTurn()
         state.now.steers = false
         state.now.handsOver = true
         for row in rows { state.add(row) }
@@ -683,8 +741,6 @@ nonisolated extension DemoChat {
 
     private static func state(_ shown: DemoChatState) -> State {
         let empty = { (phase: ChatPhase) in State(now: now(phase, empty: true)) }
-        let took = ChatRowContent.steps(
-            turn: "then", count: UInt32(past.count), startedAt: start, endedAt: start + 192_000)
         switch shown {
         case .asks:
             return asking(
@@ -708,14 +764,21 @@ nonisolated extension DemoChat {
                         ])))
         case .plan: return asking(plan)
         case .working: return working()
-        case .answering: return working(.answering)
+        case .answering:
+            var state = working()
+            state.endTurn(.completed)
+            (state.now.running, state.now.working) = (true, true)
+            state.add(
+                .answer(
+                    blocks: [text("The tests pass. Now the Diff Pane, which was")], running: true,
+                    cut: nil, foot: nil))
+            state.add(.running(startedAt: start, held: false), id: present)
+            return state
         case .queued, .paused:
             var state =
                 shown == .queued
                 ? working()
-                : ended(
-                    .outcome(outcome: .interrupted, detail: nil, cutByRestart: false, goesOn: false)
-                )
+                : ended(outcome(.interrupted))
             state.queue.messages = [
                 ChatQueued(
                     id: "a",
@@ -735,19 +798,17 @@ nonisolated extension DemoChat {
             }
             return state
         case .done, .editing:
-            var state = ended(took, answer, changes)
+            var state = working()
+            finish(&state)
+            (state.now.steers, state.now.handsOver) = (false, true)
             state.now.earlier = .dropped
             return state
         case .text: return ended(everyText)
         case .failed:
             return ended(
-                took,
-                .outcome(
-                    outcome: .failed, detail: "API Error: 529 Overloaded", cutByRestart: false,
-                    goesOn: true))
+                outcome(.failed, detail: "API Error: 529 Overloaded", goesOn: true))
         case .lost:
-            return ended(
-                took, .outcome(outcome: .lost, detail: nil, cutByRestart: true, goesOn: true))
+            return ended(outcome(.lost, took: nil, cutByRestart: true, goesOn: true))
         case .unconfirmed:
             return ended(message([.text(text: "And check the Diff Pane too")], unconfirmed: true))
         case .marks:
@@ -763,17 +824,40 @@ nonisolated extension DemoChat {
                 .marker(kind: .processLost, text: "", by: nil),
                 .unknown(summary: "holographic_note"),
                 .unsupported(summary: "mcp/elicit: choose a colour"), editing: .compacted)
+        case .many:
+            var state = working()
+            state.endTurn(.completed)
+            for at in 1...60 {
+                state.add(
+                    [
+                        step("read\(at)", .read, "crates/condr-gui/src/app/part\(at).rs"),
+                        step("search\(at)", .search, "content.clear"),
+                    ], counts: [count(.read, 1), count(.search, 1)])
+                state.add([
+                    step(
+                        "edit-\(at)", .edit, "crates/condr-gui/src/app/part\(at).rs", added: 3,
+                        deleted: 2)
+                ])
+                if at.isMultiple(of: 4) {
+                    state.add(
+                        .answer(
+                            blocks: [text("Part \(at) keeps its content too. On to the next.")],
+                            running: false, cut: nil, foot: nil))
+                }
+            }
+            finish(&state)
+            return state
         case .empty: return empty(.ready)
         case .trust: return empty(trouble(.folderNotTrusted))
         case .missing: return empty(trouble(.notInstalled))
         case .signin: return empty(trouble(.notSignedIn, "Run /login in a terminal"))
         case .old: return empty(trouble(.tooOld, needed: "2.1.0", found: "1.9.3"))
         case .held:
-            var state = ended(took, answer)
+            var state = ended(answer)
             state.now.phase = trouble(.heldElsewhere, pane: 1)
             return state
         case .gone:
-            var state = ended(took, answer)
+            var state = ended(answer)
             state.now.phase = trouble(.conversationGone)
             return state
         case .failedstart:
@@ -821,7 +905,8 @@ nonisolated extension DemoChat {
                         .map { $0.map(rich) })),
             ChatBlock(id: 9, insets: [], marker: nil, content: .rule),
             text("That is all.", 10),
-        ], running: false, cut: 1_300_000, forks: true)
+        ], running: false, cut: 1_300_000,
+        foot: ChatFoot(took: 8_000, endedAt: start + 8_000, forks: true))
 }
 
 nonisolated extension ChatBlock {

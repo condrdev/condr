@@ -5,9 +5,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -277,9 +279,9 @@ class ScenesTest {
   @Test
   fun aRotationKeepsWhatIsOpen() {
     open("chat", "chat" to "done").use { scenario ->
-      shows("9 steps", substring = true)
-      compose.onNodeWithText("9 steps", substring = true).performClick()
-      compose.onNodeWithText("cargo test -p condr-gui preview_pane").performClick()
+      shows("Ran 3 commands")
+      compose.onNodeWithText("Ran 3 commands").performClick()
+      compose.onNode(ofTheList("cargo test")).performClick()
       shows("running 4 tests", substring = true)
       scenario.recreate()
       shows("running 4 tests", substring = true)
@@ -339,7 +341,7 @@ class ScenesTest {
     chat("asks") {
       fun edit() {
         compose.onNodeWithText(LAST_MESSAGE).performTouchInput { longClick() }
-        compose.onNodeWithText("Edit").performClick()
+        ofTheMenu("Edit").performClick()
         compose.onNodeWithTag("message").assertIsFocused().assertTextEquals(LAST_MESSAGE)
         compose.onNodeWithTag("request").assertDoesNotExist()
         compose.onNodeWithTag("request bar").assertDoesNotExist()
@@ -379,20 +381,36 @@ class ScenesTest {
       compose.onNodeWithText("All tests and clippy pass", substring = true).performTouchInput {
         longClick()
       }
-      compose.onNodeWithText("Edit").assertDoesNotExist()
+      ofTheMenu("Edit").assertDoesNotExist()
       compose.onNodeWithText("Fork from here").performClick()
       shows("Pair a computer first.")
       compose.onNodeWithText("Fork from here").assertDoesNotExist()
     }
   }
 
+  /** What a long press offers; a step may be called the same. */
+  private fun ofTheMenu(item: String) = compose.onNode(hasText(item) and hasAnyAncestor(isPopup()))
+
+  /** A step in the drawer, whose row in the conversation is behind it. */
+  private fun ofTheList(step: String) =
+    hasText(step, substring = true) and hasAnyAncestor(hasTestTag("steps"))
+
   @Test
-  fun aTurnsStepsOpenOneByOne() {
+  fun whatATurnDidStaysAndOpensFromItsRow() {
     chat("done") {
-      compose.onNodeWithText("9 steps", substring = true).performClick()
-      shows("Thought")
-      compose.onNodeWithText("cargo test -p condr-gui preview_pane").performClick()
+      shows("3m 12s · ", substring = true)
+      compose.onNodeWithText("Ran 3 commands").performClick()
+      compose.onNode(ofTheList("cargo test")).performClick()
       shows("running 4 tests", substring = true)
+    }
+  }
+
+  @Test
+  fun theToDosOpenFromTheirTag() {
+    chat("working") {
+      compose.onNodeWithTag("running").assertIsDisplayed()
+      compose.onNodeWithTag("now").performClick()
+      shows("Do the same in the Diff Pane")
     }
   }
 
@@ -400,8 +418,9 @@ class ScenesTest {
   @Test
   fun anAnsweredRequestIsReadAgain() {
     chat("done") {
-      compose.onNodeWithText("9 steps", substring = true).performClick()
-      compose.onNodeWithTag("steps").performScrollToNode(hasText("git push", substring = true))
+      compose
+        .onNodeWithTag("conversation")
+        .performScrollToNode(hasText("git push", substring = true))
       compose.onNodeWithText("git push", substring = true).performClick()
       shows("Push the branch")
       shows("Not before the tests pass on Linux.")

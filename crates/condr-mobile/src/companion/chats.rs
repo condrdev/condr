@@ -217,9 +217,9 @@ impl Chat {
         self.room.lock().take()
     }
 
-    /// A Turn's steps, by the id a row or [`ChatNow::turn`] gives.
-    pub fn steps(&self, turn: String) -> Option<ChatSteps> {
-        rows::steps(&self.room.lock().model, &turn)
+    /// What a row of [`ChatRowContent::Steps`] has, by the row's id.
+    pub fn steps(&self, row: String) -> Vec<ChatStep> {
+        rows::steps(&self.room.lock().model, &row)
     }
 
     pub fn step(&self, id: String) -> Option<ChatStepContent> {

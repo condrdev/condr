@@ -197,12 +197,6 @@
     <string name="marker_failed">失败</string>
     <string name="message_unconfirmed">未确认</string>
     <string name="message_resend">重发</string>
-    <plurals name="steps">
-        <item quantity="other">%1$d 步</item>
-    </plurals>
-    <plurals name="steps_timed">
-        <item quantity="other">用时 %1$s · %2$d 步</item>
-    </plurals>
     <plurals name="files_changed">
         <item quantity="other">%1$d 个文件有改动</item>
     </plurals>
@@ -211,19 +205,11 @@
     <string name="turn_server_restarted">Condr Server 重启了</string>
     <string name="turn_unknown">这一轮结束了，结果未知</string>
     <string name="go_to_end">回到底部</string>
-    <string name="working_on_it">正在处理</string>
-    <string name="answering">正在回答</string>
+    <string name="steps">步骤</string>
+    <string name="group_failed">%1$d 步失败</string>
     <string name="step_exit">退出码 %1$d</string>
     <string name="step_failed">失败</string>
-    <string name="step_thinking">正在思考</string>
-    <string name="step_thought">思考</string>
     <string name="step_todo">待办</string>
-    <string name="step_read">读取</string>
-    <string name="step_edit">编辑</string>
-    <string name="step_run">运行</string>
-    <string name="step_search">搜索</string>
-    <string name="step_fetch">获取</string>
-    <string name="step_subagent">子 Agent</string>
     <string name="step_answer">回答</string>
     <string name="step_question">问题</string>
     <string name="step_permission">权限请求</string>

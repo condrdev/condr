@@ -72,9 +72,10 @@ fn a_step_at_work_shows_its_command_and_not_its_output() {
     assert!(shows(window, "chat-step"));
 }
 
-/// The answer comes up to its place over several frames as the steps before it fold away.
+/// What the Agent did and said stays in sight, and where it was, once its Turn has ended: at
+/// the end of the conversation and for someone who scrolled up to read.
 #[test]
-fn an_ended_turns_steps_fold_away_in_a_moment() {
+fn a_turn_that_ends_leaves_what_was_done_where_it_was() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);
@@ -83,42 +84,17 @@ fn an_ended_turns_steps_fold_away_in_a_moment() {
     let mut sample = Sample::new();
     sample.turn(TurnOutcome::Running, 5);
     sample.user("Go on");
-    for ix in 0..6 {
-        sample.tool(ToolCategory::Edit, &format!("src/{ix}.rs"), |_| {});
-    }
-    sample.answer("Done.");
+    run(&mut sample, "ls");
+    sample.answer("It is there.");
     let chat = show(window, &view, pane, &sample);
-    let mut tops = vec![top(window, "chat-answer")];
+    let (step, answer) = (top(window, "chat-step"), top(window, "chat-answer"));
+    assert!(!shows(window, "chat-turn-end"));
     deliver(window, &chat, completed(&mut sample));
-    for _ in 0..30 {
-        frame(window);
-        tops.push(top(window, "chat-answer"));
-    }
-    assert!(!shows(window, "chat-step"));
-    assert!(shows(window, "chat-fold"));
-    let way = tops[0] - *tops.last().unwrap();
-    assert!(way > px(50.), "{tops:?}");
-    for (before, after) in tops.iter().zip(&tops[1..]) {
-        let step = *before - *after;
-        assert!(step >= px(-1.) && step < way * 0.6, "it jumps: {tops:?}");
-    }
+    settle(window, &chat);
+    assert_eq!(top(window, "chat-step"), step);
+    assert_eq!(top(window, "chat-answer"), answer);
+    assert!(shows(window, "chat-turn-end"));
 
-    // With no motion wanted it is there at once.
-    window.update(|_, cx| cx.set_reduce_motion(true));
-    click(window, "chat-fold");
-    assert!(shows(window, "chat-step"));
-    click(window, "chat-fold");
-    assert!(!shows(window, "chat-step"));
-}
-
-/// Someone who scrolled up to read the steps goes on reading them.
-#[test]
-fn a_turn_that_ends_while_its_steps_are_read_stays_open() {
-    let _serial_guard = acquire_visual_test_lock();
-    let mut cx = TestAppContext::single();
-    cx.update(gpui_kit::init);
-    let (view, window, _server) = connected_condr(&mut cx);
-    let pane = workspace_with_a_pane(window, &view);
     let mut sample = Sample::new();
     sample.turn(TurnOutcome::Running, 5);
     sample.user("Go on");
@@ -147,10 +123,56 @@ fn a_turn_that_ends_while_its_steps_are_read_stays_open() {
     assert!(turned > 0, "it is not in sight from the end");
     let before = top(window, "chat-unknown");
     deliver(window, &chat, completed(&mut sample));
-    frame(window);
     settle(window, &chat);
-    assert!(shows(window, "chat-step"));
     assert_eq!(top(window, "chat-unknown"), before);
+}
+
+/// A subagent's call with `steps` of its own, and the answer after it.
+fn delegated(steps: usize) -> Sample {
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Completed, 5);
+    sample.user("Go on");
+    let call = sample.tool(ToolCategory::Subagent, "explore", |_| {});
+    let call = call.id.clone();
+    for ix in 0..steps {
+        let path = format!("src/{ix}.rs");
+        sample.tool(ToolCategory::Edit, &path, |_| {}).parent = Some(call.clone());
+    }
+    sample.answer("Done.");
+    sample
+}
+
+/// The answer goes to its place over several frames as what is above it closes.
+#[test]
+fn a_subagents_steps_open_and_close_in_a_moment() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let chat = show(window, &view, pane, &delegated(6));
+    let closed = top(window, "chat-answer");
+    click(window, "chat-step");
+    settle(window, &chat);
+    let mut tops = vec![top(window, "chat-answer")];
+    chat.update(window, |chat, cx| chat.toggle_step("e2", false, cx));
+    for _ in 0..30 {
+        frame(window);
+        tops.push(top(window, "chat-answer"));
+    }
+    let way = tops[0] - *tops.last().unwrap();
+    assert!(way > px(50.), "{tops:?}");
+    assert_eq!(*tops.last().unwrap(), closed);
+    for (before, after) in tops.iter().zip(&tops[1..]) {
+        let step = *before - *after;
+        assert!(step >= px(-1.) && step < way * 0.6, "it jumps: {tops:?}");
+    }
+
+    // With no motion wanted it is there at once.
+    window.update(|_, cx| cx.set_reduce_motion(true));
+    chat.update(window, |chat, cx| chat.toggle_step("e2", true, cx));
+    draw(window);
+    assert_eq!(top(window, "chat-answer"), tops[0]);
 }
 
 /// A shared row opens on its steps and a step on its output, which stays in sight when it
@@ -191,7 +213,7 @@ fn a_step_in_a_shared_row_opens_on_its_output() {
     assert!(shows(window, "chat-output"));
 }
 
-/// ADR 0115, "Fluency": a Turn of thousands of steps opens and closes with those in sight.
+/// ADR 0115, "Fluency": a subagent's thousands of steps open and close with those in sight.
 #[test]
 fn a_fold_moves_only_the_rows_in_sight() {
     let _serial_guard = acquire_visual_test_lock();
@@ -199,21 +221,15 @@ fn a_fold_moves_only_the_rows_in_sight() {
     cx.update(gpui_kit::init);
     let (view, window, _server) = connected_condr(&mut cx);
     let pane = workspace_with_a_pane(window, &view);
-    let mut sample = Sample::new();
-    sample.turn(TurnOutcome::Completed, 5);
-    sample.user("Go on");
-    for ix in 0..5_000 {
-        sample.tool(ToolCategory::Edit, &format!("src/{ix}.rs"), |_| {});
-    }
-    sample.answer("Done.");
-    let chat = show(window, &view, pane, &sample);
+    let chat = show(window, &view, pane, &delegated(5_000));
     for open in [true, false] {
-        chat.update(window, |chat, _| chat.rows_built.clear());
-        click(window, "chat-fold");
+        chat.update(window, |chat, cx| {
+            chat.rows_built.clear();
+            chat.toggle_step("e2", open, cx);
+        });
         for _ in 0..30 {
             frame(window);
         }
-        assert_eq!(shows(window, "chat-step"), open);
         let mut built = chat.update(window, |chat, _| std::mem::take(&mut chat.rows_built));
         built.sort_unstable();
         built.dedup();

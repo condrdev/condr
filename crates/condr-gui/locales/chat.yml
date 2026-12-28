@@ -207,28 +207,6 @@ chat:
       zh-CN: 重发
       zh-TW: 重新傳送
       ja: 再送信
-  steps:
-    one:
-      en: "%{count} step"
-      zh-CN: "%{count} 步"
-      zh-TW: "%{count} 個步驟"
-      ja: "%{count}ステップ"
-    other:
-      en: "%{count} steps"
-      zh-CN: "%{count} 步"
-      zh-TW: "%{count} 個步驟"
-      ja: "%{count}ステップ"
-    timed:
-      one:
-        en: "%{time} · %{count} step"
-        zh-CN: "用时 %{time} · %{count} 步"
-        zh-TW: "耗時 %{time} · %{count} 個步驟"
-        ja: "%{time} · %{count}ステップ"
-      other:
-        en: "%{time} · %{count} steps"
-        zh-CN: "用时 %{time} · %{count} 步"
-        zh-TW: "耗時 %{time} · %{count} 個步驟"
-        ja: "%{time} · %{count}ステップ"
   files:
     one:
       en: "%{count} file changed"
@@ -285,164 +263,164 @@ chat:
       ja: 失敗
     thinking:
       en: Thinking
-      zh-CN: 正在思考
-      zh-TW: 正在思考
-      ja: 思考中
+      zh-CN: Thinking
+      zh-TW: Thinking
+      ja: Thinking
     thought:
       en: Thought
-      zh-CN: 思考
-      zh-TW: 思考
-      ja: 思考
+      zh-CN: Thought
+      zh-TW: Thought
+      ja: Thought
     todo:
       en: To-dos
-      zh-CN: 待办
-      zh-TW: 待辦
-      ja: To-do
+      zh-CN: To-dos
+      zh-TW: To-dos
+      ja: To-dos
     read:
       en: Read
-      zh-CN: 读取
-      zh-TW: 讀取
-      ja: 読み取り
+      zh-CN: Read
+      zh-TW: Read
+      ja: Read
     edit:
       en: Edit
-      zh-CN: 编辑
-      zh-TW: 編輯
-      ja: 編集
+      zh-CN: Edit
+      zh-TW: Edit
+      ja: Edit
     edit_files:
       en: "Edit %{count} files"
-      zh-CN: "编辑 %{count} 个文件"
-      zh-TW: "編輯 %{count} 個檔案"
-      ja: "%{count}個のファイルを編集"
+      zh-CN: "Edit %{count} files"
+      zh-TW: "Edit %{count} files"
+      ja: "Edit %{count} files"
     run:
       en: Run
-      zh-CN: 运行
-      zh-TW: 執行
-      ja: 実行
+      zh-CN: Run
+      zh-TW: Run
+      ja: Run
     search:
       en: Search
-      zh-CN: 搜索
-      zh-TW: 搜尋
-      ja: 検索
+      zh-CN: Search
+      zh-TW: Search
+      ja: Search
     fetch:
       en: Fetch
-      zh-CN: 获取
-      zh-TW: 擷取
-      ja: 取得
+      zh-CN: Fetch
+      zh-TW: Fetch
+      ja: Fetch
     subagent:
       en: Subagent
-      zh-CN: 子 Agent
-      zh-TW: 子 Agent
-      ja: サブAgent
+      zh-CN: Subagent
+      zh-TW: Subagent
+      ja: Subagent
   group:
     thought:
       en: Thought
-      zh-CN: 思考
-      zh-TW: 思考
-      ja: 思考
+      zh-CN: Thought
+      zh-TW: Thought
+      ja: Thought
     todo:
       en: Updated the to-dos
-      zh-CN: 更新待办
-      zh-TW: 更新待辦
-      ja: To-doを更新
+      zh-CN: Updated the to-dos
+      zh-TW: Updated the to-dos
+      ja: Updated the to-dos
     run:
       one:
         en: "Ran %{count} command"
-        zh-CN: "运行 %{count} 条命令"
-        zh-TW: "執行 %{count} 個指令"
-        ja: "%{count}件のコマンドを実行"
+        zh-CN: "Ran %{count} command"
+        zh-TW: "Ran %{count} command"
+        ja: "Ran %{count} command"
       other:
         en: "Ran %{count} commands"
-        zh-CN: "运行 %{count} 条命令"
-        zh-TW: "執行 %{count} 個指令"
-        ja: "%{count}件のコマンドを実行"
+        zh-CN: "Ran %{count} commands"
+        zh-TW: "Ran %{count} commands"
+        ja: "Ran %{count} commands"
     read:
       one:
         en: "Read %{count} file"
-        zh-CN: "读取 %{count} 个文件"
-        zh-TW: "讀取 %{count} 個檔案"
-        ja: "%{count}個のファイルを読み取り"
+        zh-CN: "Read %{count} file"
+        zh-TW: "Read %{count} file"
+        ja: "Read %{count} file"
       other:
         en: "Read %{count} files"
-        zh-CN: "读取 %{count} 个文件"
-        zh-TW: "讀取 %{count} 個檔案"
-        ja: "%{count}個のファイルを読み取り"
+        zh-CN: "Read %{count} files"
+        zh-TW: "Read %{count} files"
+        ja: "Read %{count} files"
     search:
       one:
         en: Searched once
-        zh-CN: 搜索 1 次
-        zh-TW: 搜尋 1 次
-        ja: 1回検索
+        zh-CN: Searched once
+        zh-TW: Searched once
+        ja: Searched once
       other:
         en: "Searched %{count} times"
-        zh-CN: "搜索 %{count} 次"
-        zh-TW: "搜尋 %{count} 次"
-        ja: "%{count}回検索"
+        zh-CN: "Searched %{count} times"
+        zh-TW: "Searched %{count} times"
+        ja: "Searched %{count} times"
     fetch:
       one:
         en: "Fetched %{count} page"
-        zh-CN: "获取 %{count} 个网页"
-        zh-TW: "擷取 %{count} 個網頁"
-        ja: "%{count}件のページを取得"
+        zh-CN: "Fetched %{count} page"
+        zh-TW: "Fetched %{count} page"
+        ja: "Fetched %{count} page"
       other:
         en: "Fetched %{count} pages"
-        zh-CN: "获取 %{count} 个网页"
-        zh-TW: "擷取 %{count} 個網頁"
-        ja: "%{count}件のページを取得"
+        zh-CN: "Fetched %{count} pages"
+        zh-TW: "Fetched %{count} pages"
+        ja: "Fetched %{count} pages"
     call:
       one:
         en: "Called %{name}"
-        zh-CN: "调用 %{name}"
-        zh-TW: "呼叫 %{name}"
-        ja: "%{name}を呼び出し"
+        zh-CN: "Called %{name}"
+        zh-TW: "Called %{name}"
+        ja: "Called %{name}"
       other:
         en: "Called %{name} %{count} times"
-        zh-CN: "调用 %{name} %{count} 次"
-        zh-TW: "呼叫 %{name} %{count} 次"
-        ja: "%{name}を%{count}回呼び出し"
+        zh-CN: "Called %{name} %{count} times"
+        zh-TW: "Called %{name} %{count} times"
+        ja: "Called %{name} %{count} times"
     now:
       run:
         one:
           en: "Running %{count} command"
-          zh-CN: "正在运行 %{count} 条命令"
-          zh-TW: "正在執行 %{count} 個指令"
-          ja: "%{count}件のコマンドを実行中"
+          zh-CN: "Running %{count} command"
+          zh-TW: "Running %{count} command"
+          ja: "Running %{count} command"
         other:
           en: "Running %{count} commands"
-          zh-CN: "正在运行 %{count} 条命令"
-          zh-TW: "正在執行 %{count} 個指令"
-          ja: "%{count}件のコマンドを実行中"
+          zh-CN: "Running %{count} commands"
+          zh-TW: "Running %{count} commands"
+          ja: "Running %{count} commands"
       read:
         one:
           en: "Reading %{count} file"
-          zh-CN: "正在读取 %{count} 个文件"
-          zh-TW: "正在讀取 %{count} 個檔案"
-          ja: "%{count}個のファイルを読み取り中"
+          zh-CN: "Reading %{count} file"
+          zh-TW: "Reading %{count} file"
+          ja: "Reading %{count} file"
         other:
           en: "Reading %{count} files"
-          zh-CN: "正在读取 %{count} 个文件"
-          zh-TW: "正在讀取 %{count} 個檔案"
-          ja: "%{count}個のファイルを読み取り中"
+          zh-CN: "Reading %{count} files"
+          zh-TW: "Reading %{count} files"
+          ja: "Reading %{count} files"
       search:
         en: Searching
-        zh-CN: 正在搜索
-        zh-TW: 正在搜尋
-        ja: 検索中
+        zh-CN: Searching
+        zh-TW: Searching
+        ja: Searching
       fetch:
         one:
           en: "Fetching %{count} page"
-          zh-CN: "正在获取 %{count} 个网页"
-          zh-TW: "正在擷取 %{count} 個網頁"
-          ja: "%{count}件のページを取得中"
+          zh-CN: "Fetching %{count} page"
+          zh-TW: "Fetching %{count} page"
+          ja: "Fetching %{count} page"
         other:
           en: "Fetching %{count} pages"
-          zh-CN: "正在获取 %{count} 个网页"
-          zh-TW: "正在擷取 %{count} 個網頁"
-          ja: "%{count}件のページを取得中"
+          zh-CN: "Fetching %{count} pages"
+          zh-TW: "Fetching %{count} pages"
+          ja: "Fetching %{count} pages"
       call:
         en: "Calling %{name}"
-        zh-CN: "正在调用 %{name}"
-        zh-TW: "正在呼叫 %{name}"
-        ja: "%{name}を呼び出し中"
+        zh-CN: "Calling %{name}"
+        zh-TW: "Calling %{name}"
+        ja: "Calling %{name}"
     failed:
       one:
         en: "%{count} failed"

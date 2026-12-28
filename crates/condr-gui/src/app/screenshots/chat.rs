@@ -856,19 +856,15 @@ pub(super) fn chats(
     in_chinese(cx, window, view, |cx| {
         stage.shot(cx, "42d-chat-commands-zh")
     });
-    let done_commands = commands(true, false);
-    let turn = done_commands.turns[0].id.clone();
-    stage.show(cx, &done_commands);
+    stage.show(cx, &commands(true, false));
     in_chinese(cx, window, view, |cx| {
         stage.shot(cx, "42e-chat-commands-done-zh");
-        stage.chat(cx, |chat, cx| {
-            chat.open_for_picture(turn, &["e5"], &["e5"], cx)
-        });
+        stage.chat(cx, |chat, cx| chat.open_for_picture(&["e5"], &["e5"], cx));
         settle(cx, window);
         stage.shot(cx, "42f-chat-commands-open-zh");
     });
 
-    // A finished Turn, its steps folded.
+    // A finished Turn.
     stage.show(cx, &done(false));
     stage.shot(cx, "43-chat-done");
     stage.light(cx, "43-chat-done-light");
@@ -877,7 +873,7 @@ pub(super) fn chats(
 
     // A message under the pointer, and written anew.
     stage.show(cx, &done(false));
-    let on_message = point(px(1014.), px(320.));
+    let on_message = point(px(1014.), px(164.));
     cx.simulate_mouse_move(window, on_message, None, Modifiers::default());
     settle(cx, window);
     stage.shot(cx, "43d-chat-message-actions");

@@ -105,7 +105,7 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
   val now = chat.now
   val edit = writing.edit
   // An edited message does not wait for it.
-  val running = now?.turn != null && edit == null
+  val running = now?.running == true && edit == null
   LaunchedEffect(edit) { if (edit != null) focus.requestFocus() }
   Column(Modifier.fillMaxWidth()) {
     val asked = completing(writing.typed.text, writing.typed.selection.end)

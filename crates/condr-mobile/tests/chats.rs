@@ -320,7 +320,7 @@ fn reconnecting_keeps_what_is_there_and_brings_what_was_missed_once() {
     watch.send(grown(10, 10, "\n\nThree."));
     app.shows("One.|Two.|Three.");
     assert!(!app.now().updating);
-    assert_eq!(app.order, ["entry:ask", "entry:answer"]);
+    assert_eq!(app.order, ["entry:ask", "entry:answer", "running:t"]);
 }
 
 #[test]
@@ -412,7 +412,7 @@ fn an_edited_message_says_what_would_end_and_takes_its_place_once_that_is_fine()
         Err(MobileError::OtherProcesses(processes)) if processes == "pnpm dev"
     ));
     app.until("the conversation as it was", |app| {
-        app.order == ["entry:ask", "entry:answer"]
+        app.order == ["entry:ask", "entry:answer", "running:t"]
     });
 
     let sent = edit(&app, true);
@@ -631,7 +631,7 @@ fn an_earlier_page_goes_before_what_is_there_unless_it_is_of_another_reading() {
     };
     earlier(true);
     earlier(false);
-    app.until("the page", |app| app.order.len() == 3);
+    app.until("the page", |app| app.order.len() == 4);
     assert_eq!(app.order[0], "entry:before");
     assert_eq!(app.now().earlier, ChatEarlier::Nothing);
 }
@@ -939,7 +939,7 @@ fn an_app_that_does_not_take_changes_gets_them_together() {
     let device = Device::with_chats();
     let (mut app, _connection, mut watch) = App::with_chat(&device);
     watch.send(conversation(1, "", Vec::new()));
-    app.until("the conversation", |app| app.order.len() == 2);
+    app.until("the conversation", |app| app.order.len() == 3);
     while app.changed.recv_timeout(Duration::from_millis(100)).is_ok() {
         app.companion.take_changes();
     }

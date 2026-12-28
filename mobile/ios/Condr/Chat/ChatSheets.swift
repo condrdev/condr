@@ -3,7 +3,11 @@ import SwiftUI
 
 /// What opens over a Chat, which stays where it is.
 enum ChatPageSheet: Hashable, Identifiable {
+    /// The steps of a row.
     case steps(String)
+    case step(String)
+    /// The to-dos, and the subagents at work.
+    case now
     case files(String, [ChangedFile])
     case file(String, ChangedFile)
     /// A row's whole text, to select in.
@@ -49,7 +53,9 @@ struct ChatSheetView: View {
     @ViewBuilder
     private var root: some View {
         switch sheet {
-        case .steps(let turn): StepsPage(turn: turn, room: room)
+        case .steps(let row): StepsPage(row: row, room: room)
+        case .step(let id): StepPage(id: id, room: room, agent: agent)
+        case .now: NowPage(room: room)
         case .files(let turn, let files):
             List(files, id: \.path) { file in
                 NavigationLink(value: ChatRoute.file(turn, file)) {
@@ -73,55 +79,49 @@ struct ChatSheetView: View {
 
 // MARK: - Steps
 
-/// A Turn's to-dos and steps, the one under way among them.
+/// The steps of a row, the one under way among them.
 private struct StepsPage: View {
-    let turn: String
+    let row: String
     let room: ChatRoom
-    @State private var steps: ChatSteps?
+    @State private var steps: [ChatStep] = []
+
+    var body: some View {
+        List(steps, id: \.id) { step in
+            NavigationLink(value: ChatRoute.step(step.id)) { StepRow(step: step) }
+                .accessibilityIdentifier("step")
+        }
+        .environment(\.defaultMinListRowHeight, 40)
+        .navigationTitle("Steps")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: room.steps) {
+            steps = (try? await room.ask { [row] in $0.steps(row: row) }) ?? steps
+        }
+    }
+}
+
+/// How far the to-do list is, and the subagents at work.
+private struct NowPage: View {
+    let room: ChatRoom
 
     var body: some View {
         List {
-            let todo = room.now?.turn?.id == turn ? room.now?.todo ?? [] : []
-            if !todo.isEmpty {
-                Section {
+            if let todo = room.now?.todo, !todo.isEmpty {
+                Section("To-dos") {
                     ForEach(Array(todo.enumerated()), id: \.offset) { TodoRow(todo: $1) }
-                } header: {
-                    Text("To-dos")
                 }
             }
-            if let steps {
-                Section {
-                    ForEach(steps.steps, id: \.id) { step in
-                        NavigationLink(value: ChatRoute.step(step.id)) { StepRow(step: step) }
-                            .accessibilityIdentifier("step")
+            if let subagents = room.now?.subagents, !subagents.isEmpty {
+                Section("Subagents") {
+                    ForEach(subagents, id: \.step) { subagent in
+                        NavigationLink(value: ChatRoute.step(subagent.step)) {
+                            Text(verbatim: subagent.title).font(.subheadline).lineLimit(1)
+                        }
                     }
-                } header: {
-                    if !todo.isEmpty { Text("Steps") }
                 }
             }
         }
         .environment(\.defaultMinListRowHeight, 40)
-        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let steps, steps.running, let from = steps.startedAt {
-                ToolbarItem(placement: .principal) {
-                    RunningTime(from: from) { stepsTitle(count: steps.count, took: $0) }
-                        .font(.headline)
-                        .monospacedDigit()
-                }
-            }
-        }
-        .task(id: room.steps[turn]) {
-            steps = try? await room.ask { [turn] in $0.steps(turn: turn) }
-        }
-    }
-
-    private var title: Text {
-        guard let steps else { return Text("Steps") }
-        return stepsTitle(
-            count: steps.count, took: steps.running ? nil : duration(steps.startedAt, steps.endedAt)
-        )
     }
 }
 
@@ -145,7 +145,7 @@ private struct StepPage: View {
                     ToolbarItem(placement: .topBarTrailing) { CopyButton { copies } }
                 }
             }
-            // Every change to its Turn's steps may be one to this.
+            // Every change to a step may be one to this.
             .task(id: room.steps) {
                 content = try? await room.ask { [id] in $0.step(id: id) }
             }

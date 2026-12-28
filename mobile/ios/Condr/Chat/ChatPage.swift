@@ -17,7 +17,7 @@ struct PanePage: View {
     }
 }
 
-/// A Chat: only messages, answers and changed files scroll; what a hand does is below them.
+/// A Chat: what was said and done scrolls; what a hand does is below it.
 struct ChatPage: View {
     let ref: PaneRef
     let pane: PaneView
@@ -137,11 +137,8 @@ struct ChatPage: View {
         let asked = request != nil && !folded
         let queued =
             !room.queue.messages.isEmpty || room.writer.sending.contains(where: \.late)
-        // Subagents may go on after their Turn.
-        if let now = room.now, now.turn != nil || !now.subagents.isEmpty {
-            PresentStep(turn: now.turn, todo: now.todo, subagents: now.subagents.count) {
-                if let turn = now.turn { sheet = .steps(turn.id) }
-            }
+        if let now = room.now, !now.todo.isEmpty || !now.subagents.isEmpty {
+            NowTags(todo: now.todo, subagents: now.subagents.count) { sheet = .now }
         }
         if queued {
             QueueCard(

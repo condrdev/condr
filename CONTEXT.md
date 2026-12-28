@@ -321,6 +321,7 @@ Condr's interface, on the desktop and the phone, keeps its own concepts in Engli
 |---|---|---|---|
 | Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Direct, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts, Forward Ports | unchanged | unchanged | unchanged |
 | Unknown, Idle, Working, Blocked, Done, Error (Agent states), Bell | unchanged | unchanged | unchanged |
+| What a step of a Chat does: Thought, Run, Read, Edit, Search, Fetch, Subagent, To-dos, "Ran 3 commands · Read 2 files" | unchanged | unchanged | unchanged |
 | Condr, Condr Cloud, Condr Skill, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged | unchanged | unchanged |
 | Device | 设备 | 裝置 | デバイス |
 | Pair device | 配对设备 | 配對裝置 | デバイスをペアリング |

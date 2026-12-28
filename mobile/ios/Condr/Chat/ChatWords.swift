@@ -98,15 +98,56 @@ extension ChatStepKind {
     }
 }
 
-extension ChatStep {
-    var symbol: String {
-        if let answer { return answer.outcome == .denied ? "xmark" : kind.symbol }
-        return switch status {
+extension ChatStepStatus {
+    /// In place of what the step is.
+    var symbol: String? {
+        switch self {
         case .interrupted: "square"
         // Never taken for success.
         case .unknown: "questionmark.circle"
-        case .running, .completed, .failed: kind.symbol
+        case .running, .completed, .failed: nil
         }
+    }
+}
+
+// What a step does is said in English in every language, as the Agents' own terminals say it.
+
+extension [ChatStepCount] {
+    /// "Ran 3 commands · Read 2 files", or "Running" and "Reading" while the Agent is at it.
+    func words(atWork: Bool) -> String {
+        map { sort in
+            let count = sort.count
+            func of(_ thing: String) -> String { "\(count) \(thing)\(count == 1 ? "" : "s")" }
+            return switch sort.kind {
+            case .thought: "Thought"
+            case .todo: "Updated the to-dos"
+            case .run: "\(atWork ? "Running" : "Ran") \(of("command"))"
+            case .read: "\(atWork ? "Reading" : "Read") \(of("file"))"
+            case .fetch: "\(atWork ? "Fetching" : "Fetched") \(of("page"))"
+            case .search where atWork: "Searching"
+            case .search: count == 1 ? "Searched once" : "Searched \(count) times"
+            case _ where atWork: "Calling \(sort.tool)"
+            default: "Called \(sort.tool)\(count == 1 ? "" : " \(count) times")"
+            }
+        }.joined(separator: " · ")
+    }
+}
+
+extension ChatWork {
+    var words: String {
+        switch self {
+        case .command(let text):
+            "$ " + text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        case .step(let step):
+            [step.verb, step.target].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+    }
+}
+
+extension ChatStep {
+    var symbol: String {
+        if let answer { return answer.outcome == .denied ? "xmark" : kind.symbol }
+        return status.symbol ?? kind.symbol
     }
 
     /// What it does.
@@ -114,16 +155,16 @@ extension ChatStep {
         if let answer { return answer.title(of: kind) }
         return switch kind {
         case .thought:
-            status == .running ? localized("Thinking") : localized("Thought")
-        case .read: localized("Read")
-        case .edit: localized("Edit")
-        case .run: localized("Run")
-        case .search: localized("Search")
-        case .fetch: localized("Fetch")
-        case .subagent: localized("Subagent")
+            status == .running ? "Thinking" : "Thought"
+        case .read: "Read"
+        case .edit: "Edit"
+        case .run: "Run"
+        case .search: "Search"
+        case .fetch: "Fetch"
+        case .subagent: "Subagent"
         case .tool: tool
         case .answer: localized("Answer")
-        case .todo: localized("To-dos")
+        case .todo: "To-dos"
         case .permission, .question: localized("Request")
         case .plan: localized("Plan review")
         case .unknown: localized("Content this version does not know")

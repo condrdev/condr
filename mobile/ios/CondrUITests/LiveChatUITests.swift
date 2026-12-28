@@ -103,11 +103,11 @@ final class LiveChatUITests: XCTestCase {
         tap(element("requestBar", in: app), 40)
     }
 
-    /// A Turn that is over leaves its steps, or an answer, and nothing under way.
+    /// A Turn that is over leaves what was said and done, and nothing under way.
     @MainActor private func ended(_ app: XCUIApplication) {
         expectation(
             for: NSPredicate(format: "exists == false"),
-            evaluatedWith: element("presentStep", in: app))
+            evaluatedWith: element("running", in: app))
         waitForExpectations(timeout: 40)
     }
 
@@ -115,8 +115,7 @@ final class LiveChatUITests: XCTestCase {
         let app = try newChat()
         shot("empty")
         say("scenario command", in: app)
-        tap(app.buttons["steps"], 40)
-        tap(app.buttons.matching(identifier: "step").firstMatch)
+        tap(app.buttons["steps"].firstMatch, 40)
         XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 10))
         shot("step")
         tap(app.buttons["BackButton"].firstMatch)
@@ -168,7 +167,7 @@ final class LiveChatUITests: XCTestCase {
     @MainActor func testInterruptingAndTheQueue() throws {
         let app = try newChat()
         say("scenario interrupt-command", in: app)
-        XCTAssertTrue(element("presentStep", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(element("running", in: app).waitForExistence(timeout: 20))
         say("scenario answer", in: app)
         say("and then this", in: app)
         XCTAssertTrue(app.buttons["takeBack"].firstMatch.waitForExistence(timeout: 10))
@@ -245,7 +244,7 @@ final class LiveChatUITests: XCTestCase {
         XCTAssertTrue(element("message", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(element(labelled: "Sorting a list", in: app).waitForExistence(timeout: 20))
         say("scenario command", in: app)
-        XCTAssertTrue(app.buttons["steps"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.buttons["steps"].firstMatch.waitForExistence(timeout: 40))
         shot("past-went-on")
     }
 

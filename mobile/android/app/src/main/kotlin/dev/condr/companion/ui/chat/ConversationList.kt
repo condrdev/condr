@@ -90,7 +90,8 @@ private class Drawn(
 fun ConversationList(
   chat: OpenChat,
   agent: String,
-  steps: (turn: String) -> Unit,
+  steps: (row: String) -> Unit,
+  step: (id: String) -> Unit,
   file: (turn: String, path: String) -> Unit,
   select: (row: String) -> Unit,
   modifier: Modifier = Modifier,
@@ -184,8 +185,8 @@ fun ConversationList(
         }
       }
     val actions =
-      remember(chat, steps, file) {
-        RowActions(steps, file, hold = { key, row, at -> held = Held(key, row, at) })
+      remember(chat, steps, step, file) {
+        RowActions(steps, step, file, hold = { key, row, at -> held = Held(key, row, at) })
       }
     LazyColumn(
       state = list,
@@ -201,7 +202,10 @@ fun ConversationList(
       items(
         count = shown.size,
         key = { shown[shown.lastIndex - it].key },
-        contentType = { shown[shown.lastIndex - it]::class },
+        contentType = {
+          val line = shown[shown.lastIndex - it]
+          ((line as? RowLine)?.row?.content ?: line)::class
+        },
       ) { index ->
         val line = shown[shown.lastIndex - index]
         Box(Modifier.alpha(if (leaving in 0..shown.lastIndex - index) LEAVING else 1f)) {
@@ -292,7 +296,7 @@ private fun RowMenu(
             )
           }
         is ChatRowContent.Answer ->
-          if (content.forks)
+          if (content.foot?.forks == true)
             DropdownMenuItem(
               text = { Text(stringResource(R.string.fork)) },
               leadingIcon = { Icon(painterResource(R.drawable.ic_branch), null) },

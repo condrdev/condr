@@ -6,11 +6,11 @@
 use super::entries::{INDENT, chevron, cut_note, duration_text, now_ms, path_text, running_mark};
 use super::folds::Fold;
 use super::reveal::Reveal;
-use super::rows::shares_row;
 use super::texts::{Places, TextKey, Texts, markdown_view};
 use super::view::ChatView;
 use crate::app::diff_pane::patch_text;
 use crate::widgets::git_marks::diff_stat;
+use condr_client::chat::{StepSort, StepsLine, as_tool, command, steps_line, steps_status};
 use condr_core::GitDiffStat;
 use condr_core::chat::{
     Entry, EntryContent, EntryId, EntryStatus, TodoItem, TodoStatus, ToolCall, ToolCategory,
@@ -77,8 +77,9 @@ impl ChatView {
         let to = if at_work && !open { 1. } else { 0. };
         let now = spring((key.clone(), "at-work"), to, motion, window, cx);
         let now = (now > 0.)
-            .then(|| self.now_text(&entries))
+            .then(|| self.model.present_step(&entries))
             .flatten()
+            .map(work_text)
             .map(|text| Reveal::new((key.clone(), "now"), now, now_box(text, cx)));
         let shown = self.folds.shown(&fold, open);
         let detail = match ids {
@@ -107,39 +108,24 @@ impl ChatView {
 
     /// The line of a row: its only step, thoughts aside, or how many there were of each sort.
     fn row_line(&self, entries: &[&Entry], at_work: bool, cx: &App) -> Div {
-        let mut telling = entries.to_vec();
-        telling.retain(|entry| !matches!(entry.content, EntryContent::Thought { .. }));
-        if telling.is_empty() {
-            telling = entries.to_vec();
-        }
-        match telling.as_slice() {
-            [entry] if !(at_work && shares_row(entry) && as_tool(entry).is_some()) => {
-                self.step_line(entry, cx)
+        match steps_line(entries, at_work) {
+            Some(StepsLine::Step(entry)) => self.step_line(entry, cx),
+            Some(StepsLine::Group {
+                first,
+                purpose,
+                counts,
+                failed,
+            }) => {
+                let text = match purpose {
+                    Some(purpose) => purpose.to_owned(),
+                    None => counts_text(&counts, at_work),
+                };
+                let icon = step_text(first).icon;
+                let waits = entries.iter().any(|entry| self.model.waits(entry));
+                let icon = self.step_icon(steps_status(entries), icon, waits, cx);
+                group_line(icon, text, failed, at_work, cx)
             }
-            telling => self.group_line(telling, group_status(entries), at_work, cx),
-        }
-    }
-
-    /// What the step at work in a row works on, or worked on last.
-    fn now_text(&self, entries: &[&Entry]) -> Option<String> {
-        let running = |entry: &&&Entry| entry.status == EntryStatus::Running;
-        let tools = || {
-            entries
-                .iter()
-                .rev()
-                .filter(|entry| as_tool(entry).is_some())
-        };
-        let entry = tools().find(running).or_else(|| tools().next())?;
-        match as_tool(entry)?.category {
-            // Its own line has the file.
-            ToolCategory::Edit => None,
-            ToolCategory::Subagent => {
-                let mut own = self.model.entries().iter().rev();
-                let last = own
-                    .find(|own| own.parent.as_ref() == Some(&entry.id) && as_tool(own).is_some())?;
-                Some(work_text(last))
-            }
-            _ => Some(work_text(entry)),
+            None => div(),
         }
     }
 
@@ -147,7 +133,7 @@ impl ChatView {
     fn step_line(&self, entry: &Entry, cx: &App) -> Div {
         let theme = cx.theme();
         let line = step_text(entry);
-        let waits = self.waits(entry);
+        let waits = self.model.waits(entry);
         let failed = entry.status == EntryStatus::Failed;
         let took = self.step_time(entry);
         let exit = match &entry.content {
@@ -211,22 +197,6 @@ impl ChatView {
         Some(end.saturating_sub(entry.at?)).filter(|took| timed && *took >= 1000)
     }
 
-    /// Whether the Agent waits for an answer about this step.
-    fn waits(&self, entry: &Entry) -> bool {
-        self.model.state().requests.iter().any(|id| {
-            self.model
-                .entry(id)
-                .and_then(Entry::request)
-                .is_some_and(|request| {
-                    matches!(
-                        &request.kind,
-                        condr_core::chat::RequestKind::Permission { call: Some(call), .. }
-                            if *call == entry.id
-                    )
-                })
-        })
-    }
-
     fn step_icon(&self, status: EntryStatus, icon: Glyph, waits: bool, cx: &App) -> AnyElement {
         let theme = cx.theme();
         if waits {
@@ -244,47 +214,6 @@ impl ChatView {
             EntryStatus::Unknown => Glyph::CircleQuestionMark,
         };
         Icon::new(icon).size_3p5().flex_none().into_any_element()
-    }
-
-    /// `Ran 3 commands · Read 2 files`, and how many of them failed. The row's own `status`
-    /// has its thoughts as well.
-    fn group_line(&self, entries: &[&Entry], status: EntryStatus, at_work: bool, cx: &App) -> Div {
-        let waits = entries.iter().any(|entry| self.waits(entry));
-        let failed = entries
-            .iter()
-            .filter(|entry| entry.status == EntryStatus::Failed)
-            .count();
-        let icon = step_text(entries[0]).icon;
-        let theme = cx.theme();
-        h_flex()
-            .min_w_0()
-            .gap_2()
-            .text_size(rems(0.8125))
-            .text_color(if at_work {
-                theme.foreground
-            } else {
-                theme.muted_foreground
-            })
-            .child(self.step_icon(status, icon, waits, cx))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(group_text(entries, at_work)),
-            )
-            .when(failed > 0, |this| {
-                this.child(
-                    div()
-                        .debug_selector(|| "chat-group-failed".into())
-                        .flex_none()
-                        .text_color(theme.danger)
-                        .child(if failed == 1 {
-                            t!("chat.group.failed.one", count = 1)
-                        } else {
-                            t!("chat.group.failed.other", count = failed)
-                        }),
-                )
-            })
     }
 
     /// Each step of a shared row on a line of its own, which opens as a row does; a file that
@@ -423,11 +352,33 @@ impl ChatView {
     }
 }
 
-fn as_tool(entry: &Entry) -> Option<&ToolCall> {
-    match &entry.content {
-        EntryContent::Tool(tool) => Some(tool),
-        _ => None,
-    }
+/// `Ran 3 commands · Read 2 files`, and how many of them failed.
+fn group_line(icon: AnyElement, text: String, failed: usize, at_work: bool, cx: &App) -> Div {
+    let theme = cx.theme();
+    h_flex()
+        .min_w_0()
+        .gap_2()
+        .text_size(rems(0.8125))
+        .text_color(if at_work {
+            theme.foreground
+        } else {
+            theme.muted_foreground
+        })
+        .child(icon)
+        .child(div().min_w_0().truncate().child(text))
+        .when(failed > 0, |this| {
+            this.child(
+                div()
+                    .debug_selector(|| "chat-group-failed".into())
+                    .flex_none()
+                    .text_color(theme.danger)
+                    .child(if failed == 1 {
+                        t!("chat.group.failed.one", count = 1)
+                    } else {
+                        t!("chat.group.failed.other", count = failed)
+                    }),
+            )
+        })
 }
 
 /// What a row or a step in one opens on, under its line.
@@ -627,14 +578,6 @@ fn step_text(entry: &Entry) -> StepLine {
     }
 }
 
-fn command(tool: &ToolCall) -> &str {
-    if tool.input.trim().is_empty() {
-        &tool.title
-    } else {
-        &tool.input
-    }
-}
-
 /// `$ cargo test`, or `Read src/lib.rs`, on one line however many it has.
 fn work_text(entry: &Entry) -> String {
     let text = match as_tool(entry) {
@@ -649,86 +592,29 @@ fn work_text(entry: &Entry) -> String {
         .collect()
 }
 
-/// What the Agent says a command is for, when it said more than the command.
-fn purpose(entry: &Entry) -> Option<&str> {
-    let tool = as_tool(entry).filter(|tool| tool.category == ToolCategory::Run)?;
-    let title = tool.title.trim();
-    let told = title.trim_end_matches('…');
-    (!told.is_empty() && !tool.input.contains(told)).then_some(title)
-}
-
-/// What the icon of a shared row says: what most wants a look among its steps. A failed one
-/// is counted beside it, since the Agent went on.
-fn group_status(entries: &[&Entry]) -> EntryStatus {
-    [
-        EntryStatus::Running,
-        EntryStatus::Unknown,
-        EntryStatus::Interrupted,
-    ]
-    .into_iter()
-    .find(|status| entries.iter().any(|entry| entry.status == *status))
-    .unwrap_or(EntryStatus::Completed)
-}
-
-/// What the steps of a shared row were, or are while the Agent is `at_work` on them, each
-/// sort once, in the order they came.
-fn group_text(entries: &[&Entry], at_work: bool) -> String {
-    #[derive(PartialEq)]
-    enum Sort<'a> {
-        Thought,
-        Todo,
-        Run,
-        Read,
-        Search,
-        Fetch,
-        Call(&'a str),
-    }
-    if let [entry] = entries
-        && at_work
-        && let Some(purpose) = purpose(entry)
-    {
-        return purpose.to_owned();
-    }
-    let mut sorts: Vec<(Sort, usize)> = Vec::new();
-    for entry in entries {
-        let sort = match &entry.content {
-            EntryContent::Thought { .. } => Sort::Thought,
-            EntryContent::Todo(_) => Sort::Todo,
-            EntryContent::Tool(tool) => match tool.category {
-                ToolCategory::Run => Sort::Run,
-                ToolCategory::Read => Sort::Read,
-                ToolCategory::Search => Sort::Search,
-                ToolCategory::Fetch => Sort::Fetch,
-                _ => Sort::Call(&tool.name),
-            },
-            _ => continue,
-        };
-        match sorts.iter_mut().find(|(known, _)| *known == sort) {
-            Some((_, count)) => *count += 1,
-            None => sorts.push((sort, 1)),
-        }
-    }
-    let texts = sorts.into_iter().map(|(sort, count)| match (sort, count) {
-        (Sort::Thought, _) => t!("chat.group.thought"),
-        (Sort::Todo, _) => t!("chat.group.todo"),
-        (Sort::Run, 1) if at_work => t!("chat.group.now.run.one", count = 1),
-        (Sort::Run, count) if at_work => t!("chat.group.now.run.other", count = count),
-        (Sort::Run, 1) => t!("chat.group.run.one", count = 1),
-        (Sort::Run, count) => t!("chat.group.run.other", count = count),
-        (Sort::Read, 1) if at_work => t!("chat.group.now.read.one", count = 1),
-        (Sort::Read, count) if at_work => t!("chat.group.now.read.other", count = count),
-        (Sort::Read, 1) => t!("chat.group.read.one", count = 1),
-        (Sort::Read, count) => t!("chat.group.read.other", count = count),
-        (Sort::Search, _) if at_work => t!("chat.group.now.search"),
-        (Sort::Search, 1) => t!("chat.group.search.one"),
-        (Sort::Search, count) => t!("chat.group.search.other", count = count),
-        (Sort::Fetch, 1) if at_work => t!("chat.group.now.fetch.one", count = 1),
-        (Sort::Fetch, count) if at_work => t!("chat.group.now.fetch.other", count = count),
-        (Sort::Fetch, 1) => t!("chat.group.fetch.one", count = 1),
-        (Sort::Fetch, count) => t!("chat.group.fetch.other", count = count),
-        (Sort::Call(name), _) if at_work => t!("chat.group.now.call", name = name),
-        (Sort::Call(name), 1) => t!("chat.group.call.one", name = name),
-        (Sort::Call(name), count) => t!("chat.group.call.other", name = name, count = count),
+/// What the steps of a shared row were, or are while the Agent is `at_work` on them.
+fn counts_text(counts: &[(StepSort, usize)], at_work: bool) -> String {
+    let texts = counts.iter().map(|&(sort, count)| match (sort, count) {
+        (StepSort::Thought, _) => t!("chat.group.thought"),
+        (StepSort::Todo, _) => t!("chat.group.todo"),
+        (StepSort::Run, 1) if at_work => t!("chat.group.now.run.one", count = 1),
+        (StepSort::Run, _) if at_work => t!("chat.group.now.run.other", count = count),
+        (StepSort::Run, 1) => t!("chat.group.run.one", count = 1),
+        (StepSort::Run, _) => t!("chat.group.run.other", count = count),
+        (StepSort::Read, 1) if at_work => t!("chat.group.now.read.one", count = 1),
+        (StepSort::Read, _) if at_work => t!("chat.group.now.read.other", count = count),
+        (StepSort::Read, 1) => t!("chat.group.read.one", count = 1),
+        (StepSort::Read, _) => t!("chat.group.read.other", count = count),
+        (StepSort::Search, _) if at_work => t!("chat.group.now.search"),
+        (StepSort::Search, 1) => t!("chat.group.search.one"),
+        (StepSort::Search, _) => t!("chat.group.search.other", count = count),
+        (StepSort::Fetch, 1) if at_work => t!("chat.group.now.fetch.one", count = 1),
+        (StepSort::Fetch, _) if at_work => t!("chat.group.now.fetch.other", count = count),
+        (StepSort::Fetch, 1) => t!("chat.group.fetch.one", count = 1),
+        (StepSort::Fetch, _) => t!("chat.group.fetch.other", count = count),
+        (StepSort::Call(name), _) if at_work => t!("chat.group.now.call", name = name),
+        (StepSort::Call(name), 1) => t!("chat.group.call.one", name = name),
+        (StepSort::Call(name), _) => t!("chat.group.call.other", name = name, count = count),
     });
     texts.collect::<Vec<_>>().join(" · ")
 }
@@ -816,7 +702,8 @@ fn without_escapes(text: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
-    use super::{group_status, group_text, without_escapes, work_text};
+    use super::{counts_text, without_escapes, work_text};
+    use condr_client::chat::{StepsLine, steps_line};
     use condr_core::chat::{Entry, EntryContent, EntryId, EntryStatus, ToolCall, ToolCategory};
 
     fn entry(content: EntryContent) -> Entry {
@@ -847,6 +734,18 @@ mod tests {
         }))
     }
 
+    /// What a row of `entries` says after its mark.
+    fn text(entries: &[&Entry], at_work: bool) -> String {
+        match steps_line(entries, at_work) {
+            Some(StepsLine::Group {
+                purpose: Some(purpose),
+                ..
+            }) => purpose.to_owned(),
+            Some(StepsLine::Group { counts, .. }) => counts_text(&counts, at_work),
+            _ => panic!("it has a line of its own"),
+        }
+    }
+
     #[test]
     fn a_shared_row_counts_each_sort_of_step_once() {
         let of = |category, name: &str| {
@@ -862,11 +761,11 @@ mod tests {
         let call = of(ToolCategory::Other, "Skill");
         let entries = [&run, &read, &run, &search, &read, &call];
         assert_eq!(
-            group_text(&entries, false),
+            text(&entries, false),
             "Ran 2 commands · Read 2 files · Searched once · Called Skill"
         );
         assert_eq!(
-            group_text(&entries, true),
+            text(&entries, true),
             "Running 2 commands · Reading 2 files · Searching · Calling Skill"
         );
     }
@@ -882,28 +781,12 @@ mod tests {
             entry
         };
         let told = run("Run the tests");
-        assert_eq!(group_text(&[&told], true), "Run the tests");
-        assert_eq!(group_text(&[&told, &told], true), "Running 2 commands");
+        assert_eq!(text(&[&told], true), "Run the tests");
+        assert_eq!(text(&[&told, &told], true), "Running 2 commands");
         for title in ["cargo test…", ""] {
-            assert_eq!(group_text(&[&run(title)], true), "Running 1 command");
+            assert_eq!(text(&[&run(title)], true), "Running 1 command");
         }
         assert_eq!(work_text(&told), "$ cargo test \\   -p condr");
-    }
-
-    #[test]
-    fn a_shared_row_says_of_its_steps_what_most_wants_a_look() {
-        let of = |statuses: [EntryStatus; 2]| {
-            let [one, two] = statuses.map(|status| Entry {
-                status,
-                ..tool(ToolCategory::Read)
-            });
-            group_status(&[&one, &two])
-        };
-        use EntryStatus::{Completed, Failed, Interrupted, Running, Unknown};
-        assert_eq!(of([Completed, Failed]), Completed);
-        assert_eq!(of([Completed, Interrupted]), Interrupted);
-        assert_eq!(of([Interrupted, Unknown]), Unknown);
-        assert_eq!(of([Unknown, Running]), Running);
     }
 
     #[test]

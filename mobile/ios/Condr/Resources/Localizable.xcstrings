@@ -211,34 +211,6 @@
         }
       }
     },
-    "%@ · ^[%lld step](inflect: true)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · ^[%2$lld step](inflect: true)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · %2$lldステップ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用时 %1$@ · %2$lld 步"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "耗時 %1$@ · %2$lld 個步驟"
-          }
-        }
-      }
-    },
     "%@, %lld added, %lld deleted" : {
       "localizations" : {
         "en" : {
@@ -369,28 +341,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 個檔案有變更"
-          }
-        }
-      }
-    },
-    "^[%lld step](inflect: true)" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lldステップ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 步"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 個步驟"
           }
         }
       }
@@ -857,28 +807,6 @@
         }
       }
     },
-    "Answering" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回答中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在回答"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在回答"
-          }
-        }
-      }
-    },
     "Approve" : {
       "localizations" : {
         "ja" : {
@@ -1028,35 +956,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上一題"
-          }
-        }
-      }
-    },
-    "chat.working" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Working"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "処理中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在处理"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在處理"
           }
         }
       }
@@ -1751,28 +1650,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "結束代碼 %lld"
-          }
-        }
-      }
-    },
-    "Fetch" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取得"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "获取"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "擷取"
           }
         }
       }
@@ -3181,28 +3058,6 @@
         }
       }
     },
-    "Read" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "読み取り"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "读取"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "讀取"
-          }
-        }
-      }
-    },
     "Request" : {
       "localizations" : {
         "ja" : {
@@ -3243,50 +3098,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重試"
-          }
-        }
-      }
-    },
-    "Run" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "実行"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "运行"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "執行"
-          }
-        }
-      }
-    },
-    "Search" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "検索"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜尋"
           }
         }
       }
@@ -3599,7 +3410,7 @@
         }
       }
     },
-    "Subagent" : {
+    "Subagents" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -3837,28 +3648,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法載入完整內容"
-          }
-        }
-      }
-    },
-    "Thinking" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考中"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在思考"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在思考"
           }
         }
       }
@@ -4123,28 +3912,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這一輪沒有完成"
-          }
-        }
-      }
-    },
-    "Thought" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "思考"
           }
         }
       }
@@ -4798,6 +4565,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Needs you"
+          }
+        }
+      }
+    },
+    "%lld steps failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld failed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld件失敗"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 步失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 步失敗"
           }
         }
       }

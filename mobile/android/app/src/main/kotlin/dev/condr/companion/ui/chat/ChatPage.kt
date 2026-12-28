@@ -96,8 +96,13 @@ const val FOOT_SHARE = 0.72f
 
 /** Which sheet stands over the page, a rotation later too. */
 private sealed interface Sheet : java.io.Serializable {
-  /** None for the subagents that still work after their Turn. */
-  data class Steps(val turn: String?) : Sheet
+  /** The steps of a row. */
+  data class Steps(val row: String) : Sheet
+
+  data class Step(val id: String) : Sheet
+
+  /** The to-dos, and the subagents at work. */
+  data object Now : Sheet
 
   data class Runs(val at: RunsWith?) : Sheet
 
@@ -252,7 +257,9 @@ private fun ColumnScope.ChatBody(
   var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
 
   when (val open = sheet) {
-    is Sheet.Steps -> StepsSheet(chat, open.turn) { sheet = null }
+    is Sheet.Steps -> StepsSheet(chat, { sheet = null }) { Steps(chat, open.row, it) }
+    is Sheet.Step -> StepsSheet(chat, { sheet = null }, open.id) {}
+    is Sheet.Now -> StepsSheet(chat, { sheet = null }) { Now(chat, it) }
     is Sheet.Runs -> RunsWithSheet(chat, agent, open.at) { sheet = null }
     is Sheet.Add ->
       AddSheet(
@@ -308,7 +315,8 @@ private fun ColumnScope.ChatBody(
         ConversationList(
           chat,
           label,
-          steps = remember(chat) { { turn -> sheet = Sheet.Steps(turn) } },
+          steps = remember(chat) { { row -> sheet = Sheet.Steps(row) } },
+          step = remember(chat) { { id -> sheet = Sheet.Step(id) } },
           file =
             remember(chat) { { turn, file -> path.add(DeviceRoute.ChatFile(ref, turn, file)) } },
           select = remember(chat) { { row -> path.add(DeviceRoute.ChatText(ref, row)) } },
@@ -351,8 +359,8 @@ private fun ColumnScope.ChatBody(
         .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
     ) {
       problems()
-      if (!squeezed && now != null && (now.turn != null || now.subagents.isNotEmpty()))
-        NowLine(now) { sheet = Sheet.Steps(now.turn?.id) }
+      if (!squeezed && now != null && (now.todo.isNotEmpty() || now.subagents.isNotEmpty()))
+        NowTags(now) { sheet = Sheet.Now }
       if (!squeezed) QueueBox(chat, label)
       if (request != null && !chat.goesBack)
         RequestBar(request, more, label) {

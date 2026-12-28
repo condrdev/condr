@@ -90,7 +90,7 @@ class ChatRowsTest {
         queue,
         null,
         null,
-        emptyList(),
+        false,
       )
 
     override fun loadEarlier() {
@@ -129,7 +129,7 @@ class ChatRowsTest {
         empty = false,
         earlier = earlier,
         phase = ChatPhase.Ready,
-        turn = null,
+        running = false,
         todo = emptyList(),
         subagents = emptyList(),
         mode = null,
@@ -157,7 +157,7 @@ class ChatRowsTest {
   private fun open(
     library: Library,
     content: @Composable (OpenChat) -> Unit = {
-      ConversationList(it, "Claude", {}, { _, _ -> }, {}, Modifier.fillMaxSize())
+      ConversationList(it, "Claude", {}, {}, { _, _ -> }, {}, Modifier.fillMaxSize())
     },
   ): OpenChat {
     lateinit var chat: OpenChat

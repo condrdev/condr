@@ -218,14 +218,6 @@
     <string name="marker_failed">Failed</string>
     <string name="message_unconfirmed">Unconfirmed</string>
     <string name="message_resend">Send again</string>
-    <plurals name="steps">
-        <item quantity="one">%1$d step</item>
-        <item quantity="other">%1$d steps</item>
-    </plurals>
-    <plurals name="steps_timed">
-        <item quantity="one">%1$s · %2$d step</item>
-        <item quantity="other">%1$s · %2$d steps</item>
-    </plurals>
     <plurals name="files_changed">
         <item quantity="one">%1$d file changed</item>
         <item quantity="other">%1$d files changed</item>
@@ -235,19 +227,11 @@
     <string name="turn_server_restarted">The Condr Server restarted</string>
     <string name="turn_unknown">This turn ended without a known result</string>
     <string name="go_to_end">Go to the end</string>
-    <string name="working_on_it">Working</string>
-    <string name="answering">Answering</string>
+    <string name="steps">Steps</string>
+    <string name="group_failed">%1$d failed</string>
     <string name="step_exit">exit %1$d</string>
     <string name="step_failed">Failed</string>
-    <string name="step_thinking">Thinking</string>
-    <string name="step_thought">Thought</string>
     <string name="step_todo">To-dos</string>
-    <string name="step_read">Read</string>
-    <string name="step_edit">Edit</string>
-    <string name="step_run">Run</string>
-    <string name="step_search">Search</string>
-    <string name="step_fetch">Fetch</string>
-    <string name="step_subagent">Subagent</string>
     <string name="step_answer">Answer</string>
     <string name="step_question">Question</string>
     <string name="step_permission">Permission request</string>

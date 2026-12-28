@@ -719,14 +719,14 @@ fn a_row_that_is_opened_stays_where_it_is() {
     sample.answer("They pass.");
     let chat = show(window, &view, pane, &sample);
 
-    let fold = window.debug_bounds("chat-fold").unwrap();
-    assert!(!shows(window, "chat-step"));
-    click(window, "chat-fold");
+    let step = window.debug_bounds("chat-step").unwrap();
+    assert!(!shows(window, "chat-part"));
+    click(window, "chat-step");
     settle(window, &chat);
-    assert!(shows(window, "chat-step"));
+    assert!(shows(window, "chat-part"));
     assert_eq!(
-        window.debug_bounds("chat-fold").unwrap().origin,
-        fold.origin
+        window.debug_bounds("chat-step").unwrap().origin,
+        step.origin
     );
 }
 

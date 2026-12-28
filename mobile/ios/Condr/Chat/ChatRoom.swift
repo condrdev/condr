@@ -5,8 +5,8 @@ import UIKit
 /// A row SwiftUI draws: one of the conversation's, or one the app adds to it.
 nonisolated enum ChatLine: Hashable, Sendable {
     case row(ChatRowContent)
-    /// Copy and the time, under the last answer of a Turn that ended.
-    case foot(answer: String, at: UInt64?)
+    /// Copy, how long its Turn took and when it ended, under the answer that ended it.
+    case foot(answer: String, ChatFoot)
     /// What there is before the first row.
     case earlier(ChatEarlier)
     /// Why that did not come.
@@ -21,7 +21,8 @@ nonisolated enum ChatLine: Hashable, Sendable {
     var sizing: AnyHashable {
         switch self {
         case .foot: "foot"
-        case .row(.steps): "steps"
+        case .row(.steps(_, _, _, _, nil, _)): "steps"
+        case .row(.running): "running"
         case .step: "step"
         default: self
         }
@@ -55,7 +56,7 @@ actor ChatReader {
             items: conversation(order, rows, texts: texts, now: now, notLoaded: notLoaded),
             forks: Set(
                 rows.compactMap { id, content in
-                    if case .answer(_, _, _, true) = content { id } else { nil }
+                    if case .answer(_, _, _, let foot?) = content, foot.forks { id } else { nil }
                 }), changes: changes)
     }
 
@@ -70,7 +71,7 @@ actor ChatReader {
             guard case .answer(let blocks, _, _, _) = rows[growth.id] else { continue }
             let grown = Array(blocks.prefix(Int(growth.keep))) + growth.blocks
             rows[growth.id] = .answer(
-                blocks: grown, running: growth.running, cut: growth.cut, forks: growth.forks)
+                blocks: grown, running: growth.running, cut: growth.cut, foot: growth.foot)
             if let was = texts[growth.id] {
                 texts[growth.id] = type.lay(
                     grown, keep: Int(growth.keep), row: growth.id, was: was)
@@ -103,16 +104,12 @@ nonisolated func conversation(
         let line = notLoaded.map(ChatLine.notLoaded) ?? .earlier(earlier)
         items.append(ChatItem(ChatItem.ID(row: "earlier"), gap: 8, line))
     }
-    var ended: UInt64?
-    // Who interrupted a Turn is said in place of its end.
-    var interruptedBy = false
     // An answer's foot stands below the files its Turn changed.
-    var foot: ChatLine?
-    var footed = ""
+    var foot: (row: String, line: ChatLine)?
     func close() {
-        guard let line = foot else { return }
+        guard let ended = foot else { return }
         // Its marks have room of their own around them.
-        items.append(ChatItem(ChatItem.ID(row: footed, block: .max), gap: 0, line))
+        items.append(ChatItem(ChatItem.ID(row: ended.row, block: .max), gap: 0, ended.line))
         foot = nil
     }
     /// What the row above leaves free below it, being as tall as a finger needs.
@@ -124,8 +121,8 @@ nonisolated func conversation(
     }
     for id in order {
         guard let content = rows[id] else { continue }
-        switch content {
-        case .answer(_, let running, let cut, _):
+        if case .files = content {} else { close() }
+        if case .answer(_, _, let cut, let end) = content {
             let first = items.count
             let gap = 14 - spare()
             items += texts[id]?.items ?? []
@@ -136,29 +133,18 @@ nonisolated func conversation(
                         ChatItem.ID(row: id, block: .max, part: 1), gap: 10,
                         .note(restNotShown(cut))))
             }
-            foot = running ? nil : .foot(answer: id, at: ended)
-            footed = id
+            foot = end.map { (id, .foot(answer: id, $0)) }
             continue
-        case .files: break
-        // What its Turn still had to do makes an answer before it no last one.
-        case .message(_, _, _, _, true, _, _, _): foot = nil
-        case .steps(_, _, _, let endedAt):
-            foot = nil
-            ended = endedAt
-        case .outcome(.interrupted, _, _, _) where interruptedBy: continue
-        default:
-            close()
-            ended = nil
         }
-        interruptedBy = if case .marker(.interrupted, _, _?) = content { true } else { false }
-        var gap: CGFloat = 16
-        if case .message = content { gap = 26 }
-        if case .steps = content { gap = 8 }
-        gap -= spare()
-        items.append(ChatItem(ChatItem.ID(row: id), gap: gap, .row(content)))
+        let gap: CGFloat =
+            switch content {
+            case .message: 26
+            case .steps, .running: 8
+            default: 16
+            }
+        items.append(ChatItem(ChatItem.ID(row: id), gap: gap - spare(), .row(content)))
     }
-    // The Turn under way may still say more.
-    if now?.turn == nil { close() }
+    close()
     if !items.isEmpty { items[0].gap = 8 }
     return items
 }
@@ -205,8 +191,8 @@ final class ChatRoom {
     /// A field has the keyboard: what is typed next is meant for that.
     @ObservationIgnored var typing = false
     private(set) var offer: ChatOffer?
-    /// Counts the changes to each Turn's steps, for a page that shows them.
-    private(set) var steps: [String: Int] = [:]
+    /// Counts the changes to steps, for a page that shows some.
+    private(set) var steps = 0
     /// The Requests the Server was asked to take an answer to, until it did.
     private(set) var answering: Set<String> = []
     /// Why the whole of a Request did not come.
@@ -301,9 +287,9 @@ final class ChatRoom {
             forms = forms.filter { waiting.contains($0.key) }
             for request in requests where !request.whole { fetchWhole(request.id) }
         }
-        for turn in changes.steps { steps[turn, default: 0] += 1 }
+        if changes.steps { steps += 1 }
         // Not for text that grows.
-        if changes.order != nil || !changes.rows.isEmpty || !changes.steps.isEmpty {
+        if changes.order != nil || !changes.rows.isEmpty || changes.steps {
             writer.lookAgain()
         }
     }

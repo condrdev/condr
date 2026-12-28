@@ -11,7 +11,7 @@ use condr_core::chat::{
     RequestContent,
 };
 use condr_core::protocol::Failure;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 /// What one open Chat has; taken after the Companion's state, never before.
@@ -47,7 +47,7 @@ pub(super) struct Content {
 struct Changed {
     rows: bool,
     entries: HashSet<EntryId>,
-    steps: BTreeSet<String>,
+    steps: bool,
     requests: bool,
     offer: bool,
 }
@@ -190,16 +190,10 @@ impl Content {
                 EntryContent::Request(_) => self.changed.requests = true,
                 _ => {}
             }
-            if (regroup || !matches!(entry.content, EntryContent::Answer { .. }))
-                && let Some(turn) = &entry.turn
-            {
-                self.changed.steps.insert(turn.to_string());
-            }
+            // An answer that grows is no step.
+            self.changed.steps |= regroup || !matches!(entry.content, EntryContent::Answer { .. });
             self.changed.entries.insert(id);
         }
-        self.changed
-            .steps
-            .extend(changes.turns.iter().map(ToString::to_string));
         self.changed.requests |= requests != self.model.state().requests;
         self.changed.offer |= changes.offer;
         self.ended = None;
@@ -272,7 +266,7 @@ impl Content {
             }
             let content = match &row.content {
                 RowContent::Made(content) => content.clone(),
-                RowContent::Entry { id, editing, forks } => {
+                RowContent::Entry { id, editing, foot } => {
                     let Some(entry) = self.model.entry(id) else {
                         continue;
                     };
@@ -286,7 +280,7 @@ impl Content {
                                 blocks,
                                 running,
                                 cut: entry.cut,
-                                forks: *forks,
+                                foot: *foot,
                             });
                             continue;
                         }
@@ -294,7 +288,7 @@ impl Content {
                             blocks: answer.take_all(),
                             running,
                             cut: entry.cut,
-                            forks: *forks,
+                            foot: *foot,
                         },
                         None => rows::entry_row(entry, *editing),
                     }
@@ -321,9 +315,7 @@ impl Content {
         if std::mem::take(&mut self.changed.offer) {
             taken.offer = Some(self.model.offer().into());
         }
-        taken.steps = std::mem::take(&mut self.changed.steps)
-            .into_iter()
-            .collect();
+        taken.steps = std::mem::take(&mut self.changed.steps);
         taken
     }
 
@@ -337,7 +329,7 @@ impl Content {
             empty: state.empty,
             earlier: rows::earlier(&self.model),
             phase: (&state.phase).into(),
-            turn: rows::turn(&self.model),
+            running: state.turn.is_some(),
             todo: todo(&state.todo),
             subagents: state
                 .subagents

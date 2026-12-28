@@ -15,7 +15,7 @@ struct ChatLineView: View {
         Group {
             switch line {
             case .row(let content): row(content)
-            case .foot(let answer, let at): foot(answer, at)
+            case .foot(let answer, let end): foot(answer, end)
             case .earlier(let earlier): self.earlier(earlier)
             case .notLoaded(let reason):
                 Notice(
@@ -43,29 +43,25 @@ struct ChatLineView: View {
                 room: room,
                 again: message.map { id in { room?.sendAgain(id) } }, all: { open(.text(id)) })
         case .answer: EmptyView()
-        case .steps(let turn, let count, let startedAt, let endedAt):
+        case .steps(let line, let atWork, let status, let waits, let now, let only):
             Button {
-                open(.steps(turn))
+                open(only.map { .step($0) } ?? .steps(id))
             } label: {
-                HStack(spacing: 5) {
-                    stepsTitle(count: count, took: duration(startedAt, endedAt))
-                    Image(systemName: "chevron.right").imageScale(.small)
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(minHeight: 44)
-                .contentShape(.rect)
+                StepsRow(line: line, atWork: atWork, status: status, waits: waits, now: now)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("steps")
+        case .running(let startedAt, let held):
+            RunningRow(from: startedAt, held: held)
         case .files(let turn, let files, let added, let deleted):
             FilesCard(files: files, added: added, deleted: deleted) {
                 open(.files(turn, files))
             } each: {
                 open(.file(turn, $0))
             }
-        case .outcome(let outcome, let detail, let cutByRestart, let goesOn):
-            self.outcome(outcome, detail, cutByRestart, goesOn)
+        case .outcome(
+            let outcome, let by, let took, let detail, let cutByRestart, let goesOn):
+            self.outcome(outcome, by?.title, took, detail, cutByRestart, goesOn)
         case .marker(let kind, let text, let by):
             Divided(text: marker(kind, text, by?.title))
         case .unsupported(let summary):
@@ -82,14 +78,14 @@ struct ChatLineView: View {
 
     // MARK: Its parts
 
-    private func foot(_ answer: String, _ at: UInt64?) -> some View {
+    private func foot(_ answer: String, _ end: ChatFoot) -> some View {
         HStack(spacing: 0) {
             CopyButton { room?.chat.text(row: answer) }
                 .buttonStyle(FootStyle())
             Menu {
                 Button("Copy", systemImage: "doc.on.doc") { room?.copy(answer) }
                 Button("Select Text", systemImage: "text.cursor") { open(.text(answer)) }
-                if room?.forks.contains(answer) == true {
+                if end.forks {
                     Button("Fork from Here", systemImage: "arrow.triangle.branch") { fork(answer) }
                 }
             } label: {
@@ -97,7 +93,11 @@ struct ChatLineView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("More")
-            if let at { Text(moment(at)).font(.caption) }
+            let end = [end.took.map(duration), end.endedAt.map(moment)].compactMap(\.self)
+            if !end.isEmpty {
+                Text(verbatim: end.joined(separator: " · ")).font(.caption)
+                    .accessibilityIdentifier("turnEnd")
+            }
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
@@ -146,24 +146,31 @@ struct ChatLineView: View {
 
     @ViewBuilder
     private func outcome(
-        _ outcome: TurnOutcome, _ detail: String?, _ cutByRestart: Bool, _ goesOn: Bool
+        _ outcome: TurnOutcome, _ name: String?, _ took: UInt64?, _ detail: String?,
+        _ cutByRestart: Bool, _ goesOn: Bool
     ) -> some View {
+        let timed = { (title: String) in
+            [title, took.map(duration)].compactMap(\.self).joined(separator: " · ")
+        }
         switch outcome {
-        case .interrupted: Divided(text: localized("Interrupted"))
+        case .interrupted:
+            Divided(
+                text: timed(
+                    name.map { localized("Interrupted by \($0)") } ?? localized("Interrupted")))
         case .failed:
             Notice(
-                title: localized("This turn failed"), detail: detail, tint: .red,
+                title: timed(localized("This turn failed")), detail: detail, tint: .red,
                 action: goesOn ? "Retry" : nil
             ) { room?.goOn() }
         case .lost:
             Notice(
-                title: localized("This turn was cut off"),
+                title: timed(localized("This turn was cut off")),
                 detail: cutByRestart ? localized("The Condr Server restarted") : detail, tint: .red,
                 action: goesOn ? "Continue" : nil
             ) { room?.goOn() }
         case .unknown:
             Notice(
-                title: localized("This turn ended without a known result"), detail: detail,
+                title: timed(localized("This turn ended without a known result")), detail: detail,
                 tint: .red)
         }
     }
@@ -186,16 +193,6 @@ extension View {
     /// Takes taps as far around it as a finger needs, in no more room than it shows in.
     func reaches(_ far: CGFloat = 12) -> some View {
         contentShape(Rectangle().inset(by: -far))
-    }
-}
-
-/// "3m 12s · 7 steps", or as much of it as there is.
-func stepsTitle(count: UInt32, took: String?) -> Text {
-    switch (took, count) {
-    case (let took?, 0): Text(verbatim: took)
-    case (let took?, _): Text("\(took) · ^[\(Int(count)) step](inflect: true)")
-    case (nil, 0): Text("To-dos")
-    case (nil, _): Text("^[\(Int(count)) step](inflect: true)")
     }
 }
 
@@ -537,44 +534,145 @@ struct CopyButton: View {
 
 // MARK: - Steps
 
-/// One thing the Agent did, on one line.
-struct StepRow: View {
-    let step: ChatStep
+/// What the Agent did between two things it said, on one line, or does: then what the present
+/// step works on is under it, on two at most.
+private struct StepsRow: View {
+    let line: ChatStepsLine
+    let atWork: Bool
+    let status: ChatStepStatus
+    let waits: Bool
+    let now: ChatWork?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                switch line {
+                case .step(let step): StepRow(step: step, waits: waits, fills: false)
+                case .group(let kind, let purpose, let counts, let failed):
+                    HStack(spacing: 10) {
+                        StepMark(symbol: status.symbol ?? kind.symbol, status: status, waits: waits)
+                        Text(verbatim: purpose ?? counts.words(atWork: atWork))
+                            .foregroundStyle(atWork ? .primary : .secondary)
+                        if failed > 0 {
+                            Text("\(Int(failed)) steps failed").font(.footnote).foregroundStyle(
+                                .red)
+                        }
+                    }
+                    .frame(minHeight: 30)
+                }
+                Image(systemName: "chevron.right").imageScale(.small).font(.footnote)
+                    .foregroundStyle(.tertiary)
+            }
+            .lineLimit(1)
+            if let now {
+                Text(verbatim: now.words)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .padding(.leading, 30)
+            }
+        }
+        .font(.subheadline)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The Turn under way, and how long it has been.
+private struct RunningRow: View {
+    let from: UInt64?
+    /// A Request holds it up.
+    let held: Bool
 
     var body: some View {
         HStack(spacing: 10) {
             Group {
-                if step.status == .running, step.answer == nil {
-                    ProgressView().controlSize(.mini)
+                if held {
+                    Image(systemName: "clock")
                 } else {
-                    Image(systemName: step.symbol)
-                        .foregroundStyle(step.status == .failed ? .red : .secondary)
+                    StatusGlyph(status: .working, size: 7)
                 }
             }
             .frame(width: 20)
+            if let from { RunningTime(from: from) }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+        .frame(minHeight: 30)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("running")
+    }
+}
+
+/// What a step was, or that it goes on or waits for an answer.
+private struct StepMark: View {
+    let symbol: String
+    let status: ChatStepStatus
+    let waits: Bool
+
+    var body: some View {
+        Group {
+            if waits {
+                Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+            } else if status == .running {
+                StatusGlyph(status: .working, size: 7)
+            } else {
+                Image(systemName: symbol)
+                    .foregroundStyle(status == .failed ? .red : .secondary)
+            }
+        }
+        .frame(width: 20)
+    }
+}
+
+/// One thing the Agent did, on one line.
+struct StepRow: View {
+    let step: ChatStep
+    /// The Agent waits for an answer about it.
+    var waits = false
+    /// As wide as there is room, what came of it at the end.
+    var fills = true
+
+    var body: some View {
+        HStack(spacing: 10) {
+            StepMark(
+                symbol: step.symbol, status: step.answer == nil ? step.status : .completed,
+                waits: waits)
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text(verbatim: step.verb).foregroundStyle(.secondary).layoutPriority(1)
                 Text(verbatim: target)
+                    .foregroundStyle(fills ? .primary : .secondary)
                     .font(step.targetsCode ? .system(.footnote, design: .monospaced) : .subheadline)
                     .truncationMode(step.kind == .read || step.kind == .edit ? .middle : .tail)
             }
             .lineLimit(1)
-            Spacer(minLength: 6)
-            HStack(spacing: 7) {
-                Stat(added: step.added, deleted: step.deleted)
-                if let code = step.exitCode, code != 0 {
-                    Text("exit \(Int(code))").foregroundStyle(.red)
-                } else if step.status == .failed {
-                    Text(.chatFailed).foregroundStyle(.red)
+            if fills { Spacer(minLength: 6) }
+            if hasEnd {
+                HStack(spacing: 7) {
+                    Stat(added: step.added, deleted: step.deleted)
+                    if let code = step.exitCode, code != 0 {
+                        Text("exit \(Int(code))").foregroundStyle(.red)
+                    } else if step.status == .failed {
+                        Text(.chatFailed).foregroundStyle(.red)
+                    }
+                    if let took = step.took { Text(verbatim: took).foregroundStyle(.secondary) }
                 }
-                if let took = step.took { Text(verbatim: took).foregroundStyle(.secondary) }
+                .font(.footnote)
+                .monospacedDigit()
             }
-            .font(.footnote)
-            .monospacedDigit()
         }
         .font(.subheadline)
         .frame(minHeight: 30)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Nothing at the end takes no room there.
+    private var hasEnd: Bool {
+        step.added + step.deleted > 0 || step.exitCode ?? 0 != 0 || step.status == .failed
+            || step.took != nil
     }
 
     private var target: String {

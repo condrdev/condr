@@ -18,7 +18,7 @@ class Conversation(val rows: List<ChatRow> = emptyList()) {
       known[growth.id] =
         ChatRow(
           growth.id,
-          ChatRowContent.Answer(blocks, growth.running, growth.cut, growth.forks),
+          ChatRowContent.Answer(blocks, growth.running, growth.cut, growth.foot),
         )
     }
     return Conversation((changes.order ?: rows.map { it.id }).mapNotNull(known::get))

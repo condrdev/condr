@@ -26,8 +26,8 @@ import uniffi.condr_mobile.ChatQuestion
 import uniffi.condr_mobile.ChatQueue
 import uniffi.condr_mobile.ChatQueued
 import uniffi.condr_mobile.ChatRequest
+import uniffi.condr_mobile.ChatStep
 import uniffi.condr_mobile.ChatStepContent
-import uniffi.condr_mobile.ChatSteps
 import uniffi.condr_mobile.MobileException
 
 /** How often the connection may drop an attachment before the person is asked. */
@@ -118,7 +118,7 @@ class OpenChat(
     if (said.order != null || said.rows.isNotEmpty() || said.queue != null) writing.moved()
     said.requests?.let { requests = it.sortedByDescending { request -> request.blocking } }
     said.offer?.let { offer = it }
-    if (said.steps.isNotEmpty()) stepsRevision += 1
+    if (said.steps) stepsRevision += 1
     said.now?.let {
       if (now?.updating != false && !it.updating) catchUps += 1
       now = it
@@ -189,7 +189,7 @@ class OpenChat(
 
   private fun send(parts: List<ChatPart>, steer: Boolean) {
     if (parts.isEmpty()) return
-    val waits = now?.turn != null || queue?.messages?.isNotEmpty() == true
+    val waits = now?.running == true || queue?.messages?.isNotEmpty() == true
     val message = writing.sends(parts, queues = waits && !steer)
     sendings += 1
     moving {
@@ -318,7 +318,8 @@ class OpenChat(
     }
   }
 
-  suspend fun steps(turn: String): ChatSteps? = withContext(reading) { chat.steps(turn) }
+  /** Those of a row. */
+  suspend fun steps(row: String): List<ChatStep> = withContext(reading) { chat.steps(row) }
 
   suspend fun step(id: String): ChatStepContent? = withContext(reading) { chat.step(id) }
 

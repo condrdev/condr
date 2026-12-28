@@ -85,6 +85,12 @@ fn user() -> EntryContent {
     })
 }
 
+fn answer() -> EntryContent {
+    EntryContent::Answer {
+        text: "It is there.".into(),
+    }
+}
+
 fn marker(kind: MarkerKind) -> EntryContent {
     EntryContent::Marker(Marker {
         kind,
@@ -181,7 +187,76 @@ fn entries_stand_by_turn_whatever_came_between() {
     let by_turn = model.by_turn();
     let running: Vec<bool> = by_turn.groups.iter().map(|group| group.running).collect();
     assert_eq!(running, [false, false, false, false, true]);
-    assert_eq!(by_turn.groups[1].steps(), 2);
+}
+
+/// Each row's Entries, and which the Agent is at.
+fn runs(model: &ChatModel) -> Vec<String> {
+    let by_turn = model.by_turn();
+    let runs = by_turn.groups.iter().flat_map(|group| by_turn.runs(group));
+    runs.map(|run| {
+        let ids: Vec<&str> = run.entries.iter().map(|entry| entry.id.as_str()).collect();
+        let at_work = if run.at_work { " at work" } else { "" };
+        format!("{}{at_work}", ids.join("+"))
+    })
+    .collect()
+}
+
+/// A Turn's rows are the same while it runs and once it has ended, what it said on the way
+/// to its answer among them.
+#[test]
+fn what_was_done_between_two_things_said_shares_a_row() {
+    let of = |outcome| {
+        Told::default()
+            .turn("t", outcome)
+            .entry("ask", Some("t"), user())
+            .entry("read", Some("t"), tool(ToolCategory::Read, &[]))
+            .entry("mode", None, marker(MarkerKind::ModeChanged))
+            .entry("grep", Some("t"), tool(ToolCategory::Search, &[]))
+            .entry("run", Some("t"), tool(ToolCategory::Run, &[]))
+            .entry("says", Some("t"), answer())
+            .entry("edit", Some("t"), tool(ToolCategory::Edit, &[]))
+            .entry(
+                "waits",
+                Some("t"),
+                EntryContent::Request(request(RequestState::Waiting, true)),
+            )
+            .entry("test", Some("t"), tool(ToolCategory::Run, &[]))
+            .entry("cut", Some("t"), marker(MarkerKind::Interrupted))
+            .model()
+    };
+    let rows = ["ask", "read", "mode", "grep+run", "says", "edit"];
+    let running = runs(&of(TurnOutcome::Running));
+    assert_eq!(running[..6], rows);
+    assert_eq!(running[6..], ["test", "cut"]);
+    let ended = of(TurnOutcome::Interrupted);
+    assert_eq!(runs(&ended)[..6], rows);
+    assert_eq!(runs(&ended)[6..], ["test"], "its outcome says the marker");
+
+    let by_turn = ended.by_turn();
+    let of = |entry: Option<&Entry>| entry.map(|entry| entry.id.to_string());
+    assert_eq!(of(by_turn.groups[0].last_answer()).as_deref(), Some("says"));
+    assert_eq!(of(by_turn.groups[0].end_marker()).as_deref(), Some("cut"));
+}
+
+#[test]
+fn a_shared_row_says_of_its_steps_what_most_wants_a_look() {
+    use EntryStatus::{Completed, Failed, Interrupted, Running, Unknown};
+    let read = || tool(ToolCategory::Read, &[]);
+    let model = Told::default()
+        .entry("one", None, read())
+        .entry("two", None, read())
+        .model();
+    let of = |statuses: [EntryStatus; 2]| {
+        let mut entries = model.entries().to_vec();
+        for (entry, status) in entries.iter_mut().zip(statuses) {
+            entry.status = status;
+        }
+        steps_status(&entries.iter().collect::<Vec<_>>())
+    };
+    assert_eq!(of([Completed, Failed]), Completed);
+    assert_eq!(of([Completed, Interrupted]), Interrupted);
+    assert_eq!(of([Interrupted, Unknown]), Unknown);
+    assert_eq!(of([Unknown, Running]), Running);
 }
 
 #[test]

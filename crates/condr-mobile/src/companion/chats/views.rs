@@ -21,8 +21,8 @@ pub struct ChatChanges {
     /// The Requests that wait, oldest first.
     pub requests: Option<Vec<ChatRequest>>,
     pub offer: Option<ChatOffer>,
-    /// The Turns one of whose steps changed, for a drawer that shows them.
-    pub steps: Vec<String>,
+    /// A step changed, for a page that shows one.
+    pub steps: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -41,9 +41,22 @@ pub struct ChatGrowth {
     /// How many bytes the answer had before it was cut.
     pub cut: Option<u64>,
     /// As an answer's own.
+    pub foot: Option<ChatFoot>,
+}
+
+/// What stands under the answer a Turn ended with.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct ChatFoot {
+    /// How long the Turn took, in milliseconds, and when it ended, where its Agent records
+    /// that and no outcome says it.
+    pub took: Option<u64>,
+    pub ended_at: Option<u64>,
+    /// Whether [`super::Chat::fork`] begins another Chat as this one up to here.
     pub forks: bool,
 }
 
+// As `RowContent`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ChatRowContent {
     Message {
@@ -64,16 +77,22 @@ pub enum ChatRowContent {
         blocks: Vec<ChatBlock>,
         running: bool,
         cut: Option<u64>,
-        /// Whether [`super::Chat::fork`] begins another Chat as this one up to here.
-        forks: bool,
+        foot: Option<ChatFoot>,
     },
-    /// An ended Turn's steps, which [`super::Chat::steps`] lists.
+    /// What the Agent did between two things it said, which [`super::Chat::steps`] lists; an
+    /// edit, a subagent and an answered Request have a row each.
     Steps {
-        turn: String,
-        /// Zero when there was only a question or a to-do list.
-        count: u32,
-        started_at: Option<u64>,
-        ended_at: Option<u64>,
+        line: ChatStepsLine,
+        /// The Agent is at it: nothing has come after it yet.
+        at_work: bool,
+        /// Of its steps, what most wants a look.
+        status: ChatStepStatus,
+        /// The Agent waits for an answer about one of them.
+        waits: bool,
+        /// What the present one works on, while the Agent is at it.
+        now: Option<ChatWork>,
+        /// The step there is alone, which [`super::Chat::step`] gives.
+        only: Option<String>,
     },
     /// The files a Turn changed, each shown by [`super::Chat::changed_file`].
     Files {
@@ -82,9 +101,19 @@ pub enum ChatRowContent {
         added: u32,
         deleted: u32,
     },
+    /// The Turn under way.
+    Running {
+        started_at: Option<u64>,
+        /// A Request holds it up.
+        held: bool,
+    },
     /// How a Turn ended that did not complete.
     Outcome {
         outcome: TurnOutcome,
+        /// Who interrupted it, when that was anyone but the user in an app.
+        by: Option<ChatSender>,
+        /// How long it took, in milliseconds.
+        took: Option<u64>,
         detail: Option<String>,
         /// A Server restart cut it off.
         cut_by_restart: bool,
@@ -104,6 +133,38 @@ pub enum ChatRowContent {
     Unsupported { summary: String },
     /// Of a kind this build does not know.
     Unknown { summary: String },
+}
+
+/// How a row of steps is told in one line.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatStepsLine {
+    /// The only one there is to tell of, thoughts aside.
+    Step { step: ChatStep },
+    Group {
+        /// The first's, for the line's mark.
+        kind: ChatStepKind,
+        /// What the Agent says the command at work is for, which stands for the counts.
+        purpose: Option<String>,
+        /// Each sort once, in the order they came.
+        counts: Vec<ChatStepCount>,
+        failed: u32,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatStepCount {
+    /// A thought, a to-do list, a command, a read, a search, a fetch or any other tool.
+    pub kind: ChatStepKind,
+    /// The name of any other tool.
+    pub tool: String,
+    pub count: u32,
+}
+
+/// What a step works on.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatWork {
+    Command { text: String },
+    Step { step: ChatStep },
 }
 
 /// Whether [`super::Chat::send_edited`] takes a message's row.
@@ -286,7 +347,7 @@ pub enum ChatStepKind {
     Fetch,
     Subagent,
     Tool,
-    /// What the Agent said on the way to its last answer.
+    /// What a subagent said.
     Answer,
     Todo,
     Permission,
@@ -322,17 +383,6 @@ pub enum ChatAnswerOutcome {
     Answered,
     /// Its Turn ended, or the Agent took it back.
     Withdrawn,
-}
-
-/// The steps of a Turn, for the drawer.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct ChatSteps {
-    pub running: bool,
-    pub started_at: Option<u64>,
-    pub ended_at: Option<u64>,
-    /// How many thoughts and tool calls there are.
-    pub count: u32,
-    pub steps: Vec<ChatStep>,
 }
 
 /// One step whole, for a page of its own.
@@ -389,8 +439,8 @@ pub struct ChatNow {
     pub empty: bool,
     pub earlier: ChatEarlier,
     pub phase: ChatPhase,
-    /// The Turn under way.
-    pub turn: Option<ChatTurn>,
+    /// A Turn is under way.
+    pub running: bool,
     pub todo: Vec<ChatTodo>,
     pub subagents: Vec<ChatSubagent>,
     /// What it uses, by id among the offer's.
@@ -459,27 +509,6 @@ pub enum ChatProblem {
     HeldElsewhere,
     ConversationGone,
     HandoverFailed,
-}
-
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct ChatTurn {
-    /// What [`super::Chat::steps`] takes.
-    pub id: String,
-    pub started_at: Option<u64>,
-    pub steps: u32,
-    pub doing: ChatDoing,
-}
-
-/// The one line above the composer.
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
-pub enum ChatDoing {
-    /// Nothing has come yet.
-    Working,
-    Thinking,
-    Answering,
-    Step {
-        step: ChatStep,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -865,6 +894,18 @@ impl From<chat::ToolCategory> for ChatStepKind {
     }
 }
 
+impl From<chat::EntryStatus> for ChatStepStatus {
+    fn from(status: chat::EntryStatus) -> Self {
+        match status {
+            chat::EntryStatus::Running => Self::Running,
+            chat::EntryStatus::Completed => Self::Completed,
+            chat::EntryStatus::Failed => Self::Failed,
+            chat::EntryStatus::Interrupted => Self::Interrupted,
+            chat::EntryStatus::Unknown => Self::Unknown,
+        }
+    }
+}
+
 impl From<&Entry> for ChatStep {
     fn from(entry: &Entry) -> Self {
         let mut step = Self {
@@ -872,13 +913,7 @@ impl From<&Entry> for ChatStep {
             kind: ChatStepKind::Unknown,
             tool: String::new(),
             title: entry.summary.clone(),
-            status: match entry.status {
-                chat::EntryStatus::Running => ChatStepStatus::Running,
-                chat::EntryStatus::Completed => ChatStepStatus::Completed,
-                chat::EntryStatus::Failed => ChatStepStatus::Failed,
-                chat::EntryStatus::Interrupted => ChatStepStatus::Interrupted,
-                chat::EntryStatus::Unknown => ChatStepStatus::Unknown,
-            },
+            status: entry.status.into(),
             started_at: entry.at,
             ended_at: entry.ended_at,
             added: 0,
