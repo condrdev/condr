@@ -136,8 +136,7 @@ impl Server {
             .env("CONDR_CONFIG_DIR", root.join("condr"))
             .env("CONDR_DATA_DIR", root.join("condr"))
             .env("CONDR_LOG_DIR", root.join("condr"))
-            // `portable_pty` logs the environment, which may hold the person's keys.
-            .env("CONDR_LOG", "trace,portable_pty=off")
+            .env("CONDR_LOG", "trace")
             .env("PATH", path.unwrap())
             // Antigravity keeps the folders it trusts there.
             .env("HOME", &root)

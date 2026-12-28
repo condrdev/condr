@@ -21,7 +21,7 @@ use tracing_subscriber::layer::Context;
 
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
-use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::filter::{LevelFilter, filter_fn};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{EnvFilter, Layer as _, fmt};
@@ -83,6 +83,7 @@ pub fn init(file_stem: &str) -> Guard {
     };
     let installed = tracing_subscriber::registry()
         .with(filter)
+        .with(without_environment())
         .with(file_layer)
         .with(stderr_layer)
         .with(RecentErrors)
@@ -110,6 +111,17 @@ fn env_filter(directives: Option<&str>) -> (EnvFilter, Option<String>) {
             Err(error) => (EnvFilter::new(DEFAULT_DIRECTIVES), Some(error.to_string())),
         },
     }
+}
+
+/// Drops what no log may hold, whatever `CONDR_LOG` says: on Windows `portable_pty` traces
+/// every variable a Pane starts with, the person's keys among them.
+fn without_environment<S>() -> impl tracing_subscriber::Layer<S>
+where
+    S: tracing::Subscriber,
+{
+    filter_fn(|record| {
+        record.target() != "portable_pty::cmdbuilder" || *record.level() <= tracing::Level::WARN
+    })
 }
 
 fn open_log_file(
@@ -264,6 +276,36 @@ mod tests {
                 "condr_gui::app",
             ]
         );
+    }
+
+    #[test]
+    fn no_filter_logs_the_environment() {
+        let written = std::sync::Arc::new(Mutex::new(Vec::<u8>::new()));
+        struct Writer(std::sync::Arc<Mutex<Vec<u8>>>);
+        impl io::Write for Writer {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        for directives in ["trace", "portable_pty::cmdbuilder=trace", "[client]=trace"] {
+            let writer = written.clone();
+            let subscriber = tracing_subscriber::registry()
+                .with(env_filter(Some(directives)).0)
+                .with(without_environment())
+                .with(fmt::layer().with_writer(move || Writer(writer.clone())));
+            tracing::subscriber::with_default(subscriber, || {
+                let _client = tracing::error_span!("client").entered();
+                tracing::trace!(target: "portable_pty::cmdbuilder", "adding USER env: KEY secret");
+                tracing::warn!(target: "portable_pty::cmdbuilder", "no such directory");
+            });
+        }
+        let written = String::from_utf8(written.lock().unwrap().clone()).unwrap();
+        assert!(!written.contains("secret"), "{written}");
+        assert_eq!(written.matches("no such directory").count(), 3, "{written}");
     }
 
     #[test]
