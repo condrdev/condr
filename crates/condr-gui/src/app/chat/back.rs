@@ -7,6 +7,7 @@ use super::device::BY;
 use super::rows::Row;
 use super::view::ChatView;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
+use crate::widgets::format::message_time;
 use condr_core::chat::{
     Editing, EntryContent, EntryId, MessageId, MessagePart, TurnId, plain_text,
 };
@@ -170,7 +171,8 @@ impl ChatView {
         sending.or_else(|| self.model.replacing()?.replaces.as_ref())
     }
 
-    /// What can be done with a sent message, under it while the pointer is on it.
+    /// When a message was sent and what can be done with it, under it while the pointer is
+    /// on it.
     pub(super) fn render_message_actions(
         &self,
         id: &EntryId,
@@ -182,6 +184,8 @@ impl ChatView {
             return None;
         };
         let text = plain_text(&user.parts);
+        let now = jiff::ZonedDateTime::now();
+        let time = entry.at.and_then(|at| message_time(at, &now));
         let editing = self.model.editing(entry);
         let edit = (editing != Editing::No && self.model.can_write()).then(|| {
             let id = id.clone();
@@ -206,6 +210,14 @@ impl ChatView {
                 .gap_0p5()
                 .invisible()
                 .group_hover(group, |style| style.visible())
+                .children(time.map(|time| {
+                    div()
+                        .debug_selector(|| "chat-message-time".into())
+                        .pr_1()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(time)
+                }))
                 .when(!text.trim().is_empty(), |this| {
                     this.child(
                         Clipboard::new(SharedString::from(format!("chat-copy-{id}")))

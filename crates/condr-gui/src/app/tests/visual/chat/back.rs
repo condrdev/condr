@@ -78,6 +78,7 @@ fn an_edit_puts_aside_what_was_written_and_gives_it_back() {
 
     window.simulate_input("later");
     point_at_message(window);
+    assert!(shows(window, "chat-message-time"));
     click(window, "chat-edit");
     assert!(shows(window, "chat-editing"));
     assert_eq!(in_composer(window, &chat), "Fix the lexer");

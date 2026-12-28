@@ -1,5 +1,5 @@
 //! Text the interface writes for a quantity: how long ago something was, when a commit was
-//! made, and a size in bytes.
+//! made or a message sent, and a size in bytes.
 
 use condr_core::protocol::RelativeAge;
 use jiff::tz::TimeZone;
@@ -66,6 +66,16 @@ pub(crate) fn commit_date(time: i64, now: &ZonedDateTime) -> String {
     at.strftime("%Y/%m/%d %H:%M").to_string()
 }
 
+/// When a Chat's message was sent, `milliseconds` since the Unix epoch: the time of day, after
+/// its date unless that is today.
+pub(crate) fn message_time(milliseconds: u64, now: &ZonedDateTime) -> Option<String> {
+    let at = Timestamp::from_millisecond(milliseconds.try_into().ok()?).ok()?;
+    let at = at.to_zoned_datetime(now.time_zone().clone());
+    let today = at.date() == now.date();
+    let format = if today { "%H:%M" } else { "%Y/%m/%d %H:%M" };
+    Some(at.strftime(format).to_string())
+}
+
 /// A commit's date and time of day apart, for "on 2026/11/25 at 14:25".
 pub(crate) fn commit_day_and_clock(time: i64) -> (String, String) {
     local_time(time, TimeZone::system()).map_or_else(Default::default, |at| {
@@ -83,7 +93,7 @@ pub(crate) fn age(time: i64) -> Cow<'static, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{commit_date, file_size_text};
+    use super::{commit_date, file_size_text, message_time};
     use jiff::civil::date;
     use jiff::tz::TimeZone;
 
@@ -101,6 +111,21 @@ mod tests {
         assert_eq!(ago(61 * 60), "Today 13:24");
         assert_eq!(ago(20 * 60 * 60), "Yesterday 18:25");
         assert_eq!(ago(9 * 24 * 60 * 60), "2026/11/16 14:25");
+    }
+
+    #[test]
+    fn a_message_of_another_day_has_its_date() {
+        let now = date(2026, 11, 25)
+            .at(0, 10, 0, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .unwrap();
+        let ago = |minutes: i64| {
+            let at = now.timestamp().as_millisecond() - minutes * 60_000;
+            message_time(at as u64, &now).unwrap()
+        };
+        assert_eq!(ago(5), "00:05");
+        assert_eq!(ago(15), "2026/11/24 23:55");
+        assert_eq!(message_time(u64::MAX, &now), None);
     }
 
     #[test]
