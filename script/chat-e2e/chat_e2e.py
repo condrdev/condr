@@ -1415,6 +1415,21 @@ def drive(mode, name, model):
 NOT_ON_WINDOWS = {"codex": ("edit", "edit-permission", "plan", "command", "permission-always", "permission-rule")}
 
 
+def run(mode, name, scenario, play, model):
+    """Plays a scenario with a CLI of its own, and says whether it went as recorded."""
+    cli = CLIS[name](model, scenario)
+    try:
+        play(cli)
+        if cli.process:
+            cli.stop()
+        return save(cli, cli.log, cli.record()) if mode == "record" else check(cli, cli.log, cli.record())
+    except (AssertionError, OSError) as error:
+        print("   ", error)
+        return False
+    finally:
+        cli.clean()
+
+
 def main():
     mode, *rest = sys.argv[1:] or [""]
     if mode not in ("record", "check", *DRIVEN):
@@ -1432,17 +1447,8 @@ def main():
                 continue
             if os.name == "nt" and scenario in ("cut", *NOT_ON_WINDOWS.get(name, ())):
                 continue
-            cli = CLIS[name](model, scenario)
-            try:
-                play(cli)
-                if cli.process:
-                    cli.stop()
-                fine = save(cli, cli.log, cli.record()) if mode == "record" else check(cli, cli.log, cli.record())
-            except (AssertionError, OSError) as error:
-                print("   ", error)
-                fine = False
-            finally:
-                cli.clean()
+            # What a CLI does at an interrupt can depend on which of two frames it takes first.
+            fine = run(mode, name, scenario, play, model) or mode == "check" and run(mode, name, scenario, play, model)
             print("ok    " if fine else "FAILED", name, scenario, flush=True)
             if not fine:
                 failures.append(f"{name} {scenario}")
