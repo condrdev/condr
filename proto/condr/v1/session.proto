@@ -158,6 +158,7 @@ enum AgentKind {
   AGENT_KIND_VIBE = 17;
   AGENT_KIND_QODER = 18;
   AGENT_KIND_QODER_CN = 19;
+  AGENT_KIND_MI_MO = 20;
 }
 
 // Unknown decodes to UNKNOWN.

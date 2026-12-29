@@ -35,7 +35,7 @@ The workspace for coding agents, built so they never hang up: the Server and the
 
 ## Capabilities and Constraints
 
-- Supported agent CLIs (assets/agents/): Claude Code, Codex, OpenCode, Pi, OMP, Antigravity, Grok, Cursor, Copilot, Kimi, Qwen Code, Goose, Kilo Code, CodeBuddy, MiniMax, Mistral Vibe, Qoder, and any other terminal program.
+- Supported agent CLIs (assets/agents/): Claude Code, Codex, OpenCode, Pi, OMP, Antigravity, Grok, Cursor, Copilot, Kimi, Qwen Code, Goose, Kilo Code, CodeBuddy, MiniMax, Mistral Vibe, Qoder, MiMo Code, and any other terminal program.
 - Platforms: macOS Apple silicon (.dmg), Windows x86_64 (.exe), Linux x86_64 / arm64 (AppImage); headless Server by `curl -fsSL https://condr.dev/install.sh | sh` or `irm https://condr.dev/install.ps1 | iex`; Companion on the App Store (iOS 26+) and APK (Android 10+), early preview.
 - Version 0.x. The site, the docs and the README carry no "public preview" notice (owner decision, 2026-11-29); the Companion is still labelled an early preview.
 - Apache-2.0, open source at github.com/condrdev/condr.

@@ -29,6 +29,7 @@ RUN npm install -g --no-audit --no-fund @qwen-code/qwen-code
 RUN curl -fsSL "https://github.com/aaif-goose/goose/releases/latest/download/goose-$(uname -m)-unknown-linux-gnu.tar.gz" \
         | tar -xz -C /usr/local/bin
 RUN npm install -g --no-audit --no-fund @kilocode/cli
+RUN npm install -g --no-audit --no-fund @mimo-ai/cli
 RUN npm install -g --no-audit --no-fund @tencent-ai/codebuddy-code
 RUN npm install -g --no-audit --no-fund @minimax-ai/code
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/

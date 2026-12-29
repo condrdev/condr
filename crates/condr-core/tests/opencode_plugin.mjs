@@ -40,14 +40,20 @@ try {
       await delay(20)
     }
   }
+  const state = { ready: false, session: {
+    get: id => sessions.get(id), status: id => ({ type: status.get(id) }),
+    permission: () => permission, question: () => question,
+  } }
+  const dialog = { open: true }
   await plugin.tui({
-    route,
-    state: { session: {
-      get: id => sessions.get(id), status: id => ({ type: status.get(id) }),
-      permission: () => permission, question: () => question,
-    } },
+    route, state, ui: { dialog },
+    client: { session: { get: async ({ sessionID }) => ({ data: sessions.get(sessionID) }) } },
     lifecycle: { onDispose: fn => { dispose = fn } },
   })
+  state.ready = true
+  await delay(250)
+  assert.equal(reports().length, 0, "a first-run dialog is not a prompt")
+  dialog.open = false
   // The home screen takes a prompt before any conversation exists.
   await waitFor(() => reports().length > 0)
   assert.deepEqual(reports()[0], { event: "session-start" }, "the home screen is Idle with no session")
@@ -69,12 +75,19 @@ try {
   route.current = { name: "session", params: { sessionID: "ses_child" } }
   await delay(250)
   assert.ok(reports().slice(switchedAt).every(report => report.session_id === "ses_B"))
+  // MiMo Code's state has no session lookup.
+  delete state.session.get
+  route.current = { name: "session", params: { sessionID: "ses_A" } }
+  await waitFor(() => reports().at(-1)?.session_id === "ses_A" && reports().at(-1)?.event === "stop")
+  route.current = { name: "session", params: { sessionID: "ses_child" } }
+  await delay(250)
+  assert.equal(reports().at(-1).session_id, "ses_A")
   dispose()
   const before = reports().length
-  route.current = { name: "session", params: { sessionID: "ses_A" } }
+  route.current = { name: "session", params: { sessionID: "ses_B" } }
   await delay(150)
   assert.equal(reports().length, before)
-  console.log("OpenCode: home screen, existing-session switch, stale root, child isolation, status and disposal passed")
+  console.log("OpenCode: first-run dialog, home screen, existing-session switch, stale root, child isolation, status and disposal passed")
 } finally {
   dispose()
   process.chdir(originalCwd)

@@ -61,7 +61,7 @@ Read from source on 2026-12-25: paseo (Apache-2.0), T3 Code and Orca (MIT); JetB
 | Claude Code | its own `stream-json`, both ways | 1 |
 | Codex | `codex app-server` over stdio, its stable part and, for plan mode, the experimental `collaborationMode` | 1 |
 | OpenCode, Grok Build, Oh My Pi, Antigravity | ACP | 2 |
-| Copilot, Kimi Code, Qwen Code, Goose, Vibe, Kilo, CodeBuddy, MiniMax, Qoder and Qoder CN | ACP, one at a time | after 2 |
+| Copilot, Kimi Code, Qwen Code, Goose, Vibe, Kilo, CodeBuddy, MiniMax, Qoder, Qoder CN and MiMo Code | ACP, one at a time | after 2 |
 | Cursor, Pi | none: Cursor's CLI is becoming Grok Build and its ACP pages are gone; Pi has only an RPC of its own | |
 
 - **No JavaScript runtime**, shipped or required, for any Agent, now or later.

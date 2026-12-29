@@ -15,7 +15,7 @@ export default {
       child.stdin.on("error", () => {})
       child.stdin.end(JSON.stringify({ session_id: id, detail }))
     })
-    let selected, last, reportedAt = 0, running = false, disposed = false
+    let selected, session, last, reportedAt = 0, running = false, disposed = false
     const tick = async () => {
       if (running || disposed) return
       running = true
@@ -25,14 +25,20 @@ export default {
         let event, detail
         if (id === undefined) {
           // The home screen takes a prompt but holds no conversation yet: Idle, with no
-          // session to resume.
+          // session to resume. A dialog would take the prompt's Enter for its own answer,
+          // as MiMo Code's first-run terms do.
+          if (!api.state.ready || api.ui.dialog.open) return
           if (selected !== null) {
             selected = null
             last = undefined
           }
           event = "session-start"
         } else {
-          const session = api.state.session.get(id)
+          // MiMo Code's state has no session lookup; its client does.
+          if (session?.id !== id) {
+            session = api.state.session.get ? api.state.session.get(id)
+              : (await api.client.session.get({ sessionID: id })).data
+          }
           if (!session || session.parentID) return
           if (selected !== id) {
             if (!await report("session-start", id)) return

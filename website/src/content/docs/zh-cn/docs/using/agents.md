@@ -11,7 +11,7 @@ Condr 仅对官方提供集成的 Agent 提供支持，按其在终端中的状�
 
 | 级别 | 状态来源 | 会话恢复 | `agent wait` | Agent 列表 |
 | :--- | :--- | :--- | :--- | :--- |
-| 完整支持 | Program Status Protocol（OSC 7501）或 Hook（OSC 777）；能区分子 Agent 与主 Agent | 支持（安装 Hook 后） | 支持 | Claude Code、Codex、OpenCode、Pi、Oh My Pi、Antigravity CLI、Grok Build、Cursor CLI、GitHub Copilot CLI、Qwen Code、Kilo Code、CodeBuddy Code、Mistral Vibe、Qoder CLI、Qoder CLI CN |
+| 完整支持 | Program Status Protocol（OSC 7501）或 Hook（OSC 777）；能区分子 Agent 与主 Agent | 支持（安装 Hook 后） | 支持 | Claude Code、Codex、OpenCode、Pi、Oh My Pi、Antigravity CLI、Grok Build、Cursor CLI、GitHub Copilot CLI、Qwen Code、Kilo Code、CodeBuddy Code、Mistral Vibe、Qoder CLI、Qoder CLI CN、MiMo Code |
 | 经自身上报完整支持 | 仅 Program Status Protocol（OSC 7501）；Hook 仅记录会话 ID | 支持（安装 Hook 后） | 支持 | Kimi Code（2.4 及以上版本） |
 | 仅识别 | 仅进程识别，不安装 Hook；除非 Agent 自行通过 Program Status Protocol 上报，否则显示为 Unknown | 不支持 | 不支持 | Goose、MiniMax Code |
 

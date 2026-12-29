@@ -47,6 +47,7 @@ fn condr_assets_include_custom_and_kit_icons() {
         "icons/server-plus.svg",
         "icons/kilo.svg",
         "icons/qoder.svg",
+        "icons/mimo.svg",
         "icons/qwen.svg",
         "icons/info.svg",
         "icons/settings.svg",

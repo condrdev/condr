@@ -24,7 +24,7 @@ pub(crate) fn window_options() -> gpui_kit::WindowOptions {
 /// see its NOTICE), then the marks of the editors "Open in" launches
 /// (assets/icons/NOTICE-EDITOR-ICONS). The file-type icons under `icons/jetbrains/` are
 /// served from `app::file_icons` instead (assets/icons/NOTICE-FILE-ICONS).
-const CONDR_ICON_PATHS: [&str; 33] = [
+const CONDR_ICON_PATHS: [&str; 34] = [
     "icons/qr-code.svg",
     "icons/circle.svg",
     "icons/circle-filled.svg",
@@ -43,6 +43,7 @@ const CONDR_ICON_PATHS: [&str; 33] = [
     "icons/kimi.svg",
     "icons/kilo.svg",
     "icons/qoder.svg",
+    "icons/mimo.svg",
     "icons/qwen.svg",
     "icons/goose.svg",
     "icons/codebuddy.svg",
@@ -235,6 +236,9 @@ impl AssetSource for CondrAssets {
             )))),
             "icons/qoder.svg" => Ok(Some(Cow::Borrowed(include_bytes!(
                 "../../../assets/agents/qoder.svg"
+            )))),
+            "icons/mimo.svg" => Ok(Some(Cow::Borrowed(include_bytes!(
+                "../../../assets/agents/mimo.svg"
             )))),
             "icons/qwen.svg" => Ok(Some(Cow::Borrowed(include_bytes!(
                 "../../../assets/agents/qwen.svg"

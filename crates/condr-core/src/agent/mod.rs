@@ -22,6 +22,7 @@ pub mod hook;
 pub mod hooks;
 mod kilo;
 mod kimi;
+mod mimo;
 mod minimax;
 mod omp;
 mod opencode;
@@ -315,6 +316,7 @@ pub enum AgentKind {
     Vibe,
     Qoder,
     QoderCn,
+    MiMo,
     /// A kind a newer Server reported that this build does not know (ADR 0028): shown as
     /// a generic agent. Nothing detects or launches it, so it is not in [`Self::ALL`]. It
     /// stays last, which the spec table's test relies on.
@@ -322,7 +324,7 @@ pub enum AgentKind {
 }
 
 impl AgentKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Claude,
         Self::Codex,
         Self::OpenCode,
@@ -341,6 +343,7 @@ impl AgentKind {
         Self::Vibe,
         Self::Qoder,
         Self::QoderCn,
+        Self::MiMo,
     ];
 
     /// What its Chat is driven with; `None` for one without (ADR 0115).
@@ -372,6 +375,7 @@ impl AgentKind {
             Self::Vibe => &vibe::SPEC,
             Self::Qoder => &qoder::SPEC,
             Self::QoderCn => &qodercn::SPEC,
+            Self::MiMo => &mimo::SPEC,
             Self::Other => &OTHER,
         }
     }

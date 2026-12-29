@@ -31,6 +31,9 @@ LobeHub), as packages/static-svg/icons/<name>.svg:
   qoder.svg        Qoder, of Alibaba Cloud
   goose.svg        Goose, of its maintainers; fetched on 2026-11-19
   codebuddy.svg    CodeBuddy, of Tencent; fetched on 2026-11-19
+  mimo.svg         xiaomimimo: Xiaomi MiMo, of Xiaomi, for MiMo Code; only the M
+                   of the MIMO wordmark is kept, scaled to the viewBox; fetched on
+                   2026-12-29
   vibe.svg         mistral: Mistral, of Mistral AI, for Mistral Vibe; fetched on
                    2026-11-19
 

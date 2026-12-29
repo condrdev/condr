@@ -11,7 +11,7 @@ Condr supports only Agents with official integrations, grouped into three levels
 
 | Level | State source | Conversation recovery | `agent wait` | Agents |
 | :--- | :--- | :--- | :--- | :--- |
-| Fully supported | Program Status Protocol (OSC 7501) or Hooks (OSC 777); distinguishes subagents from the main Agent | Supported (with Hooks installed) | Supported | Claude Code, Codex, OpenCode, Pi, Oh My Pi, Antigravity CLI, Grok Build, Cursor CLI, GitHub Copilot CLI, Qwen Code, Kilo Code, CodeBuddy Code, Mistral Vibe, Qoder CLI, Qoder CLI CN |
+| Fully supported | Program Status Protocol (OSC 7501) or Hooks (OSC 777); distinguishes subagents from the main Agent | Supported (with Hooks installed) | Supported | Claude Code, Codex, OpenCode, Pi, Oh My Pi, Antigravity CLI, Grok Build, Cursor CLI, GitHub Copilot CLI, Qwen Code, Kilo Code, CodeBuddy Code, Mistral Vibe, Qoder CLI, Qoder CLI CN, MiMo Code |
 | Fully supported through its own reports | Program Status Protocol (OSC 7501) only; Hooks record the session ID only | Supported (with Hooks installed) | Supported | Kimi Code (2.4 and newer) |
 | Recognition only | Process detection only; no Hooks installed; shows Unknown unless the Agent reports via Program Status Protocol | Not supported | Not supported | Goose, MiniMax Code |
 

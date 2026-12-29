@@ -229,7 +229,7 @@ addEventListener("keydown", (e) => {
 // Each agent CLI's executable, as condr-core/src/agent/<id>.rs names it.
 const EXE: Record<string, string> = {
   claude: "claude", codex: "codex", opencode: "opencode", pi: "pi", omp: "omp", antigravity: "agy", grok: "grok", cursor: "cursor-agent",
-  copilot: "copilot", kimi: "kimi", qwen: "qwen", goose: "goose", kilo: "kilo", codebuddy: "codebuddy", minimax: "mcode", vibe: "vibe", qoder: "qodercli",
+  copilot: "copilot", kimi: "kimi", qwen: "qwen", goose: "goose", kilo: "kilo", codebuddy: "codebuddy", minimax: "mcode", vibe: "vibe", qoder: "qodercli", mimo: "mimo",
 };
 type Leaf = { id: number; agent?: string; name?: string };
 type Split = { dir: "right" | "down"; a: Node; b: Node };

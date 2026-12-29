@@ -420,3 +420,16 @@ OpenCode、Pi/OMP 的字段名来自各自公开 API 的类型定义，未逐一
 - **账号**：没有登录时不能开始一轮，自定义模型也要先登录，所以 `script/agent-e2e` 测不了它。
 
 macOS 上用真的 Condr Server 和未登录的 1.2.7 测过，两版都是：找到命令、安装 hooks、启动、识别，状态为 Blocked，原因是 "Sign-in required"。登录之后的一轮、权限请求、子 Agent 和恢复会话尚未验证，Linux 与 Windows 也没有跑过。
+
+## MiMo Code（2026-12-29）
+
+小米的 OpenCode 分支（[XiaomiMiMo/MiMo-Code](https://github.com/XiaomiMiMo/MiMo-Code)，MIT）。对照的是 0.1.18 的源码和安装脚本装的二进制。级别为完整支持。
+
+- **命令**：`mimo`；官方推荐安装脚本，npm 包是 `@mimo-ai/cli`。
+- **插件**：与 OpenCode 共用 `opencode.js`，装在 `$MIMOCODE_HOME/config`、`$XDG_CONFIG_HOME/mimocode` 或 `~/.config/mimocode`，登记在 `tui.json`。README 说 Windows 上在 `%LOCALAPPDATA%`，代码用的 `xdg-basedir` 5.1.0 在 Windows 上也是 `~/.config`。
+- **会话查询**：它的插件接口没有 `api.state.session.get`，插件改用 `api.client.session.get`，每个会话只查一次。
+- **子 Agent**：在主 Agent 的会话里运行，会话状态只反映主 Agent；后台子 Agent 没结束时，主 Agent 一直是 Working。
+- **首次运行**：先问是否信任文件夹，这时插件还没加载，状态为 Unknown；再弹一次服务协议，插件等它关闭才报 Idle。原先弹窗开着就报 Idle，`agent prompt` 的正文会丢，回车会替用户同意协议。
+- **OSC 7501**：不发。
+
+macOS 上用真的 Condr Server、真的 0.1.18 和本机假模型测过：安装插件、启动、一轮对话、会话 ID、命令权限与提问显示 Blocked、前台与后台子 Agent、Server 重启后恢复会话。因为共用的插件有改动，OpenCode 1.19.6、2.7.0 与 Kilo Code 7.11.3 也用同一脚本测过；OpenCode 2.x 的插件形式不同，不加载这份插件，状态来自 OSC 7501。`script/agent-e2e` 已加入它的配置，整套还没有跑过，Linux 与 Windows 也没有。

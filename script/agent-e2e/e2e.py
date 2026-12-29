@@ -49,6 +49,7 @@ EXECUTABLES = {"minimax": "mcode"}
 # The dialog a CLI shows in a folder it has not seen, and the keys a user answers it with.
 FIRST_RUN = {"grok": ("Do you trust the contents", ["y"]),
              "kimi": ("Trust this folder?", ["enter"]),
+             "mimo": ("I trust this folder", ["enter"]),
              "codebuddy": ("Do you trust the files", ["enter"])}
 
 
@@ -197,6 +198,20 @@ def kilo(base, model):
     return {}
 
 
+def mimo(base, model):
+    write(".config/mimocode/mimocode.json", json.dumps({
+        "model": f"condr-e2e/{model}",
+        "provider": {"condr-e2e": {
+            "npm": "@ai-sdk/openai",
+            "options": {"baseURL": base, "apiKey": f"{{env:{KEY_ENV}}}"},
+            "models": {model: {}}}},
+        # Ask before shell commands, so the blocked step has a prompt to see.
+        "permission": {"bash": "ask"}}))
+    # Its terms, which a new home is asked to accept before the first prompt.
+    write(".local/state/mimocode/kv.json", json.dumps({"agreement_accepted": True}))
+    return {}
+
+
 def codebuddy(base, model):
     write(".codebuddy/models.json", json.dumps({
         "models": [{"id": model, "name": model, "vendor": "condr-e2e",
@@ -240,7 +255,7 @@ alias = "condr-e2e"
     return {}
 
 
-PROFILES = {f.__name__: f for f in (pi, omp, grok, copilot, opencode, kimi, qwen, goose, kilo,
+PROFILES = {f.__name__: f for f in (pi, omp, grok, copilot, opencode, kimi, qwen, goose, kilo, mimo,
                                     codebuddy, minimax, vibe)}
 
 
