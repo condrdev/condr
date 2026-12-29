@@ -1,0 +1,264 @@
+# answer
+
+-- Completed
+user says: scenario answer
+answer: # Sorting a list//Use the **built-in** sort, it is stable://```rust/fn main() {/    let mut words = vec!["pear", "fig", "apple"];/    words.sort_by_key(|word| word.len());/    println!("{words:?}");/}/```//1. `sort_by_key` runs in *O(n log n)*./2. See [the documentation](https://doc.rust-lang.org/std/).//| Method | Stable |/| --- | --- |/| `sort` | yes |/| `sort_unstable` | no |
+
+# clear
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# command
+
+-- Completed
+user says: scenario command
+Other run_code: Run echo -> "out\n"
+Run bash: echo out -> out (0)
+Other run_code: Run ls -> PTC Bash child 00000000-0000-4000-8000-c0de00000006 completed with exit code 1./"ls: missing: No such file or directory\n\n\nCommand exited with code 1"
+Run bash: ls missing -> ls: missing: No such file or directory///Command exited with code 1 (1)
+answer: The second one failed.
+
+# commands
+
+-- Completed
+user says: /condr-test scenario short
+answer: Hello from the fake model.
+
+# compact
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: /compact
+answer: Compaction completed./Messages: 2 → 1/Tokens: 14,732 → 15,101
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- user says: /compact
+- answer: Compaction completed./Messages: 2 → 1/Tokens: 14,732 → 15,101
+- -- Completed
+
+# cut
+
+-- Lost
+user says: scenario cut
+Other run_code: Run sleep (Failed)
+Run bash: sleep 59.7 (Failed)
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Lost
++ -- Unknown
+- Other run_code: Run sleep (Failed)
+- Run bash: sleep 59.7 (Failed)
++ Other run_code: Run sleep -> PTC child bash (00000000-0000-4000-8000-c0de00000003) finished with failed; do not assume its side effect completed./PTC child bash (00000000-0000-4000-8000-c0de00000003) failed with PTC_TOOL_EXECUTION_FAILED; tool message: "cancelled"./<ptc_error code="cancelled">PTC execution was cancelled.</ptc_error> (Failed)
++ Run bash: sleep 59.7 -> cancelled (Failed)
+
+# edit
+
+-- Completed
+user says: scenario edit
+answer: I will write the note.
+Other run_code: Write the note -> "Successfully wrote 8 bytes to note.txt"
+Edit write: note.txt -> one/two
+Other run_code: Edit the note -> "Successfully replaced 1 block(s) in /condr-chat/work/note.txt."
+Edit edit: note.txt {Modified note.txt +1 -1}
+answer: Edited `note.txt`.
+
+# failed-quota
+
+-- Failed: Internal error: MiniMax Code Runtime failed: BYOK provider custom_provider:fake upstream error: 429 This request would exceed your account's rate limit.
+user says: scenario failed-quota
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Failed: Internal error: MiniMax Code Runtime failed: BYOK provider custom_provider:fake upstream error: 429 This request would exceed your account's rate limit.
++ -- Unknown
+
+# gone
+
+
+ConversationGone: Resource not found: mvs_c0de00000002
+
+ConversationGone: Resource not found: mvs_c0de00000002
+
+# image
+
+-- Completed
+user says: [image/png 75] scenario image
+answer: It is red.
+
+Read again:
+- user says: [image/png 75] scenario image
++ user says: scenario image [image/png 74]
+
+# interrupt-answer
+
+-- Interrupted
+user says: scenario interrupt-answer
+answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wo
+
+Read again:
+- -- Interrupted
++ -- Completed
+
+# interrupt-command
+
+-- Interrupted
+user says: scenario interrupt-command
+Other run_code: Run sleep (Interrupted)
+Run bash: sleep 60 (Interrupted)
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Other run_code: Run sleep (Interrupted)
+- Run bash: sleep 60 (Interrupted)
++ Other run_code: Run sleep -> PTC child bash (00000000-0000-4000-8000-c0de00000003) finished with failed; do not assume its side effect completed./PTC child bash (00000000-0000-4000-8000-c0de00000003) failed with PTC_TOOL_EXECUTION_FAILED; tool message: "cancelled"./<ptc_error code="cancelled">PTC execution was cancelled.</ptc_error> (Failed)
++ Run bash: sleep 60 -> cancelled (Failed)
+
+# interrupt-permission
+
+-- Interrupted
+user says: scenario interrupt-permission
+Other run_code: Run git (Interrupted)
+Run bash: sh -c 'git init -q never' (Interrupted)
+may Run bash: sh -c 'git init -q never' = withdrawn (Interrupted)
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Other run_code: Run git (Interrupted)
+- Run bash: sh -c 'git init -q never' (Interrupted)
+- may Run bash: sh -c 'git init -q never' = withdrawn (Interrupted)
++ Other run_code: Run git -> PTC child bash (00000000-0000-4000-8000-c0de00000003) finished with failed; do not assume its side effect completed./PTC child bash (00000000-0000-4000-8000-c0de00000003) failed with PTC_CANCELLED; tool message: "Operation aborted"./<ptc_error code="cancelled">PTC execution was cancelled.</ptc_error> (Failed)
++ Run bash: sh -c 'git init -q never' -> Operation aborted (Failed)
+
+# permission-allow
+
+-- Completed
+user says: scenario permission-allow
+Other run_code: Run git -> "(no output)"
+Run bash: sh -c 'git init -q allowed' -> (no output) (0)
+may Run bash: sh -c 'git init -q allowed' = Allowed
+answer: Created.
+
+Read again:
+- may Run bash: sh -c 'git init -q allowed' = Allowed
+
+# permission-always
+
+-- Completed
+user says: scenario permission-always
+Other run_code: Run git -> "(no output)"
+Run bash: sh -c 'git init -q always' -> (no output) (0)
+may Run bash: sh -c 'git init -q always' = AlwaysAllowed
+Other run_code: Run git -> "(no output)"
+Run bash: sh -c 'git init -q always' -> (no output) (0)
+answer: Created twice.
+
+Read again:
+- may Run bash: sh -c 'git init -q always' = AlwaysAllowed
+
+# permission-deny
+
+-- Completed
+user says: scenario permission-deny
+Other run_code: Run git -> PTC child bash (00000000-0000-4000-8000-c0de00000003) finished with failed; do not assume its side effect completed./PTC child bash (00000000-0000-4000-8000-c0de00000003) failed with PTC_PERMISSION_DENIED; tool message: "Permission denied by user for bash: Needs confirmation: bash subcommand decision for \"sh -c 'git init -q denied'\". Needs confirmation: Subcommand-graded danger: <shell> -c/-s <inline or stdin script> "./PTC child 00000000-0000-4000-8000-c0de00000003 approval was denied; that call did not run and the program continued./"Permission denied by user for bash: Needs confirmation: bash subcommand decision for \"sh -c 'git init -q denied'\". Needs confirmation: Subcommand-graded danger: <shell> -c/-s <inline or stdin script> (arbitrary code execution)"
+Run bash: sh -c 'git init -q denied' -> Permission denied by user for bash: Needs confirmation: bash subcommand decision for "sh -c 'git init -q denied'". Needs confirmation: Subcommand-graded danger: <shell> -c/-s <inline or stdin script> (arbitrary code execution) (Failed)
+may Run bash: sh -c 'git init -q denied' = Denied
+answer: Then I leave it.
+-- Completed
+user says: Use another name.
+answer: Then I leave it.
+
+Read again:
+- may Run bash: sh -c 'git init -q denied' = Denied
+
+# question
+
+-- Completed
+user says: scenario question
+Other ask_user: ask_user -> Questionnaire ask_80d40ee35615bb7ae1ad491b is waiting for the local user. Stop this turn until the user replies.
+asks Which colour? [Red, Blue, or] Which sizes? [Small, Large, or] = Answered
+answer: Noted.
+
+Read again:
+- -- Completed
++ -- Unknown
+- asks Which colour? [Red, Blue, or] Which sizes? [Small, Large, or] = Answered
++ -- Completed
+
+# queued
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# resume
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# settings
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# signed-out
+
+NotSignedIn: Authentication required: Run `mcode login` and try again.
+
+# subagent
+
+-- Completed
+user says: scenario subagent
+Subagent task: Say hello -> I look around./The subagent's report.
+answer: The subagent is back.
+
+# subagent-background
+
+-- Completed
+user says: scenario subagent-background
+Subagent task: Say hello -> <task_background task_id="bc0de00000003" session_id="mvs_c0de00000004" active_child_tasks="1" child_task_limit="4">/Started background task bc0de00000003. The owning conversation will automatically resume when it finishes; use task_query/task_output to inspect it early and task_stop to cancel it./</task_background>
+answer: It works in the background.
+answer: It works in the background.
+
+# thinking
+
+-- Completed
+user says: scenario thinking
+thought: **Weighing it**//The user wants a short answer, so I keep it short.
+answer: Thought about it.
+
+# todo
+
+-- Completed
+user says: scenario todo
+Other run_code: Plan the steps -> "success"
+Edit todowrite: todowrite -> success
+Other run_code: Plan the steps -> "success"
+Edit todowrite: todowrite -> success
+answer: One of two is done.
+

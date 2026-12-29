@@ -63,6 +63,7 @@ const ACP: AcpSpec = AcpSpec {
     command: "/rawInput/command",
     exit_code: "/rawOutput/metadata/exit",
     output: None,
+    patch: None,
     // An internal error with nothing to say of it, which others have.
     gone: Some("\"data\":{}"),
     // Nothing tells what one does from what the main Agent does.
@@ -77,6 +78,7 @@ const ACP: AcpSpec = AcpSpec {
     failure: None,
     cuts_commands: false,
     repeats_calls: true,
+    request_ids: None,
     tokens: Some("/usage/totalTokens"),
     // shortcut: `MIMOCODE_HOME` and `XDG_DATA_HOME` move it, and Condr asks once more there;
     // read them once someone who set one minds.

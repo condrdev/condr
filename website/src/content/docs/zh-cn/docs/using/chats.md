@@ -19,6 +19,7 @@ description: 用对话界面代替终端使用 Agent，回答请求、排队与�
 | Kimi Code | 2.11.1 | 不支持 |
 | CodeBuddy Code | 2.192.0 | 不支持 |
 | MiMo Code | 0.1.18 | 不支持 |
+| MiniMax Code | 0.9.3 | 不支持 |
 
 OpenCode 2 需通过其[官方安装脚本](https://opencode.ai/v2/install)安装；npm 上的 `opencode-ai` 仍为 1.x，不支持对话。
 
@@ -36,7 +37,7 @@ CLI 需要已在该设备上安装并登录；Condr 不安装 CLI，也不处理
 
 ### 信任文件夹
 
-文件夹中配置的 Hook 与 MCP 服务器会直接运行，不再询问。该 Agent 尚未信任某个文件夹时，对话会先询问 **信任这个文件夹？**（Trust this folder?），此前不启动任何进程。选择 **信任**（Trust）会写入该 Agent 自身的配置，之后在终端中也不再询问；选择 **不信任**（Don't Trust）会关闭对话。Grok Build 只在文件夹带有自己的设置或已安装 Hook 时询问；OpenCode、Oh My Pi 与 Qwen Code 在终端和对话中都不询问，其中 Qwen Code 只启动已在其终端中批准的文件夹 MCP 服务器。Kimi Code 在对话中不询问，文件夹在其终端中被信任之前，不会启动其中的 MCP 服务器。
+文件夹中配置的 Hook 与 MCP 服务器会直接运行，不再询问。该 Agent 尚未信任某个文件夹时，对话会先询问 **信任这个文件夹？**（Trust this folder?），此前不启动任何进程。选择 **信任**（Trust）会写入该 Agent 自身的配置，之后在终端中也不再询问；选择 **不信任**（Don't Trust）会关闭对话。Grok Build 只在文件夹带有自己的设置或已安装 Hook 时询问；OpenCode、Oh My Pi、Qwen Code 与 MiniMax Code 在终端和对话中都不询问，其中 Qwen Code 与 MiniMax Code 只启动已在终端中批准的文件夹 MCP 服务器。Kimi Code 在对话中不询问，文件夹在其终端中被信任之前，不会启动其中的 MCP 服务器。
 
 ## 对话内容
 
@@ -66,7 +67,7 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 - **文件**：输入 `@` 引用 Workspace 中的文件或文件夹，不列出被 Git 忽略的文件。
 - **图片与附件**：可粘贴、拖放或通过 **+** 添加。单张图片上限为 16 MiB。其他文件以路径形式交给 Agent；在远程设备上会先上传到 `.condr/drops/`，规则与[文件拖放](/zh-cn/docs/using/terminal/#文件拖放)相同。
 
-模型、思考强度与模式位于输入框底部；思考强度是模型菜单里的滑块，也可以用 `←` `→` 调节。新对话沿用 CLI 自身的设置，更改仅对当前对话生效。圆环表示上下文的使用比例，点击可查看具体数值并 **压缩**（Compact）。
+模型、思考强度与模式位于输入框底部；思考强度是模型菜单里的滑块，也可以用 `←` `→` 调节。新对话沿用 CLI 自身的设置，更改仅对当前对话生效。MiniMax Code 在操作前是否询问不在其中，由 `~/.minimax/config.yaml` 的 `permissionMode` 决定，设为 `default` 时询问。圆环表示上下文的使用比例，点击可查看具体数值并 **压缩**（Compact）。
 
 ### 编辑消息
 
@@ -101,7 +102,7 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 
 在 **+** 旁的 **⌄** 菜单或 **搜索** 中选择 **以前的会话**（Past Conversations），列出各 Agent 为当前 Workspace 或整台设备记录的会话，包括在 Condr 之外的终端中开始的会话。搜索范围包括标题、文件夹与分支，Claude Code 与 Codex 还包括第一条消息。CodeBuddy Code 不提供会话列表，因此其会话不会出现在此处。
 
-按 `Enter` 在对话中打开，按 `Cmd + Enter` 或 `Ctrl + Enter` 在终端中打开。会话原来的文件夹已不存在时（例如 Worktree 已移除），Condr 会询问是否改在当前 Workspace 中继续。OpenCode、Grok Build、Oh My Pi、Qwen Code、Kimi Code 与 MiMo Code 只能在会话原来的文件夹中打开。
+按 `Enter` 在对话中打开，按 `Cmd + Enter` 或 `Ctrl + Enter` 在终端中打开。会话原来的文件夹已不存在时（例如 Worktree 已移除），Condr 会询问是否改在当前 Workspace 中继续。OpenCode、Grok Build、Oh My Pi、Qwen Code、Kimi Code、MiMo Code 与 MiniMax Code 只能在会话原来的文件夹中打开。
 
 ## 运行与重启
 

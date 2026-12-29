@@ -853,10 +853,20 @@ impl Transcript {
 
     /// The call a permission is asked for, with what the request says of it.
     pub(super) fn asked_for(&mut self, lane: Lane, said: &Value, out: &mut Output) -> Entry {
-        match self.tool(lane, said, false, out) {
+        let id = text(said, "toolCallId");
+        let own = self.spec.request_ids.is_some_and(|own| id.starts_with(own));
+        let call = if own {
+            // Only what it is to run tells which one it is for.
+            let runs = |call: &Call| tools::status(&call.said) == EntryStatus::Running;
+            let asks = |call: &Call| call.said["rawInput"] == said["rawInput"];
+            self.calls.iter().rposition(|call| runs(call) && asks(call))
+        } else {
+            self.tool(lane, said, false, out)
+        };
+        match call {
             Some(index) => self.calls[index].entry.clone(),
             None => {
-                let id = EntryId::new(text(said, "toolCallId"));
+                let id = EntryId::new(id);
                 let diffs = tools::diffs(&self.spec, said, &self.directories);
                 let tool = tools::call(&self.spec, &id, said, diffs, &self.directories);
                 let summary = summary_line(&tool.title);

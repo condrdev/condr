@@ -2,7 +2,7 @@
 
 What the real `claude`, `codex app-server` and the Agents on the Agent Client Protocol said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
 
-Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.11.1**, **CodeBuddy Code 2.192.0** and **MiMo Code 0.1.18**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
+Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.11.1**, **CodeBuddy Code 2.192.0**, **MiMo Code 0.1.18** and **MiniMax Code 0.9.3**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
 
 ## Files
 
@@ -86,7 +86,7 @@ On ACP, all of them:
 
 - The prompt's return ends the Turn, and updates may still come after it: a title, usage, or work in the background.
 - What `session/load` tells of a conversation is less than what was said at the time, and each CLI leaves out something else: the ids of messages, thoughts, images, a call that was interrupted, how a Turn ended.
-- After a permission denied OpenCode, Grok Build and CodeBuddy Code end the Turn as `cancelled`, Antigravity, Qwen Code and MiMo Code as `end_turn`. Oh My Pi and Kimi Code go on.
+- After a permission denied OpenCode, Grok Build and CodeBuddy Code end the Turn as `cancelled`, Antigravity, Qwen Code and MiMo Code as `end_turn`. Oh My Pi, Kimi Code and MiniMax Code go on.
 
 OpenCode:
 
@@ -147,3 +147,14 @@ MiMo Code:
 - What a subagent says and does comes under the main conversation, and nothing marks it. The prompt returns once a background one is done too. A loaded conversation has the call alone (`subagent`, `subagent-background`).
 - What the CLI wrote for the model comes back as pieces of the person's message whose `annotations.audience` is `assistant`. Of `/compact` there is nothing else (`compact`).
 - One it does not have is an internal error with empty `data` (`gone`).
+
+MiniMax Code:
+
+- The model calls most tools from a program it writes, and both are told: the call of `run_code`, and one for each tool the program uses, with an id of its own (`command`). A result has the one's calls in `details.ptc`, and the other's program in `details.ptc_child`.
+- A request for permission has an id of its own, `perm_…`, which no call has. Only the same `rawInput` tells which one it is for (`permission-allow`), and for a subagent's there is none.
+- An edit's `oldText` and `newText` have the number of each line in front of it. The change as it is is in `rawOutput.details.patch` (`edit`).
+- `locations` has only an absolute path. For a relative one the place is in the input alone, as `path` or `file_path`.
+- `ask_user` ends at once, and the form comes after it (`question`). In a loaded conversation the answer is a message of the person's that begins with `<questionnaire-response>`.
+- The mode is not among `configOptions`: `session/set_mode` changes it, from the next prompt on (`settings`). `permissionMode`, which is, holds for the whole process and has a category of its own.
+- Of a subagent there is only what it came to, and a prompt returns once a background one is done, or a background command (`subagent-background`).
+- `/compact` and its answer are not in the record (`compact`).

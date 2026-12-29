@@ -318,6 +318,14 @@ impl Chat {
                 }
                 self.run(|adapter, out| adapter.change(&settings, out));
             }
+            "session/set_mode" => {
+                let mode = params["modeId"].as_str().map(str::to_owned);
+                let settings = Settings {
+                    mode,
+                    ..Settings::default()
+                };
+                self.run(|adapter, out| adapter.change(&settings, out));
+            }
             "session/cancel" => self.run(|adapter, out| adapter.interrupt(out)),
             "" if result["outcome"] == "trust" => self.run(|adapter, out| adapter.trust(out)),
             "" if result["action"] == "accept" => self.answer(answers(&result["content"])),

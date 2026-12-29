@@ -1279,3 +1279,34 @@ fn a_call_told_again_is_shown_once_and_one_with_its_id_is_another() {
         assert_eq!(chat.lines_shown()[2..], shown);
     }
 }
+
+/// One Agent's requests have ids of their own, and those of a subagent are for no call it told.
+#[test]
+fn a_request_with_an_id_of_its_own_is_for_the_call_with_its_input() {
+    let mut chat = started(AgentKind::MiniMax, json!({}));
+    chat.say("go");
+    let input = |command: &str| json!({ "command": command });
+    for id in ["a", "b"] {
+        chat.told(
+            MAIN,
+            json!({ "sessionUpdate": "tool_call", "toolCallId": id, "title": "bash",
+                "name": "bash", "kind": "execute", "status": "in_progress",
+                "rawInput": input(id) }),
+        );
+    }
+    let shown = chat.lines_shown().len();
+    for (command, of) in [("a", "a"), ("c", "perm_c")] {
+        let call = json!({ "toolCallId": format!("perm_{command}"), "title": "PTC: Run",
+            "name": "bash", "kind": "execute", "rawInput": input(command) });
+        chat.asks_permission(command, MAIN, call);
+        let (_, asked) = waiting(&chat);
+        let RequestKind::Permission { call, input, .. } = asked else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(input, command);
+        assert_eq!(call.as_ref().unwrap().as_str(), of);
+        chat.answer(RequestAnswer::Allow);
+    }
+    // The two requests, and no call beside the two.
+    assert_eq!(chat.lines_shown().len(), shown + 2);
+}

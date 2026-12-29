@@ -606,7 +606,7 @@ impl RuntimeState {
         }
         let info = self.resolve_agent(&target)?;
         if until.is_some() {
-            reports_state(info.agent.kind)?;
+            reports_state(&info)?;
         }
         if info.chat.is_some() {
             return self.prompt_chat(info, text, until, deadline);
@@ -685,7 +685,7 @@ impl RuntimeState {
         let deadline = deadline(timeout_ms)?;
         validate_until(Some(&until))?;
         let info = self.resolve_agent(&target)?;
-        reports_state(info.agent.kind)?;
+        reports_state(&info)?;
         Ok(Settled::Waiting(self.agent_waiter(
             info.pane_id,
             info.agent.kind,
@@ -1018,9 +1018,10 @@ fn ready_states(kind: AgentKind) -> Vec<AgentState> {
 }
 
 /// A wait on an agent recognized only could end in nothing but its timeout: it stays
-/// `Unknown` (ADR 0035).
-fn reports_state(agent: AgentKind) -> Result<(), Failure> {
-    if agent.spec().hooks().is_some() {
+/// `Unknown` (ADR 0035), but in a Chat, whose protocol tells (ADR 0115).
+fn reports_state(info: &AgentInfo) -> Result<(), Failure> {
+    let agent = info.agent.kind;
+    if info.chat.is_some() || agent.spec().hooks().is_some() {
         return Ok(());
     }
     Err(Failure::new(

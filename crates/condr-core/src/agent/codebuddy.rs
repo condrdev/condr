@@ -54,6 +54,7 @@ const ACP: AcpSpec = AcpSpec {
     command: "/rawInput/command",
     exit_code: "/_meta/codebuddy.ai~1rawResponse/exitCode",
     output: Some("/rawOutput/text"),
+    patch: None,
     gone: None,
     child: Some(AcpChild::Call("/_meta/codebuddy.ai~1parentToolCallId")),
     own_words: None,
@@ -66,6 +67,7 @@ const ACP: AcpSpec = AcpSpec {
     failure: None,
     cuts_commands: false,
     repeats_calls: false,
+    request_ids: None,
     tokens: None,
     trusted_folders: Some(TrustedFolders {
         file: ".codebuddy/settings.json",

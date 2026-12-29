@@ -110,6 +110,7 @@ impl Server {
             "kimi",
             "codebuddy",
             "mimo",
+            "mcode",
         ] {
             #[cfg(unix)]
             std::os::unix::fs::symlink(fake, root.join("bin").join(cli)).unwrap();
@@ -1171,6 +1172,7 @@ fn a_crashed_servers_turn_is_lost_and_its_queue_waits_with_its_images() {
             frame["request"]["mode"] == set
                 || frame["params"]["collaborationMode"]["mode"] == set
                 || frame["params"]["value"] == set
+                || frame["params"]["modeId"] == set
         }));
     });
 }

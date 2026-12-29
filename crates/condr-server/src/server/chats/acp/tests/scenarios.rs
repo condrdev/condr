@@ -121,6 +121,11 @@ fn mimo() {
     check(AgentKind::MiMo);
 }
 
+#[test]
+fn minimax() {
+    check(AgentKind::MiniMax);
+}
+
 /// Windows has no such path as the recordings do.
 #[cfg(unix)]
 #[test]
@@ -148,6 +153,10 @@ fn files_go_as_links_and_come_back() {
         ),
         (AgentKind::CodeBuddy, live),
         (AgentKind::MiMo, live),
+        (
+            AgentKind::MiniMax,
+            "user says: Referenced resource: a note.txt (file:///condr-chat/work/a%20note.txt)//Referenced resource: notes (file:///condr-chat/work/notes)//scenario short\n",
+        ),
     ];
     for (agent, again) in again {
         assert!(played(agent, LINKS).shown().contains(live));
@@ -245,6 +254,15 @@ fn what_an_agent_offers_and_uses() {
          init review dream compact\n\
          plan fake/other-model - 1500/200000"
     );
+    assert_eq!(
+        offered(AgentKind::MiniMax),
+        "default plan\n\
+         minimax/MiniMax-M4, minimax/MiniMax-M3#none-thinking, minimax/MiniMax-M3#thinking, \
+         minimax/MiniMax-M3.1-Flash, custom_provider:fake/fake-model, \
+         custom_provider:fake/other-model\n\
+         help new compact\n\
+         plan custom_provider:fake/other-model - 1710/200000"
+    );
 }
 
 /// Their order is the Agent's, and so are their words.
@@ -323,6 +341,14 @@ fn a_permission_has_the_options_of_its_agent() {
             "DenyOnce: Reject"
         ]
     );
+    assert_eq!(
+        options(AgentKind::MiniMax),
+        [
+            "AllowOnce: Allow once",
+            "AllowAlways: Always allow",
+            "DenyOnce: Deny"
+        ]
+    );
 }
 
 /// An answer is put once at its beginning and once at its end, whatever its length.
@@ -337,6 +363,7 @@ fn an_answer_grows_by_what_is_new() {
         (AgentKind::Kimi, 16),
         (AgentKind::CodeBuddy, 16),
         (AgentKind::MiMo, 16),
+        (AgentKind::MiniMax, 16),
     ] {
         let chat = played(agent, "answer");
         let count = |which: fn(&Event) -> bool| chat.events.iter().filter(|e| which(e)).count();

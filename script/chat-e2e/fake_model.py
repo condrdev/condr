@@ -192,6 +192,10 @@ def form(question, name, several, pairs):
     return f"<fieldset><legend>{question}</legend>{choices}</fieldset>"
 
 
+def program(name, description, **arguments):
+    return tool("run_code", code=f"const r = await tools.{name}(inputs); return r.output;", description=description, inputs=arguments)
+
+
 ACP = {
     "opencode": acp(
         shell=lambda command, description: tool("shell", command=command),
@@ -265,6 +269,17 @@ ACP = {
         todo=lambda steps: tool("task", operation={"action": "list"}),
         subagent=lambda title, prompt, how: tool("actor", operation={"action": how, "description": title, "prompt": prompt, "subagent_type": "general"}),
         waits="run", background="spawn",
+    ),
+    # It calls most tools from a program of its own.
+    "mcode": acp(
+        # `git init` it runs without asking.
+        shell=lambda command, description: program("bash", description, command=f"sh -c '{command}'" if command.startswith("git init") else command),
+        write=lambda path, content: program("write", "Write the note", path=path, content=content),
+        edit=lambda path, old, new: program("edit", "Edit the note", file_path=f"@CWD@/{path}", old_string=old, new_string=new),
+        ask=lambda questions: tool("ask_user", steps=[{"question": text, "header": header, "selectionMode": "multiple" if several else "single", "options": options(pairs)} for text, header, several, pairs in questions]),
+        todo=lambda steps: program("todowrite", "Plan the steps", todos=[{"content": text, "status": status, "priority": "medium"} for text, status in steps]),
+        subagent=lambda title, prompt, how: tool("task", description=title, prompt=prompt, agent_name="worker", **how),
+        waits={"run_in_background": False}, background={"run_in_background": True},
     ),
 }
 ACP["omp"]["subagent"].insert(1, [tool("_wait")])

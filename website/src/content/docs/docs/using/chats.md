@@ -19,6 +19,7 @@ A Chat shows an Agent as a conversation instead of a terminal: messages, answers
 | Kimi Code | 2.11.1 | No |
 | CodeBuddy Code | 2.192.0 | No |
 | MiMo Code | 0.1.18 | No |
+| MiniMax Code | 0.9.3 | No |
 
 OpenCode 2 comes from its [own installer](https://opencode.ai/v2/install); the npm package `opencode-ai` is still 1.x, which a Chat does not support.
 
@@ -36,7 +37,7 @@ A new Chat uses the Agent chosen last; choose another beside **+** in the text f
 
 ### Folder trust
 
-Hooks and MCP servers configured in a folder run without asking. When a folder has not been trusted in that Agent, the Chat asks **Trust this folder?** before starting anything. **Trust** is recorded in the Agent's own configuration, so its terminal does not ask again; **Don't Trust** closes the Chat. Grok Build asks only when the folder has settings of its own or Hooks are installed. OpenCode, Oh My Pi and Qwen Code have no such question, in a terminal either; Qwen Code starts a folder's MCP servers only after they have been approved in its terminal. Kimi Code does not ask in a Chat and leaves a folder's MCP servers off until the folder has been trusted in its terminal.
+Hooks and MCP servers configured in a folder run without asking. When a folder has not been trusted in that Agent, the Chat asks **Trust this folder?** before starting anything. **Trust** is recorded in the Agent's own configuration, so its terminal does not ask again; **Don't Trust** closes the Chat. Grok Build asks only when the folder has settings of its own or Hooks are installed. OpenCode, Oh My Pi, Qwen Code and MiniMax Code have no such question, in a terminal either; Qwen Code and MiniMax Code start a folder's MCP servers only after they have been approved in the terminal. Kimi Code does not ask in a Chat and leaves a folder's MCP servers off until the folder has been trusted in its terminal.
 
 ## Conversation
 
@@ -66,7 +67,7 @@ Press `Cmd + L` on macOS or `Ctrl + L` on Windows and Linux to go to the text fi
 - **Files**: type `@` to refer to a file or folder of the Workspace. Files that Git ignores are not listed.
 - **Images and attachments**: paste, drop or add them with **+**. An image can be up to 16 MiB. Any other file is passed to the Agent as a path; on a remote Device it is first uploaded to `.condr/drops/`, as in a [file drop](/docs/using/terminal/#file-drop).
 
-Model, effort and mode are at the bottom of the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
+Model, effort and mode are at the bottom of the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. Whether MiniMax Code asks before it acts is not among them: it is `permissionMode` in `~/.minimax/config.yaml`, where `default` asks. The ring shows how much of the context is used; click it for the numbers and **Compact**.
 
 ### Editing a message
 
@@ -101,7 +102,7 @@ A conversation is open in at most one Pane per Device. Opening one that is alrea
 
 Choose **Past Conversations** in the **⌄** menu beside **+**, or in **Search**, to list the conversations the Agents have recorded for the current Workspace or the whole Device, including those started in a terminal outside Condr. Search covers titles, folders and branches, and for Claude Code and Codex the first message. CodeBuddy Code does not provide a list of its conversations, so none of them appear.
 
-`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead. OpenCode, Grok Build, Oh My Pi, Qwen Code, Kimi Code and MiMo Code open a conversation only in its own folder.
+`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead. OpenCode, Grok Build, Oh My Pi, Qwen Code, Kimi Code, MiMo Code and MiniMax Code open a conversation only in its own folder.
 
 ## Running and restarting
 

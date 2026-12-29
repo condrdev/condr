@@ -174,6 +174,9 @@ pub struct AcpSpec {
     pub exit_code: &'static str,
     /// What a call came to, for one that has it neither in its content nor as a text alone.
     pub output: Option<&'static str>,
+    /// What a call changed as a unified diff, for one whose `diff` has the numbers of its lines
+    /// in its text.
+    pub patch: Option<&'static str>,
     /// What an error says of a conversation the CLI does not have. `None`: it begins an empty
     /// one in its place.
     pub gone: Option<&'static str>,
@@ -202,6 +205,8 @@ pub struct AcpSpec {
     pub cuts_commands: bool,
     /// Whether it tells a call that is over once more, from its beginning.
     pub repeats_calls: bool,
+    /// How the id begins that a request for permission has in the place of its call's.
+    pub request_ids: Option<&'static str>,
     /// The tokens a prompt's answer counts, for one that returns as if all had gone well when
     /// its Turn was interrupted or came to an error, and then counts none.
     pub tokens: Option<&'static str>,

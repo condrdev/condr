@@ -61,8 +61,8 @@ Read from source on 2026-12-25: paseo (Apache-2.0), T3 Code and Orca (MIT); JetB
 | Claude Code | its own `stream-json`, both ways | 1 |
 | Codex | `codex app-server` over stdio, its stable part and, for plan mode, the experimental `collaborationMode` | 1 |
 | OpenCode, Grok Build, Oh My Pi, Antigravity | ACP | 2 |
-| Qwen Code, Kimi Code, CodeBuddy Code, MiMo Code | ACP | after 2 |
-| Copilot, Goose, Vibe, Kilo, MiniMax, Qoder and Qoder CN | ACP, one at a time | after 2 |
+| Qwen Code, Kimi Code, CodeBuddy Code, MiMo Code, MiniMax Code | ACP | after 2 |
+| Copilot, Goose, Vibe, Kilo, Qoder and Qoder CN | ACP, one at a time | after 2 |
 | Cursor, Pi | none: Cursor's CLI is becoming Grok Build and its ACP pages are gone; Pi has only an RPC of its own | |
 
 - **No JavaScript runtime**, shipped or required, for any Agent, now or later.
@@ -264,7 +264,7 @@ An Agent offers it once the real CLI passes a fixed list: a Turn in the terminal
 - **Read each time, with no index**: Codex's `thread/list`, and the first and last part of each Claude record, cached in memory by path, time and size; an ACP Agent's `session/list`, page by page, from a process started for it that ends once it has answered, or 30 seconds after a question it has not answered; its titles are searched, since it tells no first message. Fifty at first, then more on scrolling. One CLI's failure is a line at the bottom and leaves the other's list alone.
 - **It lists** the current Workspace's folder and those below it, or everything on the Device: Agent, title, branch, time, and Open for one already in a Pane. The folder is the one the conversation started in, and another worktree is another Workspace. Codex's `cwd` filter is exact, so Condr picks those below itself. Codex lists a conversation once more for each time it went back, of which Condr shows the newest. Subagents', empty and archived conversations are left out; those of `claude -p` and of SDK programs are listed, since nothing tells them from a Chat's. The search field covers titles, first messages, folders and branches, of everything in the scope and not only the rows loaded.
 - **Enter opens it as a Chat**, `Cmd/Ctrl+Enter` in a terminal, in a new Tab of the current Workspace if that contains its folder, else of the one that contains it most closely, which is then shown, else of a new one at the root of its repository or worktree, or at the folder itself outside Git. The Agent works in the conversation's own folder.
-- **A folder that is gone**, as a merged worktree's is, is common enough to handle. Condr asks whether to go on in the current Workspace's Root Directory, because the Agent will then change other files. Claude Code, Codex, Antigravity and CodeBuddy Code resume there; OpenCode, Grok Build, Oh My Pi and Qwen Code do not, and the Chat says so. Kimi Code says that it does and works on in the old folder, which it makes again, and MiMo Code says so and then answers nothing, so Condr refuses and says why.
+- **A folder that is gone**, as a merged worktree's is, is common enough to handle. Condr asks whether to go on in the current Workspace's Root Directory, because the Agent will then change other files. Claude Code, Codex, Antigravity and CodeBuddy Code resume there; OpenCode, Grok Build, Oh My Pi, Qwen Code and MiniMax Code do not, and the Chat says so. Kimi Code says that it does and works on in the old folder, which it makes again, and MiMo Code says so and then answers nothing, so Condr refuses and says why.
 
 **Fluency.** `app/syntax.rs` goes on highlighting a growing code block from its last line instead of starting over. A piece of new text rebuilds its Entry alone, a Chat redraws no terminal beside it and no sidebar row, and the reverse.
 

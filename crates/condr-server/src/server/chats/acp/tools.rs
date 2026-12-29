@@ -2,7 +2,8 @@
 
 use crate::server::chats::entries::{diff, shown_path, text};
 use condr_core::chat::{
-    ChatImage, EntryId, EntryStatus, ToolCall, ToolCategory, ToolDiff, summary_line,
+    ChatImage, EntryId, EntryStatus, ToolCall, ToolCategory, ToolDiff, parse_unified_diff,
+    summary_line,
 };
 use condr_core::{AcpSpec, DiffHunk, GitChangeStatus, text_hunks};
 use serde_json::Value;
@@ -91,7 +92,10 @@ pub(super) fn diffs(spec: &AcpSpec, call: &Value, directories: &[PathBuf]) -> Ve
             let line = spec
                 .extensions
                 .and_then(|own| item.pointer(own.diff_line)?.as_u64());
-            let hunks = from_line(line.unwrap_or(1), text_hunks(old, new));
+            let hunks = match spec.patch.and_then(|own| call.pointer(own)?.as_str()) {
+                Some(patch) => parse_unified_diff(patch),
+                None => from_line(line.unwrap_or(1), text_hunks(old, new)),
+            };
             diff(text(item, "path"), status, hunks, directories)
         })
         .collect()
@@ -122,6 +126,10 @@ pub(super) fn call(
     // An Agent's own title names the tool as well, or not, each in its way.
     let place = call["locations"][0]["path"].as_str();
     let place = place.or_else(|| content().find_map(|item| item["path"].as_str()));
+    let mut names = ["path", "file_path"].into_iter();
+    let file = names.find_map(|name| input[name].as_str());
+    let is_file = matches!(category, ToolCategory::Read | ToolCategory::Edit);
+    let place = place.or(file.filter(|_| is_file));
     let place = place.map(|path| shown_path(path.trim_start_matches("./"), directories));
     let title = match category {
         ToolCategory::Subagent => call.pointer(spec.subagent_title).and_then(Value::as_str),
@@ -132,6 +140,7 @@ pub(super) fn call(
     };
     let title = title
         .or(call["title"].as_str().filter(|title| *title != name))
+        .or(Some(description).filter(|said| !said.is_empty()))
         .or(place.as_deref())
         .map_or_else(|| name.to_owned(), summary_line);
 

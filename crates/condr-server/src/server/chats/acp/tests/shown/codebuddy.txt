@@ -280,8 +280,8 @@ answer: Thought about it.
 
 -- Completed
 user says: scenario todo
-Other TaskCreate: TaskCreate -> Task #1 created successfully: First step
-Other TaskCreate: TaskCreate -> Task #2 created successfully: Second step
+Other TaskCreate: The first -> Task #1 created successfully: First step
+Other TaskCreate: The second -> Task #2 created successfully: Second step
 Other TaskUpdate: TaskUpdate -> Updated task #1 status/Progress: 1 completed, 0 in progress, 1 pending. Continue the remaining work before finalizing; if blocked, keep the task open and report the blocker.
 Other TaskUpdate: TaskUpdate -> Updated task #2 status
 answer: One of two is done.

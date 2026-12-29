@@ -2,9 +2,9 @@
 through scripted conversations with a fake model (ADR 0115, "Tests"): no account, no cost,
 nothing of the user's read or written.
 
-    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo] [scenario…]   # write the recordings again
-    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo] [scenario…]   # does today's CLI still behave?
-    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo]               # from a terminal to a Chat and back
+    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo|mcode] [scenario…]   # write the recordings again
+    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo|mcode] [scenario…]   # does today's CLI still behave?
+    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo|mcode]               # from a terminal to a Chat and back
     python3 script/chat-e2e/chat_e2e.py back     [claude|codex]                                     # edit a message, fork a conversation
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
@@ -689,7 +689,17 @@ class MiMo(Acp):
         self.write_home(".config/mimocode/mimocode.json", json.dumps({"autoupdate": False, "share": "disabled", "permission": {"bash": "ask"}, **(signed_in if self.signed_in else {})}))
 
 
-CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen, Kimi, CodeBuddy, MiMo)}
+class MiniMax(Acp):
+    name, flags = "mcode", ("acp",)
+
+    def configure(self, base):
+        models = {name: {"limit": {"context": 200000}, "capabilities": {"support_image": True}, "reasoning": True, "thinking_config": {"mode": "switchable", "default_value": "true"}} for name in ("fake-model", "other-model")}
+        provider = {"name": "fake", "kind": "custom", "enabled": True, "api": "anthropic-messages", "options": {"apiKey": "fake", "baseURL": base, "authMode": "api-key"}, "models": models}
+        signed_in = {"defaultModel": "custom_provider:fake/fake-model", "custom_provider": {"fake": provider}}
+        self.write_home(".minimax/config.yaml", json.dumps({"dataContribution": {"enabled": False}, "permissionMode": "default", **(signed_in if self.signed_in else {})}))
+
+
+CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen, Kimi, CodeBuddy, MiMo, MiniMax)}
 
 
 def simple(cli):
@@ -1104,6 +1114,8 @@ def acp_settings(cli):
         others = [value["value"] for value in option["options"] if value["value"] != option["currentValue"] and not value["value"].startswith(("opencode/", "xiaomi/"))]
         if others:  # Another model offers other efforts.
             offered = cli.call("session/set_config_option", sessionId=cli.session, configId=ident, value=others[-1])["configOptions"]
+    if "modes" in cli.opened and "mode" not in [option.get("category") for option in offered]:
+        cli.call("session/set_mode", sessionId=cli.session, modeId=cli.opened["modes"]["availableModes"][-1]["id"])
     cli.ask("scenario short")
     cli.idle()
 
@@ -1230,6 +1242,7 @@ SCENARIOS = {
     # It gives the model its question only for a Client with an extension of its own.
     "codebuddy": {**{name: play for name, play in ACP.items() if name != "question"}, "by-itself": acp_background, "signed-out": acp_signed_out},
     "mimo": {**{name: play for name, play in ACP.items() if name not in ("question", "failed-quota")}, "failed-key": failed, "signed-out": acp_signed_out},
+    "mcode": {**ACP, "signed-out": acp_signed_out},
 }
 
 
@@ -1265,7 +1278,7 @@ def kind(name, line):
 
 
 # Kinds that come or stay away with the machine's speed, and what the record holds that no one reads.
-VOLATILE = re.compile("system thinking_tokens|system task_progress|item/commandExecution/outputDelta|remoteControl/|mcpServer/|qwen/notify/|attachment (?!queued_command)|_|.* tool_call_update (pending|in_progress)")
+VOLATILE = re.compile("system thinking_tokens|system task_progress|item/commandExecution/outputDelta|remoteControl/|mcpServer/|qwen/notify/|attachment (?!queued_command)|_|\\$/cancel_request|.* tool_call_update (pending|in_progress)")
 # Kinds that must come, wherever they fall among the others: streamed text and bookkeeping.
 UNORDERED = re.compile("stream_event|command_lifecycle|rate_limit_event|result$|item/.*(Delta|delta)|thread/(tokenUsage|settings|readState|started|goal/cleared)|account/|serverRequest/|session/update (.*_chunk|usage_update|session_info_update|available_commands_update|config_option_update)")
 
@@ -1307,7 +1320,8 @@ def paths(value, path=""):
         for key, inner in value.items():
             if key in ("trace", "progress", "updateParams"):
                 continue  # Oh My Pi's and Grok's own, which change with the machine's speed.
-            here = f"{path}.{key if re.fullmatch('[A-Za-z_][A-Za-z_0-9]*', key) else '*'}"
+            is_data = not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", key) or re.search("_[0-9a-f]{8}", key)
+            here = f"{path}.{'*' if is_data else key}"
             yield here
             yield from paths(inner, here)
     elif isinstance(value, list):

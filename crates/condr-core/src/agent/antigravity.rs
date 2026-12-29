@@ -57,6 +57,7 @@ const ACP: AcpSpec = AcpSpec {
     command: "/rawInput/CommandLine",
     exit_code: "/rawOutput/exit_code",
     output: None,
+    patch: None,
     gone: Some("Session not found"),
     child: Some(AcpChild::CallId),
     own_words: Some("_other"),
@@ -69,6 +70,7 @@ const ACP: AcpSpec = AcpSpec {
     failure: Some("⚠ agent executor error: "),
     cuts_commands: true,
     repeats_calls: false,
+    request_ids: None,
     tokens: None,
     trusted_folders: Some(TrustedFolders {
         file: ".gemini/antigravity-cli/settings.json",
