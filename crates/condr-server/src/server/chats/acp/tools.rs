@@ -15,6 +15,9 @@ pub(super) fn merge(spec: &AcpSpec, call: &mut Value, update: &Value) -> bool {
     for (key, value) in update.as_object().into_iter().flatten() {
         match (key.as_str(), value) {
             ("sessionUpdate", _) | (_, Value::Null) => {}
+            // A request for permission may leave out what the call told of its input.
+            ("rawInput", Value::Object(input))
+                if input.is_empty() && !call["rawInput"].is_null() => {}
             ("_meta", notes) => {
                 for (key, note) in notes.as_object().into_iter().flatten() {
                     call["_meta"][key] = note.clone();
@@ -118,6 +121,7 @@ pub(super) fn call(
 
     // An Agent's own title names the tool as well, or not, each in its way.
     let place = call["locations"][0]["path"].as_str();
+    let place = place.or_else(|| content().find_map(|item| item["path"].as_str()));
     let place = place.map(|path| shown_path(path.trim_start_matches("./"), directories));
     let title = match category {
         ToolCategory::Subagent => call.pointer(spec.subagent_title).and_then(Value::as_str),

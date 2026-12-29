@@ -68,6 +68,8 @@ const ACP: AcpSpec = AcpSpec {
     untitled: None,
     failure: None,
     cuts_commands: false,
+    repeats_calls: false,
+    tokens: None,
     trusted_folders: None,
     ended: None,
     keeps_folder: false,

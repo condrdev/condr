@@ -169,6 +169,11 @@ impl Transcript {
         self.expected = Some(message);
     }
 
+    /// A prompt went out, and nothing came of it so far.
+    pub(super) fn is_unheard(&self) -> bool {
+        self.expected.is_some()
+    }
+
     pub(super) fn is_by_itself(&self) -> bool {
         self.turn.as_ref().is_some_and(|turn| turn.by_itself)
     }
@@ -439,9 +444,13 @@ impl Transcript {
     // What is said.
 
     fn user(&mut self, update: &Value, out: &mut Output) {
+        let content = &update["content"];
+        let audience = content["annotations"]["audience"].as_array();
+        let for_agent = audience.is_some_and(|audience| !audience.contains(&json!("user")));
         if !self.loading {
             // What the Chat sent comes back, or the Agent was told something by its CLI.
             if self.expected.is_none()
+                && !for_agent
                 && let Some(said) = tools::block(&update["content"])
             {
                 self.mark(None, MarkerKind::Notice, said, out);
@@ -456,7 +465,6 @@ impl Transcript {
             None => (update["messageId"].clone(), update["_meta"].clone()),
         };
         // Where nothing marks a message, one text after another is the next.
-        let content = &update["content"];
         let said = text(content, "text");
         let rest = self.spec.cuts_commands && said.starts_with(char::is_whitespace);
         let begins = |user: &User| {
@@ -480,7 +488,7 @@ impl Transcript {
                 content: Vec::new(),
             });
         }
-        let Some(user) = &mut self.user else {
+        let Some(user) = self.user.as_mut().filter(|_| !for_agent) else {
             return;
         };
         match (user.content.last_mut(), content["text"].as_str()) {
@@ -505,7 +513,7 @@ impl Transcript {
         };
         let now = std::mem::replace(&mut self.at, user.at);
         self.begin(None, out);
-        if !user.synthetic {
+        if !user.synthetic && !user.content.is_empty() {
             let id = EntryId::new(self.id());
             let mut images = 0;
             let parts = user.content.iter().map(|content| {
@@ -719,10 +727,21 @@ impl Transcript {
     fn tool(&mut self, lane: Lane, update: &Value, new: bool, out: &mut Output) -> Option<usize> {
         let id = text(update, "toolCallId");
         let of = |call: &Call| call.said["toolCallId"] == id;
-        let known = self.calls.iter().rposition(of).filter(|index| {
-            let finished = tools::status(&self.calls[*index].said) != EntryStatus::Running;
-            !(new && finished)
-        });
+        let finished = |call: &Call| tools::status(&call.said) != EntryStatus::Running;
+        let known = self.calls.iter().rposition(of);
+        let mut new = new;
+        if self.spec.repeats_calls
+            && !self.loading
+            && self.called.contains(id)
+            && known.is_none_or(|index| finished(&self.calls[index]))
+        {
+            // Another one with the id of one before says that it runs.
+            new = update["status"] == "in_progress";
+            if !new {
+                return None;
+            }
+        }
+        let known = known.filter(|index| !(new && finished(&self.calls[*index])));
         if let Some(index) = known {
             let changed = tools::merge(&self.spec, &mut self.calls[index].said, update);
             let status = tools::status(&self.calls[index].said);

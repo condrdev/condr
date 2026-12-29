@@ -568,8 +568,8 @@ fn a_call_that_is_over_is_let_go_and_its_diffs_are_computed_once() {
     chat.told(MAIN, began);
     assert_eq!(chat.adapter.transcript.diffed, 5);
     chat.returns("end_turn");
-    let edited = "Edit edit: edit {Modified a +1 -1}".to_owned();
-    let last = "Edit edit: edit {Modified a +2 -1} (Unknown)".to_owned();
+    let edited = "Edit edit: a {Modified a +1 -1}".to_owned();
+    let last = "Edit edit: a {Modified a +2 -1} (Unknown)".to_owned();
     let said = "user says: go".to_owned();
     let shown = [
         "-- Completed".to_owned(),
@@ -1109,15 +1109,25 @@ fn a_marker_is_of_its_kind() {
 #[test]
 fn a_folder_is_trusted_where_the_cli_keeps_it() {
     use super::super::trust::{is_trusted, trust};
+    let kept = condr_core::TrustedFolders {
+        file: ".cli/settings.json",
+        list: "trusted",
+        below: false,
+    };
     let home = std::env::temp_dir().join(format!("condr-acp-{}", uuid::Uuid::now_v7()));
     let work = home.join("work");
     let below = work.join("below");
     std::fs::create_dir_all(&below).unwrap();
-    let file = home.join(".cli/settings.json");
-    let trusts = |folder: &Path| is_trusted(&file, "trusted", folder).unwrap();
+    let file = home.join(kept.file);
+    let trusts = |folder: &Path| is_trusted(&file, kept, folder).unwrap();
     assert!(!trusts(&work));
     trust(&file, "trusted", &work).unwrap();
     assert!(trusts(&work) && !trusts(&below));
+    let kept = condr_core::TrustedFolders {
+        below: true,
+        ..kept
+    };
+    assert!(is_trusted(&file, kept, &below).unwrap() && !is_trusted(&file, kept, &home).unwrap());
     let real = condr_core::real_path(&work).unwrap();
     let all = format!("{}/**", real.display());
     std::fs::write(&file, json!({ "trusted": [all] }).to_string()).unwrap();
@@ -1219,7 +1229,7 @@ fn a_conversation_of_which_nothing_is_told_is_gone() {
 #[test]
 fn a_change_keeps_its_diffs_unless_it_failed() {
     for (status, shown) in [
-        ("completed", "Edit edit: Edit {Added a +1 -0} -> It is done"),
+        ("completed", "Edit edit: a {Added a +1 -0} -> It is done"),
         ("failed", "Edit edit: Edit -> It is done (Failed)"),
     ] {
         let mut chat = plain();
@@ -1237,5 +1247,35 @@ fn a_change_keeps_its_diffs_unless_it_failed() {
                 "content": [{ "type": "content", "content": said }] }),
         );
         assert!(chat.lines_shown()[2].ends_with(shown), "{}", chat.shown());
+    }
+}
+
+/// One Agent tells a call that is over again, and a model may give its next one the same id.
+#[test]
+fn a_call_told_again_is_shown_once_and_one_with_its_id_is_another() {
+    let mut chat = started(AgentKind::MiMo, json!({}));
+    chat.say("go");
+    let tell = |chat: &mut Chat, status: Option<&str>, said: &str| {
+        let mut call = json!({ "toolCallId": "a", "title": "bash", "kind": "execute" });
+        match status {
+            Some(status) => {
+                call["sessionUpdate"] = "tool_call_update".into();
+                call["status"] = status.into();
+                call["rawInput"] = json!({ "description": said });
+            }
+            None => call["sessionUpdate"] = "tool_call".into(),
+        }
+        chat.told(MAIN, call);
+    };
+    let mut shown = Vec::new();
+    for said in ["one", "two"] {
+        tell(&mut chat, None, said);
+        tell(&mut chat, Some("in_progress"), said);
+        for _ in 0..3 {
+            tell(&mut chat, Some("completed"), said);
+            tell(&mut chat, None, said);
+        }
+        shown.push(format!("Run bash: {said}"));
+        assert_eq!(chat.lines_shown()[2..], shown);
     }
 }

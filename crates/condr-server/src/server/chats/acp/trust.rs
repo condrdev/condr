@@ -2,27 +2,27 @@
 //! it runs a folder's hooks and MCP servers without a word (ADR 0115).
 
 use crate::server::chats::json_file;
-use condr_core::real_path;
+use condr_core::{TrustedFolders, real_path};
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Of [`condr_core::AcpSpec::trusted_folders`].
-pub(super) fn file((file, _): (&str, &str)) -> io::Result<PathBuf> {
+pub(super) fn file(kept: TrustedFolders) -> io::Result<PathBuf> {
     let home = std::env::home_dir()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
-    Ok(home.join(file))
+    Ok(home.join(kept.file))
 }
 
-/// Whether `list` in `file` has the folder itself, or as `folder/**` one it is in: the CLI asks
-/// again for one below it otherwise.
-pub(super) fn is_trusted(file: &Path, list: &str, directory: &Path) -> io::Result<bool> {
+/// Whether the list in `file` has the folder itself, or one it is in, as `folder/**` or for a CLI
+/// that takes any for that: it asks again otherwise.
+pub(super) fn is_trusted(file: &Path, kept: TrustedFolders, directory: &Path) -> io::Result<bool> {
     let folder = real_path(directory).map_err(io::Error::other)?;
     let settings = json_file::read(file)?;
-    let folders = settings.get(list).and_then(Value::as_array);
+    let folders = settings.get(kept.list).and_then(Value::as_array);
     let is_it = |trusted: &Value| match trusted.as_str() {
         Some(path) => match path.strip_suffix("/**") {
             Some(above) => folder.starts_with(above),
+            None if kept.below => folder.starts_with(path),
             None => folder == Path::new(path),
         },
         None => false,

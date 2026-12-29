@@ -4,7 +4,7 @@ use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry
 use super::skill::SkillsFolder;
 use super::{
     AcpChild, AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface,
-    ChatProtocol, ChatSpec, InitialPrompt,
+    ChatProtocol, ChatSpec, InitialPrompt, TrustedFolders,
 };
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -65,7 +65,13 @@ const ACP: AcpSpec = AcpSpec {
     untitled: None,
     failure: None,
     cuts_commands: false,
-    trusted_folders: Some((".codebuddy/settings.json", "trustedDirectories")),
+    repeats_calls: false,
+    tokens: None,
+    trusted_folders: Some(TrustedFolders {
+        file: ".codebuddy/settings.json",
+        list: "trustedDirectories",
+        below: false,
+    }),
     ended: Some("session_end"),
     keeps_folder: false,
     terminal_flags: [Some("--permission-mode"), Some("--model"), Some("--effort")],

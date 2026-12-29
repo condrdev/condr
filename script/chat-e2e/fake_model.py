@@ -257,6 +257,15 @@ ACP = {
         subagent=lambda title, prompt, how: tool("Agent", description=title, prompt=prompt, subagent_type="general-purpose", **how),
         waits={"run_in_background": False}, background={"run_in_background": True},
     ),
+    "mimo": acp(
+        shell=lambda command, description: tool("bash", command=command, description=description),
+        write=lambda path, content: tool("write", file_path=f"@CWD@/{path}", content=content),
+        edit=lambda path, old, new: tool("edit", file_path=f"@CWD@/{path}", old_string=old, new_string=new),
+        ask=lambda _: say("It has no tool to ask with."),
+        todo=lambda steps: tool("task", operation={"action": "list"}),
+        subagent=lambda title, prompt, how: tool("actor", operation={"action": how, "description": title, "prompt": prompt, "subagent_type": "general"}),
+        waits="run", background="spawn",
+    ),
 }
 ACP["omp"]["subagent"].insert(1, [tool("_wait")])
 for scenario in ("subagent", "subagent-background"):
@@ -264,6 +273,10 @@ for scenario in ("subagent", "subagent-background"):
 ACP["codebuddy"]["todo"] = [
     [tool("TaskCreate", subject="First step", description="The first")], [tool("TaskCreate", subject="Second step", description="The second")],
     [tool("TaskUpdate", taskId="1", status="completed")], [tool("TaskUpdate", taskId="2", status="in_progress")], [say("One of two is done.")],
+]
+ACP["mimo"]["todo"] = [
+    [tool("task", operation={"action": "create", "summary": "First step"})], [tool("task", operation={"action": "create", "summary": "Second step"})],
+    [tool("task", operation={"action": "done", "id": "T1"})], [tool("task", operation={"action": "start", "id": "T2"})], [say("One of two is done.")],
 ]
 ACP["codebuddy"]["by-itself"] = [[tool("Bash", command="sleep 2; echo built", description="Build", run_in_background=True)], [say("It builds in the background.")], [say("The build is done.")]]
 ACP["grok"]["plan"] = [[tool("enter_plan_mode")], [tool("write", file_path="@PLAN@", content=PLAN)], [tool("exit_plan_mode")], [tool("exit_plan_mode")], [say("Starting on the plan.")]]

@@ -200,21 +200,36 @@ pub struct AcpSpec {
     pub failure: Option<&'static str>,
     /// Whether it tells a command again as two texts, cut after its name and before the space.
     pub cuts_commands: bool,
-    /// The JSON file in the home folder, and the list in it, where the CLI keeps the folders a
-    /// person trusts, for one that asks in a terminal and over ACP does not.
-    pub trusted_folders: Option<(&'static str, &'static str)>,
+    /// Whether it tells a call that is over once more, from its beginning.
+    pub repeats_calls: bool,
+    /// The tokens a prompt's answer counts, for one that returns as if all had gone well when
+    /// its Turn was interrupted or came to an error, and then counts none.
+    pub tokens: Option<&'static str>,
+    /// Where the CLI keeps the folders a person trusts, for one that asks in a terminal and
+    /// over ACP does not.
+    pub trusted_folders: Option<TrustedFolders>,
     /// The update that ends a Turn nobody began, for one with a word of its own for it.
     pub ended: Option<&'static str>,
     /// Whether it takes another folder for a conversation without a word, and goes on in the one
-    /// the conversation began in.
+    /// the conversation began in, or does nothing more.
     pub keeps_folder: bool,
     /// The flags that set the mode, the model and the effort in a terminal. What has none, the
     /// CLI's own record carries there.
     pub terminal_flags: [Option<&'static str>; 3],
-    /// The requests of its own that ask the Client and not the person, which the Chat does not
-    /// show: Condr has nothing to answer.
+    /// The requests that ask the Client and not the person, which the Chat does not show: Condr
+    /// never said that it takes them, and has nothing to answer.
     pub refused: &'static [&'static str],
     pub extensions: Option<&'static AcpExtensions>,
+}
+
+/// The list of the folders a person trusts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TrustedFolders {
+    /// The JSON file in the home folder, and the list in it.
+    pub file: &'static str,
+    pub list: &'static str,
+    /// Whether one of them stands for those below it too.
+    pub below: bool,
 }
 
 /// Where the conversation of a subagent is named that an update, a tool call or a listed

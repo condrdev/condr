@@ -40,6 +40,9 @@ const VERSION: u64 = 1;
 /// Before a `/` that begins no command: ACP has no mark for that, and Agents look for one past
 /// spaces and the ends of blocks. A zero-width space shows nowhere.
 const NO_COMMAND: char = '\u{200b}';
+/// What is known of a Turn that came to nothing, without a word.
+const NO_REASON: &str =
+    "it gave no answer and no reason: it may not be signed in, or its model refused";
 /// JSON-RPC's own error, and ACP's.
 const UNKNOWN_METHOD: i64 = -32601;
 const CANCELLED: i64 = -32800;
@@ -49,13 +52,13 @@ const NOT_FOUND: i64 = -32002;
 impl Protocol for AcpSpec {
     fn trusted(&self, directory: &Path) -> io::Result<Option<bool>> {
         self.trusted_folders
-            .map(|kept| trust::is_trusted(&trust::file(kept)?, kept.1, directory))
+            .map(|kept| trust::is_trusted(&trust::file(kept)?, kept, directory))
             .transpose()
     }
 
     fn trust(&self, directory: &Path) -> io::Result<()> {
         let kept = self.trusted_folders.ok_or(io::ErrorKind::Unsupported)?;
-        trust::trust(&trust::file(kept)?, kept.1, directory)
+        trust::trust(&trust::file(kept)?, kept.list, directory)
     }
 
     /// ACP does not tell.
@@ -163,6 +166,8 @@ struct Live {
     /// The message that waits for them.
     held: Option<Message>,
     asked: Vec<Asked>,
+    /// The Turn under way is to end.
+    interrupted: bool,
     /// The request to trust the folder, which waits for the person.
     trust: Option<Value>,
     /// The Requests that were refused with a reason, which goes as the next message.
@@ -191,6 +196,7 @@ impl Live {
             changes: VecDeque::new(),
             held: None,
             asked: Vec::new(),
+            interrupted: false,
             trust: None,
             reasons: Vec::new(),
         }
@@ -414,6 +420,7 @@ impl Live {
             self.transcript.mark(None, MarkerKind::Notice, text, out);
         }
         self.transcript.expect(message.id);
+        self.interrupted = false;
         let params = json!({ "sessionId": self.transcript.session, "prompt": prompt });
         self.call("session/prompt", params, Awaited::Prompt, out);
     }
@@ -423,8 +430,15 @@ impl Live {
         let (outcome, detail, problem) = match answer {
             Ok(answer) => {
                 self.count(&answer, out);
-                let reason = text(&answer, "stopReason");
-                let (outcome, detail) = stopped(reason);
+                let tokens = self.spec.tokens.and_then(|tokens| answer.pointer(tokens));
+                let cut = tokens.is_some_and(|tokens| *tokens == 0);
+                let (outcome, detail) = match text(&answer, "stopReason") {
+                    "end_turn" if cut && self.interrupted => (TurnOutcome::Interrupted, None),
+                    "end_turn" if cut && self.transcript.is_unheard() => {
+                        (TurnOutcome::Failed, Some(NO_REASON.to_owned()))
+                    }
+                    reason => stopped(reason),
+                };
                 (outcome, detail, None)
             }
             Err(error) => {
@@ -734,6 +748,7 @@ impl Adapter for Live {
         }
         let params = json!({ "sessionId": self.transcript.session });
         out.line(&json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": params }));
+        self.interrupted = true;
         self.withdraw(|_| true, out);
         // No prompt returns for it.
         if self.transcript.is_by_itself() {

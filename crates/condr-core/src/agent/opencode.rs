@@ -76,6 +76,8 @@ const ACP: AcpSpec = AcpSpec {
     untitled: Some("New session - "),
     failure: None,
     cuts_commands: false,
+    repeats_calls: false,
+    tokens: None,
     trusted_folders: None,
     ended: None,
     keeps_folder: false,

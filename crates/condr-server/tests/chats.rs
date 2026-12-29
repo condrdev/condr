@@ -57,8 +57,11 @@ fn on_acp(chat: &ChatSpec) -> bool {
 
 /// Whether its CLI asks for a folder's consent.
 fn asks(agent: AgentKind) -> bool {
-    use AgentKind::{Antigravity, Claude, CodeBuddy, Codex, Grok};
-    matches!(agent, Claude | Codex | Grok | Antigravity | CodeBuddy)
+    use AgentKind::{Antigravity, Claude, CodeBuddy, Codex, Grok, MiMo};
+    matches!(
+        agent,
+        Claude | Codex | Grok | Antigravity | CodeBuddy | MiMo
+    )
 }
 
 /// Whether its CLI lists the conversations it has.
@@ -106,6 +109,7 @@ impl Server {
             "qwen",
             "kimi",
             "codebuddy",
+            "mimo",
         ] {
             #[cfg(unix)]
             std::os::unix::fs::symlink(fake, root.join("bin").join(cli)).unwrap();
@@ -154,7 +158,7 @@ impl Server {
             .env("CONDR_LOG_DIR", root.join("condr"))
             .env("CONDR_LOG", "trace")
             .env("PATH", path.unwrap())
-            // Antigravity and CodeBuddy keep the folders they trust there.
+            // Antigravity, CodeBuddy and MiMo keep the folders they trust there.
             .env("HOME", &root)
             .env("USERPROFILE", &root)
             // PowerShell keeps what was typed there.

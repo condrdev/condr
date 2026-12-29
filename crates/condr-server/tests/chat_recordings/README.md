@@ -2,7 +2,7 @@
 
 What the real `claude`, `codex app-server` and the Agents on the Agent Client Protocol said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
 
-Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.11.1** and **CodeBuddy Code 2.192.0**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
+Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.11.1**, **CodeBuddy Code 2.192.0** and **MiMo Code 0.1.18**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
 
 ## Files
 
@@ -56,12 +56,12 @@ The Agents on ACP have those of both but `steer`, `by-itself` and `failed-overlo
 | --- | --- |
 | `file` | a file referred to with a `resource_link` |
 | `busy` | a second prompt during a Turn, which each takes in its own way |
-| `failed-key` (Antigravity, Qwen Code, Kimi Code) | the model refuses the key; they try for minutes again after a used up quota, so they have no `failed-quota` |
+| `failed-key` (Antigravity, Qwen Code, Kimi Code, MiMo Code) | the model refuses the key; they try for minutes again after a used up quota, so they have no `failed-quota` |
 | `permission-always` (not Antigravity) | it offers no "always" |
 | `plan` (Grok Build, Oh My Pi) | sent back with a comment, then approved |
 | `signed-out` (not OpenCode) | OpenCode has models that need no sign-in |
 | `by-itself` (CodeBuddy Code) | a background command ends, which begins a Turn |
-| `question` (not CodeBuddy Code) | it has the tool only for a client that declares an extension of its own |
+| `question` (not CodeBuddy Code, MiMo Code) | the one has the tool only for a client that declares an extension of its own, the other none over ACP |
 | `trust` (Grok Build) | a folder with an `.mcp.json`, which it asks about |
 
 ## Easily missed
@@ -86,7 +86,7 @@ On ACP, all of them:
 
 - The prompt's return ends the Turn, and updates may still come after it: a title, usage, or work in the background.
 - What `session/load` tells of a conversation is less than what was said at the time, and each CLI leaves out something else: the ids of messages, thoughts, images, a call that was interrupted, how a Turn ended.
-- After a permission denied OpenCode, Grok Build and CodeBuddy Code end the Turn as `cancelled`, Antigravity and Qwen Code as `end_turn`. Oh My Pi and Kimi Code go on.
+- After a permission denied OpenCode, Grok Build and CodeBuddy Code end the Turn as `cancelled`, Antigravity, Qwen Code and MiMo Code as `end_turn`. Oh My Pi and Kimi Code go on.
 
 OpenCode:
 
@@ -137,3 +137,13 @@ CodeBuddy Code:
 - What the CLI wrote for a subagent comes back as a message of the person's that begins with `<teammate-message` once the conversation is loaded, and "Interrupted by user" as an answer (`interrupt-answer`).
 - An image is told again as a `resource_link` whose `uri` is a bare path (`image`).
 - Its process goes on once its input is closed.
+
+MiMo Code:
+
+- A prompt always returns `end_turn`: after an interrupt, a model that refused and with no sign-in too, and not a word says why. Only `usage.totalTokens` is 0 then, as it is after a permission denied (`interrupt-answer`, `failed-key`, `signed-out`).
+- A call that is over is told again from its beginning, twice as a rule: `tool_call` with an empty `rawInput`, then its last update (`command`). After a process was ended, the call it cut short is told of in the next Turn (`cut`).
+- A call begins with its tool's name as the title and ends with another.
+- A request for permission names the call with an empty `rawInput`: the update before it has the command (`permission-allow`). For an edit, which asks only where the settings say so, it is a unified diff, and once that is allowed the CLI sends `fs/write_text_file`, which Condr refuses without harm.
+- What a subagent says and does comes under the main conversation, and nothing marks it. The prompt returns once a background one is done too. A loaded conversation has the call alone (`subagent`, `subagent-background`).
+- What the CLI wrote for the model comes back as pieces of the person's message whose `annotations.audience` is `assistant`. Of `/compact` there is nothing else (`compact`).
+- One it does not have is an internal error with empty `data` (`gone`).

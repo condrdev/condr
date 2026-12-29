@@ -1,0 +1,270 @@
+# answer
+
+-- Completed
+user says: scenario answer
+answer: # Sorting a list//Use the **built-in** sort, it is stable://```rust/fn main() {/    let mut words = vec!["pear", "fig", "apple"];/    words.sort_by_key(|word| word.len());/    println!("{words:?}");/}/```//1. `sort_by_key` runs in *O(n log n)*./2. See [the documentation](https://doc.rust-lang.org/std/).//| Method | Stable |/| --- | --- |/| `sort` | yes |/| `sort_unstable` | no |
+
+# clear
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# command
+
+-- Completed
+user says: scenario command
+Run bash: Run echo -> out (0)
+may Run bash: Run echo = Allowed
+Run bash: Run ls -> ls: missing: No such file or directory (1)
+may Run bash: Run ls = Allowed
+answer: The second one failed.
+
+Read again:
+- may Run bash: Run echo = Allowed
+- may Run bash: Run ls = Allowed
+
+# commands
+
+-- Completed
+user says: /condr-test scenario short
+answer: Hello from the fake model.
+
+# compact
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: /compact
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- user says: /compact
+
+# cut
+
+-- Lost
+user says: scenario cut
+-- Completed
+Run bash: Run sleep -> Tool execution aborted (Failed)
+-- Lost
+may Run bash: Run sleep = Allowed
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Lost
++ -- Unknown
+- -- Completed
+- -- Lost
+- may Run bash: Run sleep = Allowed
+
+# edit
+
+-- Completed
+user says: scenario edit
+answer: I will write the note.
+Edit write: note.txt {Added ./note.txt +2 -0} -> Wrote file successfully.
+Edit edit: note.txt {Modified ./note.txt +1 -1} -> Edit applied successfully.
+answer: Edited `note.txt`.
+
+# failed-key
+
+-- Failed: it gave no answer and no reason: it may not be signed in, or its model refused
+user says: scenario failed-key
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Failed: it gave no answer and no reason: it may not be signed in, or its model refused
++ -- Unknown
+
+# gone
+
+
+ConversationGone: Internal error
+
+ConversationGone: Internal error
+
+# image
+
+-- Completed
+user says: [image/png 75] scenario image
+answer: It is red.
+
+Read again:
+- user says: [image/png 75] scenario image
++ user says: [image/png 74] scenario image
+
+# interrupt-answer
+
+-- Interrupted
+user says: scenario interrupt-answer
+answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word
+
+Read again:
+- -- Interrupted
++ -- Completed
+
+# interrupt-command
+
+-- Interrupted
+user says: scenario interrupt-command
+Run bash: Run sleep -> Tool execution aborted (Failed)
+may Run bash: Run sleep = Allowed
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- may Run bash: Run sleep = Allowed
+
+# interrupt-permission
+
+-- Interrupted
+user says: scenario interrupt-permission
+Run bash: Run git -> Tool execution aborted (Failed)
+may Run bash: Run git = withdrawn (Interrupted)
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- may Run bash: Run git = withdrawn (Interrupted)
+
+# permission-allow
+
+-- Completed
+user says: scenario permission-allow
+Run bash: Run git -> (no output) (0)
+may Run bash: Run git = Allowed
+answer: Created.
+
+Read again:
+- may Run bash: Run git = Allowed
+
+# permission-always
+
+-- Completed
+user says: scenario permission-always
+Run bash: Run git -> (no output) (0)
+may Run bash: Run git = AlwaysAllowed
+Run bash: Run git -> (no output) (0)
+answer: Created twice.
+
+Read again:
+- may Run bash: Run git = AlwaysAllowed
+
+# permission-deny
+
+-- Completed
+user says: scenario permission-deny
+Run bash: Run git -> The user rejected permission to use this specific tool call. (Failed)
+may Run bash: Run git = Denied
+-- Completed
+user says: Use another name.
+answer: Then I leave it.
+
+Read again:
+- -- Completed
++ -- Unknown
+- may Run bash: Run git = Denied
+
+# queued
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# resume
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# settings
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# signed-out
+
+-- Failed: it gave no answer and no reason: it may not be signed in, or its model refused
+user says: scenario short
+
+Read again:
+- -- Failed: it gave no answer and no reason: it may not be signed in, or its model refused
++ -- Unknown
+
+# subagent
+
+-- Completed
+user says: scenario subagent
+Subagent actor: Say hello -> actor_id: general-1 (to give this subagent more work, `send` it another message)//<actor_result status="unknown">/The subagent's report./</actor_result>
+answer: I look around.
+Run bash: Run echo -> from-subagent (0)
+may Run bash: Run echo = Allowed
+thought: Nearly there.
+answer: The subagent's report.
+answer: The subagent is back.
+
+Read again:
+- answer: I look around.
+- Run bash: Run echo -> from-subagent (0)
+- may Run bash: Run echo = Allowed
+- thought: Nearly there.
+- answer: The subagent's report.
+
+# subagent-background
+
+-- Completed
+user says: scenario subagent-background
+Subagent actor: Say hello -> Background sub-session started. actor_id: general-1/The result will be delivered as a notification when complete.
+answer: It works in the background.
+answer: I look around.
+Run bash: Run echo -> from-subagent (0)
+may Run bash: Run echo = Allowed
+thought: Nearly there.
+answer: The subagent's report.
+answer: It works in the background.
+
+Read again:
+- answer: I look around.
+- Run bash: Run echo -> from-subagent (0)
+- may Run bash: Run echo = Allowed
+- thought: Nearly there.
+- answer: The subagent's report.
++ -- Completed
+
+# thinking
+
+-- Completed
+user says: scenario thinking
+thought: **Weighing it**//The user wants a short answer, so I keep it short.
+answer: Thought about it.
+
+# todo
+
+-- Completed
+user says: scenario todo
+Other task: Task created: T1 -> Created T1 (open): First step
+Other task: Task created: T2 -> Created T2 (open): Second step
+Other task: Task T1: done -> done → done
+Other task: Task T2: in_progress -> start → in_progress
+answer: One of two is done.
+

@@ -116,6 +116,11 @@ fn codebuddy() {
     check(AgentKind::CodeBuddy);
 }
 
+#[test]
+fn mimo() {
+    check(AgentKind::MiMo);
+}
+
 /// Windows has no such path as the recordings do.
 #[cfg(unix)]
 #[test]
@@ -142,6 +147,7 @@ fn files_go_as_links_and_come_back() {
             "user says: /condr-chat/work/a note.txt//condr-chat/work/notes/scenario short\n",
         ),
         (AgentKind::CodeBuddy, live),
+        (AgentKind::MiMo, live),
     ];
     for (agent, again) in again {
         assert!(played(agent, LINKS).shown().contains(live));
@@ -232,6 +238,13 @@ fn what_an_agent_offers_and_uses() {
          background bg branch compact\n\
          fullAccess custom-local:other-model max 1000/200000"
     );
+    assert_eq!(
+        offered(AgentKind::MiMo),
+        "build plan\n\
+         fake/other-model, fake/fake-model, xiaomi/mimo-v2.6-pro-ultraspeed\n\
+         init review dream compact\n\
+         plan fake/other-model - 1500/200000"
+    );
 }
 
 /// Their order is the Agent's, and so are their words.
@@ -302,6 +315,14 @@ fn a_permission_has_the_options_of_its_agent() {
             "DenyOnce: Reject"
         ]
     );
+    assert_eq!(
+        options(AgentKind::MiMo),
+        [
+            "AllowOnce: Allow once",
+            "AllowAlways: Always allow",
+            "DenyOnce: Reject"
+        ]
+    );
 }
 
 /// An answer is put once at its beginning and once at its end, whatever its length.
@@ -315,6 +336,7 @@ fn an_answer_grows_by_what_is_new() {
         (AgentKind::Qwen, 8),
         (AgentKind::Kimi, 16),
         (AgentKind::CodeBuddy, 16),
+        (AgentKind::MiMo, 16),
     ] {
         let chat = played(agent, "answer");
         let count = |which: fn(&Event) -> bool| chat.events.iter().filter(|e| which(e)).count();

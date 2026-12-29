@@ -9,9 +9,9 @@
 //! As Grok Build it asks about a folder that has an `.mcp.json`, once.
 //!
 //! It is Codex when `app-server` is among its arguments or its file is named `codex`, one on
-//! ACP by its file's name, `opencode`, `grok`, `omp`, `agy`, `qwen`, `kimi` or `codebuddy`,
-//! and Claude Code otherwise. It wants a `CODEX_HOME`, `CONDR_FAKE_AGENT_HOME` or
-//! `CLAUDE_CONFIG_DIR` of the test's own.
+//! ACP by its file's name, `opencode`, `grok`, `omp`, `agy`, `qwen`, `kimi`, `codebuddy`
+//! or `mimo`, and Claude Code otherwise. It wants a `CODEX_HOME`, `CONDR_FAKE_AGENT_HOME`
+//! or `CLAUDE_CONFIG_DIR` of the test's own.
 //!
 //! A message picks what happens by its last words:
 //! - `scenario <name>`, a recording's name. Asked something, it takes any answer: one the
@@ -66,6 +66,7 @@ pub enum Cli {
     Qwen,
     Kimi,
     CodeBuddy,
+    MiMo,
 }
 
 impl Cli {
@@ -80,6 +81,7 @@ impl Cli {
             Self::Qwen => "qwen",
             Self::Kimi => "kimi",
             Self::CodeBuddy => "codebuddy",
+            Self::MiMo => "mimo",
         }
     }
 
@@ -116,6 +118,7 @@ impl Cli {
             Self::Qwen => "0.34.0",
             Self::Kimi => "2.11.1",
             Self::CodeBuddy => "2.192.0",
+            Self::MiMo => "0.1.18",
         }
     }
 
@@ -265,6 +268,7 @@ fn main() {
         Cli::Qwen,
         Cli::Kimi,
         Cli::CodeBuddy,
+        Cli::MiMo,
     ];
     let named = known.into_iter().find(named);
     let cli = match named {

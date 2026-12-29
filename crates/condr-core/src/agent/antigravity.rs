@@ -5,7 +5,7 @@ use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
 use super::{
     AcpChild, AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface,
-    ChatProtocol, ChatSpec, InitialPrompt,
+    ChatProtocol, ChatSpec, InitialPrompt, TrustedFolders,
 };
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -68,7 +68,13 @@ const ACP: AcpSpec = AcpSpec {
     untitled: None,
     failure: Some("⚠ agent executor error: "),
     cuts_commands: true,
-    trusted_folders: Some((".gemini/antigravity-cli/settings.json", "trustedWorkspaces")),
+    repeats_calls: false,
+    tokens: None,
+    trusted_folders: Some(TrustedFolders {
+        file: ".gemini/antigravity-cli/settings.json",
+        list: "trustedWorkspaces",
+        below: false,
+    }),
     ended: None,
     keeps_folder: false,
     terminal_flags: [Some("--mode"), Some("--model"), Some("--effort")],

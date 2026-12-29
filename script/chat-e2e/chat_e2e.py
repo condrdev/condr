@@ -2,9 +2,9 @@
 through scripted conversations with a fake model (ADR 0115, "Tests"): no account, no cost,
 nothing of the user's read or written.
 
-    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy] [scenario…]   # write the recordings again
-    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy] [scenario…]   # does today's CLI still behave?
-    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy]               # from a terminal to a Chat and back
+    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo] [scenario…]   # write the recordings again
+    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo] [scenario…]   # does today's CLI still behave?
+    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy|mimo]               # from a terminal to a Chat and back
     python3 script/chat-e2e/chat_e2e.py back     [claude|codex]                                     # edit a message, fork a conversation
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
@@ -676,7 +676,20 @@ class CodeBuddy(Acp):
         return {**super().environment(), **({"CODEBUDDY_API_KEY": "fake"} if self.signed_in else {})}
 
 
-CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen, Kimi, CodeBuddy)}
+class MiMo(Acp):
+    name, flags = "mimo", ("acp",)
+    leaves_others = True
+    refused = ("fs/write_text_file",)
+
+    def configure(self, base):
+        provider = {"npm": "@ai-sdk/anthropic", "options": {"baseURL": f"{base}/v1", "apiKey": "fake"}, "models": {
+            name: {"name": name.title(), "attachment": True, "modalities": {"input": ["text", "image"], "output": ["text"]}, "limit": {"context": 200000, "output": 8000}}
+            for name in ("fake-model", "other-model")}}
+        signed_in = {"model": "fake/fake-model", "provider": {"fake": provider}}
+        self.write_home(".config/mimocode/mimocode.json", json.dumps({"autoupdate": False, "share": "disabled", "permission": {"bash": "ask"}, **(signed_in if self.signed_in else {})}))
+
+
+CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen, Kimi, CodeBuddy, MiMo)}
 
 
 def simple(cli):
@@ -1088,7 +1101,7 @@ def acp_settings(cli):
     offered = cli.opened.get("configOptions", [])
     for ident in [option["id"] for option in offered if option.get("category") in ("mode", "model", "thought_level")]:
         option = next(option for option in offered if option["id"] == ident)
-        others = [value["value"] for value in option["options"] if value["value"] != option["currentValue"] and "opencode/" not in value["value"]]
+        others = [value["value"] for value in option["options"] if value["value"] != option["currentValue"] and not value["value"].startswith(("opencode/", "xiaomi/"))]
         if others:  # Another model offers other efforts.
             offered = cli.call("session/set_config_option", sessionId=cli.session, configId=ident, value=others[-1])["configOptions"]
     cli.ask("scenario short")
@@ -1216,6 +1229,7 @@ SCENARIOS = {
     "kimi": {**{name: play for name, play in ACP.items() if name != "failed-quota"}, "failed-key": failed, "signed-out": acp_signed_out},
     # It gives the model its question only for a Client with an extension of its own.
     "codebuddy": {**{name: play for name, play in ACP.items() if name != "question"}, "by-itself": acp_background, "signed-out": acp_signed_out},
+    "mimo": {**{name: play for name, play in ACP.items() if name not in ("question", "failed-quota")}, "failed-key": failed, "signed-out": acp_signed_out},
 }
 
 

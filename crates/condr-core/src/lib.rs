@@ -31,8 +31,8 @@ pub use agent::{
     AcpChild, AcpExtensions, AcpSpec, AgentAlert, AgentDetector, AgentDisplayState, AgentEvent,
     AgentEventKind, AgentKind, AgentPublish, AgentResume, AgentSnapshot, AgentSpec, AgentState,
     AgentSupport, BlockedKind, ChatInterface, ChatProtocol, ChatSpec, InitialPrompt,
-    ProcessProbeResult, ProgramState, ProgramStatus, bound_detail, discovery as agent_discovery,
-    hook as agent_hook, hooks as agent_hooks, skill as agent_skill,
+    ProcessProbeResult, ProgramState, ProgramStatus, TrustedFolders, bound_detail,
+    discovery as agent_discovery, hook as agent_hook, hooks as agent_hooks, skill as agent_skill,
 };
 #[cfg(feature = "runtime")]
 pub use agent::{
