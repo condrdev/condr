@@ -1118,6 +1118,10 @@ fn a_folder_is_trusted_where_the_cli_keeps_it() {
     assert!(!trusts(&work));
     trust(&file, "trusted", &work).unwrap();
     assert!(trusts(&work) && !trusts(&below));
+    let real = condr_core::real_path(&work).unwrap();
+    let all = format!("{}/**", real.display());
+    std::fs::write(&file, json!({ "trusted": [all] }).to_string()).unwrap();
+    assert!(trusts(&work) && trusts(&below) && !trusts(&home));
 
     std::fs::write(&file, r#"{"model": "one", "trusted": ["/other"]}"#).unwrap();
     trust(&file, "trusted", &below).unwrap();
@@ -1190,4 +1194,48 @@ fn a_permission_says_what_it_is_for_wherever_the_call_has_it() {
     // A subagent's call is told of nowhere else.
     chat.asks_permission("2", MAIN, call("b", "git init"));
     assert_eq!(input(&chat), "git init");
+}
+
+/// One Agent begins an empty conversation in the place of one it does not have, without a word.
+#[test]
+fn a_conversation_of_which_nothing_is_told_is_gone() {
+    for load in [true, false] {
+        for told in [true, false] {
+            let mut chat = agent(AgentKind::CodeBuddy, Which::Resume(MAIN.into()), load);
+            chat.reply("initialize", hello(json!({ "loadSession": true })));
+            if told {
+                chat.says(MAIN, "hello");
+            }
+            chat.reply("session/load", json!({}));
+            let gone = chat.problem.take().map(|problem| problem.kind);
+            let expected = (!told).then_some(ChatProblemKind::ConversationGone);
+            assert_eq!(gone, expected, "{load} {told}");
+            assert_eq!(chat.ready, told);
+        }
+    }
+}
+
+/// Some put a word on a change in the place of its diffs once it is made.
+#[test]
+fn a_change_keeps_its_diffs_unless_it_failed() {
+    for (status, shown) in [
+        ("completed", "Edit edit: Edit {Added a +1 -0} -> It is done"),
+        ("failed", "Edit edit: Edit -> It is done (Failed)"),
+    ] {
+        let mut chat = plain();
+        chat.say("go");
+        let diff = json!({ "type": "diff", "path": "/condr-chat/work/a", "newText": "one\n" });
+        chat.told(
+            MAIN,
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "a", "title": "Edit",
+                "kind": "edit", "status": "in_progress", "content": [diff] }),
+        );
+        let said = json!({ "type": "text", "text": "It is done" });
+        chat.told(
+            MAIN,
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "a", "status": status,
+                "content": [{ "type": "content", "content": said }] }),
+        );
+        assert!(chat.lines_shown()[2].ends_with(shown), "{}", chat.shown());
+    }
 }

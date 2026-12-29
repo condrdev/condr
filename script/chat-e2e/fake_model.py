@@ -248,10 +248,24 @@ ACP = {
         subagent=lambda title, prompt, how: tool("Agent", description=title, prompt=prompt, **how),
         waits={}, background={"run_in_background": True},
     ),
+    "codebuddy": acp(
+        shell=lambda command, description: tool("Bash", command=command, description=description),
+        write=lambda path, content: tool("Write", file_path=f"@CWD@/{path}", content=content),
+        edit=lambda path, old, new: tool("Edit", file_path=f"@CWD@/{path}", old_string=old, new_string=new),
+        ask=lambda questions: tool("AskUserQuestion", questions=[{"question": text, "header": header, "multiSelect": several, "options": options(pairs)} for text, header, several, pairs in questions]),
+        todo=lambda steps: tool("TaskList"),
+        subagent=lambda title, prompt, how: tool("Agent", description=title, prompt=prompt, subagent_type="general-purpose", **how),
+        waits={"run_in_background": False}, background={"run_in_background": True},
+    ),
 }
 ACP["omp"]["subagent"].insert(1, [tool("_wait")])
 for scenario in ("subagent", "subagent-background"):
     ACP["qwen"][scenario].insert(0, [tool("tool_search", query="select:agent")])  # It offers that one only when asked.
+ACP["codebuddy"]["todo"] = [
+    [tool("TaskCreate", subject="First step", description="The first")], [tool("TaskCreate", subject="Second step", description="The second")],
+    [tool("TaskUpdate", taskId="1", status="completed")], [tool("TaskUpdate", taskId="2", status="in_progress")], [say("One of two is done.")],
+]
+ACP["codebuddy"]["by-itself"] = [[tool("Bash", command="sleep 2; echo built", description="Build", run_in_background=True)], [say("It builds in the background.")], [say("The build is done.")]]
 ACP["grok"]["plan"] = [[tool("enter_plan_mode")], [tool("write", file_path="@PLAN@", content=PLAN)], [tool("exit_plan_mode")], [tool("exit_plan_mode")], [say("Starting on the plan.")]]
 ACP["omp"]["plan"] = [[tool("_write", path="local://note-plan.md", content=PLAN)], [tool("_bash", command="propose note")], [tool("_bash", command="propose note")], [say("Starting on the plan.")]]
 OPENCODE_1 = acp(

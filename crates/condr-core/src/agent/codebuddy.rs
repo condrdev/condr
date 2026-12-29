@@ -2,7 +2,10 @@
 
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
+use super::{
+    AcpChild, AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface,
+    ChatProtocol, ChatSpec, InitialPrompt,
+};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "codebuddy",
@@ -18,7 +21,12 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: false,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
-    chat: ChatInterface::None("its ACP is not verified yet"),
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::Acp(&ACP),
+        args: &["--acp"],
+        oldest: [2, 192, 0],
+        hands_over: false,
+    }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,
@@ -35,6 +43,34 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     }),
     install_url: "https://www.codebuddy.ai/docs/cli/installation",
     skills: SkillsFolder::Own(|target: &HookTarget| target.home.join(".codebuddy").join("skills")),
+};
+
+const ACP: AcpSpec = AcpSpec {
+    agent: AgentKind::CodeBuddy,
+    subagent: "Agent",
+    subagent_title: "/rawInput/description",
+    tool_name: Some("/_meta/codebuddy.ai~1toolName"),
+    writes_input: false,
+    command: "/rawInput/command",
+    exit_code: "/_meta/codebuddy.ai~1rawResponse/exitCode",
+    output: Some("/rawOutput/text"),
+    gone: None,
+    child: Some(AcpChild::Call("/_meta/codebuddy.ai~1parentToolCallId")),
+    own_words: None,
+    synthetic: None,
+    message: Some("/messageId"),
+    summary: Some("/_meta/codebuddy.ai~1isCompactInternal"),
+    repeated: Some("/_meta/codebuddy.ai~1memberEvent"),
+    from_cli: Some("<teammate-message "),
+    untitled: None,
+    failure: None,
+    cuts_commands: false,
+    trusted_folders: Some((".codebuddy/settings.json", "trustedDirectories")),
+    ended: Some("session_end"),
+    keeps_folder: false,
+    terminal_flags: [Some("--permission-mode"), Some("--model"), Some("--effort")],
+    refused: &[],
+    extensions: None,
 };
 
 /// Claude Code's events: `Stop` is the main agent's alone, a subagent ends with

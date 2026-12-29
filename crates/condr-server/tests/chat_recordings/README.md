@@ -2,7 +2,7 @@
 
 What the real `claude`, `codex app-server` and the Agents on the Agent Client Protocol said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
 
-Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0** and **Kimi Code 2.11.1**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
+Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.11.1** and **CodeBuddy Code 2.192.0**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
 
 ## Files
 
@@ -50,7 +50,7 @@ The first message is `scenario <name>`; `scenario short` is a second Turn. Claud
 | `resume`, `cut` | ended while idle, or while a command runs, and resumed |
 | `gone`, `held` (Codex) | a conversation the CLI does not have; one another process has |
 
-The Agents on ACP have those of both but `steer`, `by-itself` and `failed-overloaded`, and:
+The Agents on ACP have those of both but `steer`, `by-itself` and `failed-overloaded`, unless named here, and:
 
 | Scenario | What happens |
 | --- | --- |
@@ -60,6 +60,8 @@ The Agents on ACP have those of both but `steer`, `by-itself` and `failed-overlo
 | `permission-always` (not Antigravity) | it offers no "always" |
 | `plan` (Grok Build, Oh My Pi) | sent back with a comment, then approved |
 | `signed-out` (not OpenCode) | OpenCode has models that need no sign-in |
+| `by-itself` (CodeBuddy Code) | a background command ends, which begins a Turn |
+| `question` (not CodeBuddy Code) | it has the tool only for a client that declares an extension of its own |
 | `trust` (Grok Build) | a folder with an `.mcp.json`, which it asks about |
 
 ## Easily missed
@@ -84,7 +86,7 @@ On ACP, all of them:
 
 - The prompt's return ends the Turn, and updates may still come after it: a title, usage, or work in the background.
 - What `session/load` tells of a conversation is less than what was said at the time, and each CLI leaves out something else: the ids of messages, thoughts, images, a call that was interrupted, how a Turn ended.
-- After a permission denied OpenCode and Grok Build end the Turn as `cancelled`, Antigravity and Qwen Code as `end_turn`. Oh My Pi and Kimi Code go on.
+- After a permission denied OpenCode, Grok Build and CodeBuddy Code end the Turn as `cancelled`, Antigravity and Qwen Code as `end_turn`. Oh My Pi and Kimi Code go on.
 
 OpenCode:
 
@@ -124,3 +126,14 @@ Kimi Code:
 - A subagent's calls are told of only in their permission requests, with neither input nor name beside the title.
 - The call that starts a background subagent gets no last status, and what comes of it is a Turn nobody began, with no word of its end (`subagent-background`). So is the end of a compaction (`compact`).
 - A file referred to is told again as a text of its own, its path (`file`).
+
+CodeBuddy Code:
+
+- It has no `sessionCapabilities`: a conversation goes on by `session/load` alone, and `session/list` is not there. One it does not have is no error but a new, empty one, of which nothing is told (`gone`).
+- Its notes on an update are in `_meta`, by names that begin with `codebuddy.ai/`: the tool's name, the call a subagent's update belongs to, a command's exit code.
+- What a background subagent did is told twice: as it happens, and once more in one go, marked `memberEvent`. The prompt returns only once it is done (`subagent-background`). It does not wait for a background command, whose end begins a Turn that an update of its own ends, `session_end` (`by-itself`).
+- The end of a change replaces the call's content, its diff too, with a sentence (`edit`).
+- A summary of a compaction is an answer marked `isCompactInternal`, told twice with the same `messageId` (`compact`).
+- What the CLI wrote for a subagent comes back as a message of the person's that begins with `<teammate-message` once the conversation is loaded, and "Interrupted by user" as an answer (`interrupt-answer`).
+- An image is told again as a `resource_link` whose `uri` is a bare path (`image`).
+- Its process goes on once its input is closed.

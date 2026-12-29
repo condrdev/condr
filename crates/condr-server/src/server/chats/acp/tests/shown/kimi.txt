@@ -80,13 +80,15 @@ user says: scenario edit
 answer: I will write the note.
 Edit Write: note.txt -> Wrote 8 bytes to note.txt
 may Edit Write: note.txt = Allowed
-Edit Edit: note.txt -> Replaced 1 occurrence in note.txt
+Edit Edit: note.txt {Modified note.txt +1 -1} -> Replaced 1 occurrence in note.txt
 may Edit Edit: note.txt {Modified note.txt +1 -1} = Allowed
 answer: Edited `note.txt`.
 
 Read again:
 - may Edit Write: note.txt = Allowed
+- Edit Edit: note.txt {Modified note.txt +1 -1} -> Replaced 1 occurrence in note.txt
 - may Edit Edit: note.txt {Modified note.txt +1 -1} = Allowed
++ Edit Edit: note.txt -> Replaced 1 occurrence in note.txt
 
 # failed-key
 

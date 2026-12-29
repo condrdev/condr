@@ -151,6 +151,8 @@ struct Live {
     settled: bool,
     /// It is told again, though nobody asked.
     muted: bool,
+    /// Something was told of the conversation.
+    told: bool,
     ready: bool,
     transcript: Transcript,
     in_use: InUse,
@@ -181,6 +183,7 @@ impl Live {
             opened: false,
             settled: false,
             muted: false,
+            told: false,
             ready: false,
             in_use: InUse::default(),
             offered: None,
@@ -313,8 +316,13 @@ impl Live {
             self.transcript.session = Some(session.to_owned());
         }
         self.opened = true;
-        self.muted = false;
-        if std::mem::take(&mut self.start.load) {
+        let loaded = std::mem::take(&mut self.start.load);
+        let muted = std::mem::take(&mut self.muted);
+        if (loaded || muted) && self.spec.gone.is_none() && !self.told {
+            let problem = ChatProblem::new(ChatProblemKind::ConversationGone, "");
+            return out.event(Event::Problem(problem));
+        }
+        if loaded {
             self.transcript.loaded(out);
             out.event(Event::Loaded);
         }
@@ -509,7 +517,8 @@ impl Live {
     fn updated(&mut self, params: &Value, out: &mut Output) {
         let update = &params["update"];
         let main = self.transcript.is_main(params);
-        match text(update, "sessionUpdate") {
+        let kind = text(update, "sessionUpdate");
+        match kind {
             "available_commands_update" if main => {
                 self.in_use.told_commands(&update["availableCommands"]);
                 self.tell(out);
@@ -541,8 +550,18 @@ impl Live {
             | "current_mode_update"
             | "session_info_update"
             | "usage_update" => {}
-            _ if self.muted => {}
-            _ => self.transcript.update(params, out),
+            _ if self.spec.ended == Some(kind) => {
+                if main && self.transcript.is_by_itself() {
+                    let (outcome, detail) = stopped(text(update, "stopReason"));
+                    self.end(outcome, detail, out);
+                }
+            }
+            _ => {
+                self.told = true;
+                if !self.muted {
+                    self.transcript.update(params, out);
+                }
+            }
         }
     }
 
@@ -639,7 +658,11 @@ impl Live {
         let kind = if code == Some(SIGN_IN) {
             ChatProblemKind::NotSignedIn
         } else if matches!(self.start.conversation, StartFrom::Resume(_))
-            && (code == Some(NOT_FOUND) || error.to_string().contains(self.spec.gone))
+            && (code == Some(NOT_FOUND)
+                || self
+                    .spec
+                    .gone
+                    .is_some_and(|gone| error.to_string().contains(gone)))
         {
             ChatProblemKind::ConversationGone
         } else {

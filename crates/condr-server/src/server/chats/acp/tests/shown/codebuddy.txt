@@ -1,0 +1,288 @@
+# answer
+
+-- Completed
+user says: scenario answer
+answer: # Sorting a list//Use the **built-in** sort, it is stable://```rust/fn main() {/    let mut words = vec!["pear", "fig", "apple"];/    words.sort_by_key(|word| word.len());/    println!("{words:?}");/}/```//1. `sort_by_key` runs in *O(n log n)*./2. See [the documentation](https://doc.rust-lang.org/std/).//| Method | Stable |/| --- | --- |/| `sort` | yes |/| `sort_unstable` | no |
+
+# by-itself
+
+-- Completed
+user says: scenario by-itself
+Run Bash: Build -> Status: Running in background with task_id: nUjnLE/Reason: Launched directly in background (run_in_background=true)./To stop this command when TaskStop is deferred, first call ToolSearch with {"tool_names":["TaskStop"]}, then call DeferExecuteTool with {"toolName":"TaskStop","params":{"task_id":"nUjnLE"}}. If TaskStop is available as a direct tool or a REPL binding, call it there with the same task_id./The command is still running. A <task-notification> will arrive when it finishes. Save this task ID (REPL: result.taskId). Restarting a command creates a new task ID; update the saved handle instead of stopping the old ID again. After using a temporary QA or preview server, stop its current task ID with TaskStop and confirm a terminal status with TaskOutput. Do not infer that it stopped from ps/grep counts or an unchecked tool result. Keep background work running when the user still needs it. Use TaskOutput with block=true (default) to wait when the result is needed now or the user explicitly asks to wait; timeout limits the wait, not the command. Use block=false once for requested progress or readiness. For commands that finish on their own (build, test, batch work), continue independent work or end this turn and resume when notified. Do not leave a temporary QA/preview server running just to end the turn; stop it with TaskStop before the final reply unless the user asked to keep it running or the deliverable needs a live backend. Do not repeatedly poll with block=false, sleep, or start another copy to wait. Buffered programs and pipelines ending in tail may produce no output until they exit. Completion must come from an incoming runtime event or a tool result with a terminal task status. Never write or simulate a completion notification yourself. Do not predict output or exit code, and do not report a running task as completed. After an actual completion notification, read the completed output with TaskOutput before reporting command results unless the notification already includes those results./Current Output (partial): (no output yet)
+may Run Bash: Build = Allowed
+answer: It builds in the background.
+-- Completed by itself
+answer: It builds in the background.
+
+Read again:
+- may Run Bash: Build = Allowed
+- -- Completed
+
+# clear
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# command
+
+-- Completed
+user says: scenario command
+Run Bash: Run echo -> Stdout: out//Stderr: (empty)/Exit Code: 0/Signal: (none)/Wall Time: 0.0s (0)
+may Run Bash: Run echo = Allowed
+Run Bash: Run ls -> Stdout: ls: missing: No such file or directory//Stderr: (empty)/Exit Code: 1/Signal: (none)/Wall Time: 0.0s (1)
+may Run Bash: Run ls = Allowed
+answer: The second one failed.
+
+Read again:
+- may Run Bash: Run echo = Allowed
+- may Run Bash: Run ls = Allowed
+
+# commands
+
+-- Completed
+user says: /condr-test scenario short
+answer: Hello from the fake model.
+
+# compact
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: /compact
+marker Compacted: 
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Completed
+- user says: scenario short
+- answer: Hello from the fake model.
+- -- Completed
+- user says: /compact
++ -- outside any Turn
+
+# cut
+
+-- Lost
+user says: scenario cut
+Run Bash: Run sleep (Failed)
+may Run Bash: Run sleep = Allowed
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Lost
++ -- Unknown
+- Run Bash: Run sleep (Failed)
+- may Run Bash: Run sleep = Allowed
++ Run Bash: Run sleep -> Run sleep (Interrupted)
+
+# edit
+
+-- Completed
+user says: scenario edit
+answer: I will write the note.
+Edit Write: note.txt {Added note.txt +2 -0} -> Successfully created and wrote to new file: /condr-chat/work/note.txt
+may Edit Write: note.txt {Added note.txt +2 -0} = Allowed
+Edit Edit: note.txt {Modified note.txt +1 -1} -> Successfully edited file: /condr-chat/work/note.txt
+may Edit Edit: note.txt {Modified note.txt +1 -1} = Allowed
+answer: Edited `note.txt`.
+
+Read again:
+- may Edit Write: note.txt {Added note.txt +2 -0} = Allowed
+- may Edit Edit: note.txt {Modified note.txt +1 -1} = Allowed
+
+# failed-quota
+
+-- Failed: Quota exceeded: 429 You exceeded your current quota. (01a2c2d0a69377dfb2e6c20a5953e783/00000000-0000-7000-8000-c0de00000001)
+user says: scenario failed-quota
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Failed: Quota exceeded: 429 You exceeded your current quota. (01a2c2d0a69377dfb2e6c20a5953e783/00000000-0000-7000-8000-c0de00000001)
++ -- Unknown
+
+# gone
+
+
+ConversationGone: 
+
+# image
+
+-- Completed
+user says: [image/png 75] scenario image
+answer: It is red.
+
+Read again:
+- user says: [image/png 75] scenario image
++ user says: [/condr-chat/home/.codebuddy/blobs/59/59edf55565bcecb9dede3d708fcf92e81ada5391a064bc2bdba46b51fb529e15.png] scenario image
+
+# interrupt-answer
+
+-- Interrupted
+user says: scenario interrupt-answer
+answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word
+
+Read again:
+- -- Interrupted
++ -- Completed
++ answer: Interrupted by user
+
+# interrupt-command
+
+-- Interrupted
+user says: scenario interrupt-command
+Run Bash: Run sleep -> cancelled (Failed)
+may Run Bash: Run sleep = Allowed
+
+Read again:
+- -- Interrupted
++ -- Completed
+- Run Bash: Run sleep -> cancelled (Failed)
+- may Run Bash: Run sleep = Allowed
++ Run Bash: Run sleep -> Interrupted by user (Failed)
++ answer: Interrupted by user
+
+# interrupt-permission
+
+-- Interrupted
+user says: scenario interrupt-permission
+Run Bash: Run git -> cancelled (Failed)
+may Run Bash: Run git = withdrawn (Interrupted)
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run Bash: Run git -> cancelled (Failed)
+- may Run Bash: Run git = withdrawn (Interrupted)
++ Run Bash: Run git -> Run git (Interrupted)
+
+# permission-allow
+
+-- Completed
+user says: scenario permission-allow
+Run Bash: Run git -> Stdout: (empty)/Stderr: (empty)/Exit Code: 0/Signal: (none)/Wall Time: 0.0s (0)
+may Run Bash: Run git = Allowed
+answer: Created.
+
+Read again:
+- may Run Bash: Run git = Allowed
+
+# permission-always
+
+-- Completed
+user says: scenario permission-always
+Run Bash: Run git -> Stdout: (empty)/Stderr: (empty)/Exit Code: 0/Signal: (none)/Wall Time: 0.1s (0)
+may Run Bash: Run git = AlwaysAllowed
+Run Bash: Run git -> Stdout: (empty)/Stderr: (empty)/Exit Code: 0/Signal: (none)/Wall Time: 0.0s (0)
+answer: Created twice.
+
+Read again:
+- may Run Bash: Run git = AlwaysAllowed
+
+# permission-deny
+
+-- Interrupted
+user says: scenario permission-deny
+Run Bash: Run git (Interrupted)
+may Run Bash: Run git = Denied
+-- Completed
+user says: Use another name.
+answer: Then I leave it.
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run Bash: Run git (Interrupted)
+- may Run Bash: Run git = Denied
++ Run Bash: Run git -> Run git (Interrupted)
+
+# queued
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# resume
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# settings
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# signed-out
+
+NotSignedIn: Authentication required
+
+# subagent
+
+-- Completed
+user says: scenario subagent
+Subagent Agent: Say hello -> The subagent's report.//[Agent ID: agent-00000000-0000-4000-8000-c0de00000009]
+    answer: I look around.
+    Run Bash: Run echo -> Stdout: from-subagent//Stderr: (empty)/Exit Code: 0/Signal: (none)/Wall Time: 0.0s (0)
+    may Run Bash: Run echo = Allowed
+    thought: Nearly there.
+    answer: The subagent's report.
+answer: The subagent is back.
+
+Read again:
+-     answer: I look around.
+-     Run Bash: Run echo -> Stdout: from-subagent//Stderr: (empty)/Exit Code: 0/Signal: (none)/Wall Time: 0.0s (0)
+-     may Run Bash: Run echo = Allowed
+-     thought: Nearly there.
+-     answer: The subagent's report.
+
+# subagent-background
+
+-- Completed
+user says: scenario subagent-background
+Subagent Agent: Say hello -> Spawned successfully./agent_id: general-purpose-1@_auto_00000000-0000-7000-8000-c0de00000001/name: general-purpose-1/team_name: _auto_00000000-0000-7000-8000-c0de00000001/task_id: agent-00000000-0000-4000-8000-c0de00000004/The agent is running now and will get its instructions through the mailbox./To stop this background agent when TaskStop is deferred, first call ToolSearch with {"tool_names":["TaskStop"]}, then call DeferExecuteTool with {"toolName":"TaskStop","params":{"task_id":"agent-00000000-0000-4000-8000-c0de00000004"}}. If TaskStop is available as a direct tool or a REPL binding, call it there with the same task_id.
+answer: It works in the background.
+    Run Bash: Run echo -> Stdout: from-subagent//Stderr: (empty)/Exit Code: 0/Signal: (none)/Wall Time: 0.0s (0)
+    may Run Bash: Run echo = Allowed
+answer: It works in the background.
+
+Read again:
+-     Run Bash: Run echo -> Stdout: from-subagent//Stderr: (empty)/Exit Code: 0/Signal: (none)/Wall Time: 0.0s (0)
+-     may Run Bash: Run echo = Allowed
++ -- Completed
+
+# thinking
+
+-- Completed
+user says: scenario thinking
+thought: **Weighing it**//The user wants a short answer, so I keep it short.
+answer: Thought about it.
+
+# todo
+
+-- Completed
+user says: scenario todo
+Other TaskCreate: TaskCreate -> Task #1 created successfully: First step
+Other TaskCreate: TaskCreate -> Task #2 created successfully: Second step
+Other TaskUpdate: TaskUpdate -> Updated task #1 status/Progress: 1 completed, 0 in progress, 1 pending. Continue the remaining work before finalizing; if blocked, keep the task open and report the blocker.
+Other TaskUpdate: TaskUpdate -> Updated task #2 status
+answer: One of two is done.
+

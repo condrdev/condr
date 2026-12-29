@@ -393,7 +393,9 @@ fn replay(agent: AgentKind, scenario: &str) -> Vec<Chat> {
                     Some(session) => Which::Resume(session),
                     None => Which::New("ours".into()),
                 };
-                let adapter = live(agent, which, method == "session/load");
+                // One that has the conversation does not read it again.
+                let load = method == "session/load" && known.is_none();
+                let adapter = live(agent, which, load);
                 let chat = match known {
                     Some(chat) => {
                         chat.restart(adapter);

@@ -172,8 +172,11 @@ pub struct AcpSpec {
     /// A command's line and its exit code, in its tool call.
     pub command: &'static str,
     pub exit_code: &'static str,
-    /// What an error says of a conversation the CLI does not have.
-    pub gone: &'static str,
+    /// What a call came to, for one that has it neither in its content nor as a text alone.
+    pub output: Option<&'static str>,
+    /// What an error says of a conversation the CLI does not have. `None`: it begins an empty
+    /// one in its place.
+    pub gone: Option<&'static str>,
     /// How a subagent's updates are told from the main conversation's that they come under.
     pub child: Option<AcpChild>,
     /// How the form field for one's own words ends that stands beside a question's.
@@ -184,6 +187,12 @@ pub struct AcpSpec {
     /// Where a piece of a message told again says which one it is of, for one that gives neither
     /// `messageId` nor the same notes with each piece.
     pub message: Option<&'static str>,
+    /// Marks an answer as the summary a compaction left the model.
+    pub summary: Option<&'static str>,
+    /// Marks what a subagent did as told once more, from its own record.
+    pub repeated: Option<&'static str>,
+    /// How a message in the record begins that the CLI wrote to its Agent, with no other mark.
+    pub from_cli: Option<&'static str>,
     /// How a conversation is titled that has no message yet.
     pub untitled: Option<&'static str>,
     /// How the answer begins that stands for an error, for one whose prompt returns after it as
@@ -194,6 +203,8 @@ pub struct AcpSpec {
     /// The JSON file in the home folder, and the list in it, where the CLI keeps the folders a
     /// person trusts, for one that asks in a terminal and over ACP does not.
     pub trusted_folders: Option<(&'static str, &'static str)>,
+    /// The update that ends a Turn nobody began, for one with a word of its own for it.
+    pub ended: Option<&'static str>,
     /// Whether it takes another folder for a conversation without a word, and goes on in the one
     /// the conversation began in.
     pub keeps_folder: bool,

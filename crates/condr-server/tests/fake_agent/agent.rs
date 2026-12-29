@@ -230,7 +230,10 @@ impl Agent {
                     for told in self.sessions.told(&self.conversation) {
                         say(&told);
                     }
-                    kind = "session/resume".to_owned();
+                    // CodeBuddy Code has no other way to go on.
+                    if self.cli != Cli::CodeBuddy {
+                        kind = "session/resume".to_owned();
+                    }
                 }
                 "session/set_config_option" => {
                     let setting = params["configId"].as_str().unwrap_or_default();
@@ -565,6 +568,8 @@ impl Agent {
     fn say_on(&mut self, ending: bool, with_turns: bool) {
         let mut play = self.play.take().expect("a recording to follow");
         let ended = play.recording.told_to_end();
+        let asked = self.turn.iter().rfind(|(shape, _)| shape.starts_with('>'));
+        let loads = asked.is_some_and(|(shape, _)| shape == "> session/load");
         while let Some(line) = play.recording.lines.get(play.next)
             && let What::ToCondr(recorded) = &line.what
             && (ending || ended != Some(play.next))
@@ -579,6 +584,11 @@ impl Agent {
             if frame["method"] == "thread/settings/updated"
                 && !self.threads.tell(&mut frame["params"])
             {
+                play.next += 1;
+                continue;
+            }
+            // It told of its own conversation, not of the recorded one.
+            if loads && acp::tells(&frame) {
                 play.next += 1;
                 continue;
             }

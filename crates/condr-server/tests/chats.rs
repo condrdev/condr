@@ -57,8 +57,13 @@ fn on_acp(chat: &ChatSpec) -> bool {
 
 /// Whether its CLI asks for a folder's consent.
 fn asks(agent: AgentKind) -> bool {
-    use AgentKind::{Antigravity, Claude, Codex, Grok};
-    matches!(agent, Claude | Codex | Grok | Antigravity)
+    use AgentKind::{Antigravity, Claude, CodeBuddy, Codex, Grok};
+    matches!(agent, Claude | Codex | Grok | Antigravity | CodeBuddy)
+}
+
+/// Whether its CLI lists the conversations it has.
+fn lists(agent: AgentKind) -> bool {
+    agent != AgentKind::CodeBuddy
 }
 
 /// Runs `test` with a Server for each Agent.
@@ -92,7 +97,15 @@ impl Server {
         let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
         let fake = env!("CARGO_BIN_EXE_fake-agent");
         for cli in [
-            "claude", "codex", "opencode", "grok", "omp", "agy", "qwen", "kimi",
+            "claude",
+            "codex",
+            "opencode",
+            "grok",
+            "omp",
+            "agy",
+            "qwen",
+            "kimi",
+            "codebuddy",
         ] {
             #[cfg(unix)]
             std::os::unix::fs::symlink(fake, root.join("bin").join(cli)).unwrap();
@@ -141,7 +154,7 @@ impl Server {
             .env("CONDR_LOG_DIR", root.join("condr"))
             .env("CONDR_LOG", "trace")
             .env("PATH", path.unwrap())
-            // Antigravity keeps the folders it trusts there.
+            // Antigravity and CodeBuddy keep the folders they trust there.
             .env("HOME", &root)
             .env("USERPROFILE", &root)
             // PowerShell keeps what was typed there.
@@ -1263,7 +1276,11 @@ fn a_process_that_dies_stops_its_own_chat_alone() {
         ));
         let args = server.starts().pop().unwrap()["args"].to_string();
         let resumes = |frame: Value| {
-            frame["method"] == "thread/resume" || frame["method"] == "session/resume"
+            let method = frame["method"].as_str();
+            matches!(
+                method,
+                Some("thread/resume" | "session/resume" | "session/load")
+            )
         };
         assert!(
             args.contains("--resume") || server.told().into_iter().any(resumes),
@@ -1391,6 +1408,9 @@ fn a_past_conversation_opens_once_where_it_belongs_and_goes_on_there() {
 #[test]
 fn past_conversations_over_acp_come_from_the_cli_and_are_told_again() {
     with_those(on_acp, |server| {
+        if !lists(server.agent) {
+            return;
+        }
         let mut client = server.connect();
         let mut panes = Vec::new();
         for text in ["scenario short", "scenario answer", "scenario image"] {
@@ -1789,7 +1809,13 @@ fn the_condr_command_drives_a_chat_from_its_start_to_its_answers() {
             open.sort();
             open
         };
-        assert_eq!(sessions(&[]), [first, second]);
+        let listed = [first, second];
+        let listed = if lists(server.agent) {
+            &listed[..]
+        } else {
+            &[]
+        };
+        assert_eq!(sessions(&[]), listed);
         // Over ACP there is a title to search in, and no first message.
         if !server.agent.chat().is_some_and(on_acp) {
             assert_eq!(sessions(&["--search", "permission-allow"]), [second]);

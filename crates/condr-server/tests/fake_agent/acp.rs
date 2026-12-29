@@ -44,6 +44,14 @@ pub fn shape(frame: &Value) -> String {
     format!("{} {update}", frame["method"])
 }
 
+/// Whether a frame tells what was said and done in a conversation.
+pub fn tells(frame: &Value) -> bool {
+    let update = frame["params"]["update"]["sessionUpdate"].as_str();
+    update.is_some_and(|update| {
+        update.ends_with("_chunk") || update.starts_with("tool_call") || update == "plan"
+    })
+}
+
 pub fn error(frame: &Value, message: &str) -> Value {
     let error = json!({ "code": -32603, "message": message });
     json!({ "jsonrpc": "2.0", "id": frame["id"], "error": error })

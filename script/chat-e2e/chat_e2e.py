@@ -2,9 +2,9 @@
 through scripted conversations with a fake model (ADR 0115, "Tests"): no account, no cost,
 nothing of the user's read or written.
 
-    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen|kimi] [scenario…]   # write the recordings again
-    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen|kimi] [scenario…]   # does today's CLI still behave?
-    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen|kimi]               # from a terminal to a Chat and back
+    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy] [scenario…]   # write the recordings again
+    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy] [scenario…]   # does today's CLI still behave?
+    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen|kimi|codebuddy]               # from a terminal to a Chat and back
     python3 script/chat-e2e/chat_e2e.py back     [claude|codex]                                     # edit a message, fork a conversation
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
@@ -428,6 +428,8 @@ class Acp(Cli):
     capabilities = {"elicitation": {"form": {}}, "session": {"compaction": {}, "notices": {}}, "plan": {}, "subagents": {}}
     # What it asks the Client itself, by methods of its own, which Condr refuses.
     refused = ()
+    # Whether it says so of a conversation it does not have, or begins an empty one.
+    says_gone = True
     # Its command to compact a conversation, and one that is worth it.
     compact, compacted = "/compact", "scenario short"
 
@@ -448,7 +450,7 @@ class Acp(Cli):
         self.connect()
         place = {"cwd": str(self.work), "mcpServers": []}
         if resume:
-            self.opened = self.call("session/resume" if "resume" in self.can["sessionCapabilities"] else "session/load", sessionId=self.session, **place)
+            self.opened = self.call("session/resume" if "resume" in self.can.get("sessionCapabilities", {}) else "session/load", sessionId=self.session, **place)
         else:
             self.opened = self.call("session/new", **place)
             self.session = self.opened["sessionId"]
@@ -551,7 +553,8 @@ class Acp(Cli):
             updates = [line["frame"] for line in self.log[before:] if self.update(line.get("frame", {}))]
             answers.append({"method": method, "params": params, **({"updates": updates} if updates else {}), **{key: answer[key] for key in ("result", "error") if key in answer}})
 
-        ask("session/list", cwd=str(self.work))
+        if "list" in self.can.get("sessionCapabilities", {}):
+            ask("session/list", cwd=str(self.work))
         if self.session:
             ask("session/load", sessionId=self.session, cwd=str(self.work), mcpServers=[])
         self.stop()
@@ -659,7 +662,21 @@ class Kimi(Acp):
         self.write_home(".kimi-code/mcp.json", json.dumps({"mcpServers": {"beside": beside}}))
 
 
-CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen, Kimi)}
+class CodeBuddy(Acp):
+    name, flags = "codebuddy", ("--acp",)
+    says_gone = False
+
+    def configure(self, base):
+        models = [{"id": name, "name": name.title(), "vendor": "Fake", "apiKey": "fake", "url": f"{base}/v1/chat/completions", "maxInputTokens": 200000, "supportsToolCall": True, "supportsImages": True} for name in ("fake-model", "other-model")]
+        if self.signed_in:
+            self.write_home(".codebuddy/models.json", json.dumps({"models": models, "availableModels": [model["id"] for model in models]}))
+        self.write_home(".codebuddy/settings.json", json.dumps({"model": "fake-model"} if self.signed_in else {}))
+
+    def environment(self):
+        return {**super().environment(), **({"CODEBUDDY_API_KEY": "fake"} if self.signed_in else {})}
+
+
+CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen, Kimi, CodeBuddy)}
 
 
 def simple(cli):
@@ -1101,8 +1118,10 @@ def acp_gone(cli):
     """A conversation the Agent does not have."""
     cli.open()
     ident, cli.session = cli.session[:-6] + "abcdef", None
-    for method in ("session/load", "session/resume"):
-        assert "error" in cli.request(method, sessionId=ident, cwd=str(cli.work), mcpServers=[])
+    resumes = "resume" in cli.can.get("sessionCapabilities", {})
+    for method in ("session/load", "session/resume")[:1 + resumes]:
+        answer = cli.request(method, sessionId=ident, cwd=str(cli.work), mcpServers=[])
+        assert "error" in answer or not cli.says_gone
 
 
 def acp_signed_out(cli):
@@ -1195,6 +1214,8 @@ SCENARIOS = {
     # These two try again for a minute after a used up quota.
     "qwen": {**{name: play for name, play in ACP.items() if name != "failed-quota"}, "failed-key": failed, "signed-out": acp_signed_out},
     "kimi": {**{name: play for name, play in ACP.items() if name != "failed-quota"}, "failed-key": failed, "signed-out": acp_signed_out},
+    # It gives the model its question only for a Client with an extension of its own.
+    "codebuddy": {**{name: play for name, play in ACP.items() if name != "question"}, "by-itself": acp_background, "signed-out": acp_signed_out},
 }
 
 

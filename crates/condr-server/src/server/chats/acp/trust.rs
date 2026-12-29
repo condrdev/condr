@@ -14,12 +14,19 @@ pub(super) fn file((file, _): (&str, &str)) -> io::Result<PathBuf> {
     Ok(home.join(file))
 }
 
-/// Whether `list` in `file` has the folder itself: the CLI asks again for one below it.
+/// Whether `list` in `file` has the folder itself, or as `folder/**` one it is in: the CLI asks
+/// again for one below it otherwise.
 pub(super) fn is_trusted(file: &Path, list: &str, directory: &Path) -> io::Result<bool> {
     let folder = real_path(directory).map_err(io::Error::other)?;
     let settings = json_file::read(file)?;
     let folders = settings.get(list).and_then(Value::as_array);
-    let is_it = |trusted: &Value| trusted.as_str().map(Path::new) == Some(&folder);
+    let is_it = |trusted: &Value| match trusted.as_str() {
+        Some(path) => match path.strip_suffix("/**") {
+            Some(above) => folder.starts_with(above),
+            None => folder == Path::new(path),
+        },
+        None => false,
+    };
     Ok(folders.is_some_and(|folders| folders.iter().any(is_it)))
 }
 

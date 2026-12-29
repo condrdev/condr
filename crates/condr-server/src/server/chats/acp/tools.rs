@@ -20,6 +20,17 @@ pub(super) fn merge(spec: &AcpSpec, call: &mut Value, update: &Value) -> bool {
                     call["_meta"][key] = note.clone();
                 }
             }
+            ("content", Value::Array(content)) => {
+                let is_diff = |item: &&Value| item["type"] == "diff";
+                let before = call["content"].as_array().into_iter().flatten();
+                // Some end a change with a word on it in the place of its diffs.
+                let kept =
+                    content.iter().any(|item| is_diff(&item)) || update["status"] == "failed";
+                let before = before.filter(is_diff).filter(|_| !kept).cloned();
+                let content = Value::Array(before.chain(content.iter().cloned()).collect());
+                changed |= call["content"] != content;
+                call["content"] = content;
+            }
             (name, _) => {
                 if name == "title" && call["title"].is_null() {
                     call["firstTitle"] = value.clone();
@@ -126,7 +137,8 @@ pub(super) fn call(
         .and_then(Value::as_i64)
         .and_then(|code| i32::try_from(code).ok())
         .filter(|_| finished && category == ToolCategory::Run);
-    let mut output = {
+    let own = || call.pointer(spec.output?)?.as_str().map(str::to_owned);
+    let mut output = own().unwrap_or_else(|| {
         // Some repeat in it what the call is, or its end.
         let prompt = command.map(|command| format!("$ {command}"));
         let code = exit_code.map(|code| format!("Exit code: {code}"));
@@ -148,7 +160,7 @@ pub(super) fn call(
             }
         }
         blocks.join("\n")
-    };
+    });
     if output.is_empty() && diffs.is_empty() && call["content"].is_null() {
         // As MCP has a result, or a text alone.
         let raw = &call["rawOutput"];

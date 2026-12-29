@@ -25,6 +25,8 @@ pub(super) struct Transcript {
     pub(super) session: Option<String>,
     /// It is told again, not happening.
     loading: bool,
+    /// The message the last compaction's summary came as.
+    summary: Option<Value>,
     /// What the ids begin with that no CLI gives.
     ids: String,
     last_id: u64,
@@ -103,6 +105,7 @@ impl Transcript {
             directories,
             session: None,
             loading: false,
+            summary: None,
             ids: uuid::Uuid::new_v4().to_string(),
             last_id: 0,
             at: None,
@@ -311,6 +314,9 @@ impl Transcript {
             .and_then(|own| params.pointer(own.time)?.as_u64());
         let update = &params["update"];
         let kind = text(update, "sessionUpdate");
+        if self.has(self.spec.repeated, update) {
+            return;
+        }
         if kind != "user_message_chunk" {
             self.settle_user(out);
         }
@@ -322,6 +328,14 @@ impl Transcript {
             }
             // Some come for their notes alone.
             "agent_message_chunk" | "agent_thought_chunk" if update["content"]["text"] == "" => {}
+            "agent_message_chunk" if self.has(self.spec.summary, update) => {
+                if self.summary.replace(update["messageId"].clone())
+                    != Some(update["messageId"].clone())
+                {
+                    self.heard(out);
+                    self.compacted(out);
+                }
+            }
             "agent_message_chunk" | "agent_thought_chunk" => {
                 let lane = self.lane(params, update, out);
                 self.say(lane, kind == "agent_thought_chunk", update, out);
@@ -499,10 +513,13 @@ impl Transcript {
                     images += 1;
                     return MessagePart::Image(image(&id, images - 1, content, out));
                 }
-                let file = Url::parse(text(content, "uri"))
-                    .ok()
-                    .filter(|_| content["type"] == "resource_link")
-                    .and_then(|uri| uri.to_file_path().ok());
+                let uri = text(content, "uri");
+                let file = match Url::parse(uri) {
+                    _ if content["type"] != "resource_link" => None,
+                    Ok(url) => url.to_file_path().ok(),
+                    // Some have the bare path there.
+                    Err(_) => Some(PathBuf::from(uri)).filter(|path| path.has_root()),
+                };
                 match file {
                     Some(file) => {
                         MessagePart::File(shown_path(&file.to_string_lossy(), &self.directories))
@@ -588,8 +605,16 @@ impl Transcript {
     }
 
     fn is_synthetic(&self, update: &Value) -> bool {
-        let marked = |mark| update.pointer(mark).is_some_and(|mark| *mark == true);
-        self.spec.synthetic.is_some_and(marked)
+        let begins = |begins| text(&update["content"], "text").starts_with(begins);
+        self.has(self.spec.synthetic, update)
+            || self.loading && self.spec.from_cli.is_some_and(begins)
+    }
+
+    /// Whether the Agent's own `mark` is on the update.
+    fn has(&self, mark: Option<&str>, update: &Value) -> bool {
+        let marked = |mark: &Value| !mark.is_null() && *mark != false;
+        mark.and_then(|mark| update.pointer(mark))
+            .is_some_and(marked)
     }
 
     /// Something new comes, so what was written before it is whole.
