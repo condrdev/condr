@@ -3,7 +3,10 @@
 use super::hook::HookInput;
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
+use super::{
+    AcpChild, AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface,
+    ChatProtocol, ChatSpec, InitialPrompt,
+};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "qwen",
@@ -20,7 +23,12 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Flag("-i"),
     start_flag: None,
-    chat: ChatInterface::None("its ACP is not verified yet"),
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::Acp(&ACP),
+        args: &["--acp"],
+        oldest: [0, 34, 0],
+        hands_over: false,
+    }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,
@@ -37,6 +45,28 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     }),
     install_url: "https://github.com/QwenLM/qwen-code",
     skills: SkillsFolder::Shared,
+};
+
+const ACP: AcpSpec = AcpSpec {
+    agent: AgentKind::Qwen,
+    subagent: "agent",
+    subagent_title: "/rawInput/description",
+    tool_name: Some("/_meta/toolName"),
+    command: "/rawInput/command",
+    exit_code: "/rawOutput/exitCode",
+    gone: "Resource not found: session",
+    child: Some(AcpChild::Call("/_meta/parentToolCallId")),
+    own_words: None,
+    synthetic: Some("/_meta/qwenDiscreteMessage"),
+    message: Some("/_meta/qwenTranscript/sourceRecordIds"),
+    untitled: None,
+    failure: None,
+    cuts_commands: false,
+    trusted_folders: None,
+    terminal_flags: [Some("--approval-mode"), Some("--model"), None],
+    // Whether there are more messages for the Turn, and that one begins by itself.
+    refused: &["craft/drainMidTurnQueue", "_qwencode/start_turn"],
+    extensions: None,
 };
 
 /// `Stop` is the main agent's alone; a subagent ends with `SubagentStop`.

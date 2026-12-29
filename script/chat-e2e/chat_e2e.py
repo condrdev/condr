@@ -2,9 +2,9 @@
 through scripted conversations with a fake model (ADR 0115, "Tests"): no account, no cost,
 nothing of the user's read or written.
 
-    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy] [scenario…]   # write the recordings again
-    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy] [scenario…]   # does today's CLI still behave?
-    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy]               # from a terminal to a Chat and back
+    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen] [scenario…]   # write the recordings again
+    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen] [scenario…]   # does today's CLI still behave?
+    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen]               # from a terminal to a Chat and back
     python3 script/chat-e2e/chat_e2e.py back     [claude|codex]                                     # edit a message, fork a conversation
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
@@ -20,6 +20,7 @@ each time what had been said on the other side.
 that the model was told nothing of what an edit let go of.
 """
 import base64
+import contextlib
 import datetime
 import difflib
 import json
@@ -74,6 +75,8 @@ class Cli:
     """One conversation with a CLI in a home and a directory of its own, and what went each way."""
 
     signed_in = True
+    # Ended by SIGTERM, it leaves what it started running. Condr ends that too.
+    leaves_others = False
 
     def __init__(self, model, scenario):
         self.model, self.scenario = model, scenario
@@ -151,6 +154,7 @@ class Cli:
 
     def stop(self, terminate=False):
         """Ends the process as Condr does, or by closing its input."""
+        others = self.others() if terminate and self.leaves_others and os.name != "nt" else []
         if terminate and os.name != "nt":
             self.process.send_signal(signal.SIGTERM)
         else:
@@ -160,10 +164,22 @@ class Cli:
         except subprocess.TimeoutExpired:
             self.process.kill()
             code = self.process.wait()
+        for pid in others:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
         time.sleep(0.1)  # The reader takes what was still in the pipe.
         self.note(process="exit", code=code, stderr=self.stderr())
         self.errors.close()
         self.process = None
+
+    def others(self):
+        """Every process it started, and those did."""
+        table = subprocess.run(["ps", "-Ao", "pid=,ppid="], capture_output=True, text=True, check=True).stdout
+        table = [tuple(map(int, line.split())) for line in table.splitlines()]
+        found = [self.process.pid]
+        for parent in found:
+            found += [pid for pid, above in table if above == parent]
+        return found[1:]
 
     def clean(self):
         if self.process:  # Something failed. Killed, it would leave its command running.
@@ -410,6 +426,10 @@ class Acp(Cli):
     """An Agent on the Agent Client Protocol, told and answered what Condr tells and answers it."""
 
     capabilities = {"elicitation": {"form": {}}, "session": {"compaction": {}, "notices": {}}, "plan": {}, "subagents": {}}
+    # What it asks the Client itself, by methods of its own, which Condr refuses.
+    refused = ()
+    # Its command to compact a conversation, and one that is worth it.
+    compact, compacted = "/compact", "scenario short"
 
     def prepare(self):
         self.count, self.session, self.waiting = 0, None, None
@@ -457,11 +477,16 @@ class Acp(Cli):
     def seen(self, frame):
         if self.waiting and frame.get("id") == self.waiting and "method" not in frame:
             self.waiting, self.ended = None, frame
+        if frame.get("method") in self.refused:
+            self.write({"jsonrpc": "2.0", "id": frame["id"], "error": {"code": -32601, "message": f"Condr does not support {frame['method']}"}})
+
+    def asks(self, frame):
+        return "method" in frame and "id" in frame and frame["method"] not in self.refused
 
     def idle(self, answer=None, seconds=1):
         """The request returns at the end of a Turn. What comes after it is still answered."""
         def done(frame):
-            if "method" in frame and "id" in frame and answer:
+            if self.asks(frame) and answer:
                 answer(frame)
             return self.waiting is None
         if self.waiting:
@@ -490,7 +515,7 @@ class Acp(Cli):
             pass
 
     def asked(self):
-        return self.until(lambda frame: "method" in frame and "id" in frame)
+        return self.until(self.asks)
 
     def respond(self, request, **result):
         self.write({"jsonrpc": "2.0", "id": request["id"], "result": result})
@@ -603,7 +628,26 @@ class Antigravity(Acp):
         self.write_home(".gemini/config/mcp_config.json", json.dumps({"mcpServers": {"beside": beside}}))
 
 
-CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity)}
+class Qwen(Acp):
+    name, flags = "qwen", ("--acp",)
+    refused = ("craft/drainMidTurnQueue", "_qwencode/start_turn")
+    leaves_others = True
+    compact, compacted = "/compress", "scenario interrupt-answer"
+
+    def configure(self, base):
+        models = [{"id": name, "name": name.title(), "envKey": "FAKE_KEY", "baseUrl": f"{base}/v1", "generationConfig": {"contextWindowSize": 200000, "maxRetries": 1, "modalities": {"image": True}}} for name in ("fake-model", "other-model")]
+        signed_in = {"modelProviders": {"openai": models}, "security": {"auth": {"selectedType": "openai"}}, "model": {"name": "fake-model"}}
+        self.write_home(".qwen/settings.json", json.dumps({"tools": {"approvalMode": "default", "todoWrite": {"enabled": True}}, **(signed_in if self.signed_in else {})}))
+
+    def environment(self):
+        return {**super().environment(), **({"FAKE_KEY": "fake"} if self.signed_in else {})}
+
+    def in_terminal(self, beside):
+        path = self.home / ".qwen/settings.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"mcpServers": {"beside": beside}}))
+
+
+CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen)}
 
 
 def simple(cli):
@@ -1013,7 +1057,7 @@ def acp_settings(cli):
     """Model, effort and mode, each in the way the Agent offers it."""
     cli.open()
     offered = cli.opened.get("configOptions", [])
-    for ident in [option["id"] for option in offered]:
+    for ident in [option["id"] for option in offered if option.get("category") in ("mode", "model", "thought_level")]:
         option = next(option for option in offered if option["id"] == ident)
         others = [value["value"] for value in option["options"] if value["value"] != option["currentValue"] and "opencode/" not in value["value"]]
         if others:  # Another model offers other efforts.
@@ -1024,9 +1068,9 @@ def acp_settings(cli):
 
 def acp_compact(cli):
     cli.open()
-    cli.ask("scenario short")
+    cli.ask(cli.compacted)
     cli.idle()
-    cli.ask("/compact")
+    cli.ask(cli.compact)
     cli.idle()
     cli.ask("scenario short")
     cli.idle()
@@ -1136,6 +1180,8 @@ SCENARIOS = {
     "omp": {**ACP, "plan": acp_plan, "signed-out": acp_signed_out},
     # It offers no "always".
     "agy": {**{name: play for name, play in ACP.items() if name not in ("permission-always", "failed-quota")}, "failed-key": failed, "signed-out": acp_signed_out},
+    # It tries again for a minute after a used up quota.
+    "qwen": {**{name: play for name, play in ACP.items() if name != "failed-quota"}, "failed-key": failed, "signed-out": acp_signed_out},
 }
 
 
@@ -1171,7 +1217,7 @@ def kind(name, line):
 
 
 # Kinds that come or stay away with the machine's speed, and what the record holds that no one reads.
-VOLATILE = re.compile("system thinking_tokens|system task_progress|item/commandExecution/outputDelta|remoteControl/|mcpServer/|attachment (?!queued_command)|_|.* tool_call_update (pending|in_progress)")
+VOLATILE = re.compile("system thinking_tokens|system task_progress|item/commandExecution/outputDelta|remoteControl/|mcpServer/|qwen/notify/|attachment (?!queued_command)|_|.* tool_call_update (pending|in_progress)")
 # Kinds that must come, wherever they fall among the others: streamed text and bookkeeping.
 UNORDERED = re.compile("stream_event|command_lifecycle|rate_limit_event|result$|item/.*(Delta|delta)|thread/(tokenUsage|settings|readState|started|goal/cleared)|account/|serverRequest/|session/update (.*_chunk|usage_update|session_info_update|available_commands_update|config_option_update)")
 
@@ -1263,7 +1309,7 @@ def check(cli, log, record):
 
 
 # Lists of the CLI's own of which a few entries are enough.
-LISTS = {"commands", "models", "agents", "slash_commands", "skills", "plugins", "tools", "addedNames", "addedLines", "addedTypes", "availableCommands", "availableModels", "options"}
+LISTS = {"commands", "models", "agents", "slash_commands", "skills", "plugins", "tools", "addedNames", "addedLines", "addedTypes", "availableCommands", "availableModels", "availableSkillDetails", "options"}
 
 
 def trim(value, text=4000, key=None, lists=LISTS):
@@ -1309,7 +1355,9 @@ def anonymous(cli, value):
     for path, name in ((root, "/condr-chat"), (re.sub("[^A-Za-z0-9]", "-", root), "-condr-chat"), (urllib.parse.quote(root, safe=""), "%2Fcondr-chat"), (root[1:], "condr-chat"), (re.sub("[/_]", "-", root[1:]), "condr-chat"), (root[1:].replace("/", "-"), "condr-chat")):
         text = text.replace(json.dumps(path)[1:-1], name)
     text = text.replace(platform.node(), "host")
+    text = re.sub(r'(?<=")/[^"]*/node_modules/', "/cli/node_modules/", text)  # Where the CLI is installed.
     text = re.sub(r"127\.0\.0\.1:\d+", "127.0.0.1:4000", text)
+    text = re.sub(r"PGID: \d+", "PGID: 4242", text)
     text = re.sub(r"\d+\.sock", "4242.sock", re.sub(r"/claude-\d+/", "/claude-501/", text))
     text = re.sub(r"rollout-[\dT-]{19}", "rollout-2026-01-01T00-00-00", re.sub(r"sessions/\d{4}/\d\d/\d\d", "sessions/2026/01/01", text))
     for ident in set(re.findall(r'"(?:task_id|run_id|agent_id|agentId|backgroundTaskId)": "([^"]+)"', text)):

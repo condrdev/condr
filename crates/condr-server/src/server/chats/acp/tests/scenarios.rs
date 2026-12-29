@@ -101,6 +101,11 @@ fn antigravity() {
     check(AgentKind::Antigravity);
 }
 
+#[test]
+fn qwen() {
+    check(AgentKind::Qwen);
+}
+
 /// Windows has no such path as the recordings do.
 #[cfg(unix)]
 #[test]
@@ -113,6 +118,10 @@ fn files_go_as_links_and_come_back() {
         ),
         (AgentKind::Grok, live),
         (AgentKind::Antigravity, live),
+        (
+            AgentKind::Qwen,
+            "user says: scenario short [a note.txt] [notes]\n",
+        ),
         // It keeps the text it made of them.
         (
             AgentKind::Omp,
@@ -136,7 +145,9 @@ fn what_an_agent_offers_and_uses() {
             context,
             ..
         } = played(agent, "settings").kept;
-        assert!(offer.abilities.compact && !offer.abilities.steer);
+        // Qwen Code's command has another name, and is one among the others.
+        assert_eq!(offer.abilities.compact, agent != AgentKind::Qwen);
+        assert!(!offer.abilities.steer);
         assert!(offer.models.iter().all(|model| model.takes_images));
         let ids = |choices: &[ChatChoice]| {
             let ids = choices.iter().map(|choice| choice.id.as_str());
@@ -184,6 +195,13 @@ fn what_an_agent_offers_and_uses() {
          goal compact schedule\n\
          plan gemini-3.1-pro low 1050/1048576"
     );
+    assert_eq!(
+        offered(AgentKind::Qwen),
+        "plan default auto-edit\n\
+         fake-model(openai), other-model(openai) [none default low]\n\
+         status advisor tasks\n\
+         yolo other-model(openai) max 1000/200000"
+    );
 }
 
 /// Their order is the Agent's, and so are their words.
@@ -229,6 +247,15 @@ fn a_permission_has_the_options_of_its_agent() {
         options(AgentKind::Antigravity),
         ["AllowOnce: Allow", "DenyOnce: Deny"]
     );
+    assert_eq!(
+        options(AgentKind::Qwen),
+        [
+            "AllowAlways: Always Allow in project: git init *",
+            "AllowAlways: Always Allow for user: git init *",
+            "AllowOnce: Allow",
+            "DenyOnce: Reject"
+        ]
+    );
 }
 
 /// An answer is put once at its beginning and once at its end, whatever its length.
@@ -239,6 +266,7 @@ fn an_answer_grows_by_what_is_new() {
         (AgentKind::Grok, 16),
         (AgentKind::Omp, 27),
         (AgentKind::Antigravity, 16),
+        (AgentKind::Qwen, 8),
     ] {
         let chat = played(agent, "answer");
         let count = |which: fn(&Event) -> bool| chat.events.iter().filter(|e| which(e)).count();

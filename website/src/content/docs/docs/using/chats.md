@@ -15,6 +15,7 @@ A Chat shows an Agent as a conversation instead of a terminal: messages, answers
 | Grok Build | 1.0.116 | Yes |
 | Oh My Pi | 19.8.14 | No |
 | Antigravity CLI | 1.6.4 | Yes |
+| Qwen Code | 0.34.0 | No |
 
 OpenCode 2 comes from its [own installer](https://opencode.ai/v2/install); the npm package `opencode-ai` is still 1.x, which a Chat does not support.
 
@@ -32,7 +33,7 @@ A new Chat uses the Agent chosen last; choose another beside **+** in the text f
 
 ### Folder trust
 
-Hooks and MCP servers configured in a folder run without asking. When a folder has not been trusted in that Agent, the Chat asks **Trust this folder?** before starting anything. **Trust** is recorded in the Agent's own configuration, so its terminal does not ask again; **Don't Trust** closes the Chat. Grok Build asks only when the folder has settings of its own or Hooks are installed. OpenCode and Oh My Pi have no such question, in a terminal either.
+Hooks and MCP servers configured in a folder run without asking. When a folder has not been trusted in that Agent, the Chat asks **Trust this folder?** before starting anything. **Trust** is recorded in the Agent's own configuration, so its terminal does not ask again; **Don't Trust** closes the Chat. Grok Build asks only when the folder has settings of its own or Hooks are installed. OpenCode, Oh My Pi and Qwen Code have no such question, in a terminal either; Qwen Code starts a folder's MCP servers only after they have been approved in its terminal.
 
 ## Conversation
 
@@ -97,7 +98,7 @@ A conversation is open in at most one Pane per Device. Opening one that is alrea
 
 Choose **Past Conversations** in the **⌄** menu beside **+**, or in **Search**, to list the conversations the Agents have recorded for the current Workspace or the whole Device, including those started in a terminal outside Condr. Search covers titles, folders and branches, and for Claude Code and Codex the first message.
 
-`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead. OpenCode, Grok Build and Oh My Pi open a conversation only in its own folder.
+`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead. OpenCode, Grok Build, Oh My Pi and Qwen Code open a conversation only in its own folder.
 
 ## Running and restarting
 

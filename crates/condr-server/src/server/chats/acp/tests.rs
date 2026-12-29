@@ -1,6 +1,5 @@
 //! The adapter against what each Agent on ACP really said, and how it was answered:
-//! `tests/chat_recordings/{opencode,grok,omp,agy}/` (ADR 0115). `by_hand` has what no recording
-//! has.
+//! `tests/chat_recordings/` (ADR 0115). `by_hand` has what no recording has.
 
 mod by_hand;
 #[cfg(unix)]

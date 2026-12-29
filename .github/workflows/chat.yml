@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
-        clis: [claude codex, opencode grok omp agy]
+        clis: [claude codex, opencode grok omp agy, qwen]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -36,26 +36,28 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - if: matrix.clis == 'claude codex'
+      - if: matrix.clis != 'opencode grok omp agy'
         uses: actions/setup-node@v7
         with:
           node-version: 24
       - if: matrix.clis == 'claude codex'
         run: npm install --global @anthropic-ai/claude-code@latest @openai/codex@latest
+      - if: startsWith(matrix.clis, 'qwen')
+        run: npm install --global @qwen-code/qwen-code@latest
       # The vendors' own installers: npm's `latest` of OpenCode is still a 1.x, which a Chat
       # does not take.
-      - if: matrix.clis != 'claude codex'
+      - if: matrix.clis == 'opencode grok omp agy'
         shell: bash
         run: |
           curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path
           curl -fsSL https://x.ai/cli/install.sh | bash
           printf '%s\n' "$HOME/.opencode/bin" "$HOME/.grok/bin" "$HOME/.local/bin" |
             if [ "$RUNNER_OS" = Windows ]; then cygpath -w -f -; else cat; fi >> "$GITHUB_PATH"
-      - if: matrix.clis != 'claude codex' && runner.os != 'Windows'
+      - if: matrix.clis == 'opencode grok omp agy' && runner.os != 'Windows'
         run: |
           curl -fsSL https://omp.sh/install | sh -s -- --binary
           curl -fsSL https://antigravity.google/cli/install.sh | bash
-      - if: matrix.clis != 'claude codex' && runner.os == 'Windows'
+      - if: matrix.clis == 'opencode grok omp agy' && runner.os == 'Windows'
         shell: pwsh
         run: |
           & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary
@@ -80,12 +82,15 @@ jobs:
             echo "::warning title=Chat on ${{ runner.os }}::$versions: $(tail -n 1 failed.txt)"
           }
       # A Server of this checkout moves a conversation from a terminal to a Chat and back, and
-      # edits and forks one.
-      - uses: ./.github/actions/zig
-      - uses: Swatinem/rust-cache@v2
+      # edits and forks one. The last group is not handed over.
+      - if: ${{ !startsWith(matrix.clis, 'qwen') }}
+        uses: ./.github/actions/zig
+      - if: ${{ !startsWith(matrix.clis, 'qwen') }}
+        uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Hand over between a terminal and a Chat, edit and fork
+        if: ${{ !startsWith(matrix.clis, 'qwen') }}
         shell: bash
         env:
           PYTHONUTF8: 1

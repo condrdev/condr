@@ -2,7 +2,7 @@
 
 What the real `claude`, `codex app-server` and the Agents on the Agent Client Protocol said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
 
-Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14** and **Antigravity CLI 1.6.4**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
+Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4** and **Qwen Code 0.34.0**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
 
 ## Files
 
@@ -56,7 +56,7 @@ The Agents on ACP have those of both but `steer`, `by-itself` and `failed-overlo
 | --- | --- |
 | `file` | a file referred to with a `resource_link` |
 | `busy` | a second prompt during a Turn, which each takes in its own way |
-| `failed-key` (Antigravity) | the model refuses the key; it tries for minutes again after a used up quota, so it has no `failed-quota` |
+| `failed-key` (Antigravity, Qwen Code) | the model refuses the key; they try for minutes again after a used up quota, so they have no `failed-quota` |
 | `permission-always` (not Antigravity) | it offers no "always" |
 | `plan` (Grok Build, Oh My Pi) | sent back with a comment, then approved |
 | `signed-out` (not OpenCode) | OpenCode has models that need no sign-in |
@@ -84,7 +84,7 @@ On ACP, all of them:
 
 - The prompt's return ends the Turn, and updates may still come after it: a title, usage, or work in the background.
 - What `session/load` tells of a conversation is less than what was said at the time, and each CLI leaves out something else: the ids of messages, thoughts, images, a call that was interrupted, how a Turn ended.
-- After a permission denied OpenCode and Grok Build end the Turn as `cancelled`, Antigravity as `end_turn`. Oh My Pi goes on.
+- After a permission denied OpenCode and Grok Build end the Turn as `cancelled`, Antigravity and Qwen Code as `end_turn`. Oh My Pi goes on.
 
 OpenCode:
 
@@ -108,3 +108,12 @@ Antigravity:
 - A model's refusal is an answer that begins with `⚠ agent executor error: `, and the Turn ends as if all had gone well (`failed-key`).
 - A subagent's calls come under the main conversation; their ids begin with the subagent's own.
 - The prompt returns only once every subagent and background command is done.
+
+Qwen Code:
+
+- It loads most tools only when asked, so a subagent starts with a call of `tool_search`, and the call that starts it is first told of as `tool_call` and only then as `agent`.
+- A subagent's updates come under the main conversation and name the call that started it, in `_meta.parentToolCallId`. A loaded conversation has no word of them.
+- What it says by itself, as that a background agent is done, is an answer marked `_meta.qwenDiscreteMessage`. A Turn of its own has no prompt that returns; `_qwencode/end_turn` ends it.
+- `craft/drainMidTurnQueue` and `_qwencode/start_turn` are requests to the Client, which Condr refuses.
+- Each piece of a message told again has a `segmentId` of its own; `sourceRecordIds` is what they share (`file`).
+- A process ended with SIGTERM leaves the command it was running, which goes on writing (`cut`).

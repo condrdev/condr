@@ -57,7 +57,10 @@ fn on_acp(chat: &ChatSpec) -> bool {
 
 /// Whether its CLI asks for a folder's consent.
 fn asks(agent: AgentKind) -> bool {
-    !matches!(agent, AgentKind::OpenCode | AgentKind::Omp)
+    !matches!(
+        agent,
+        AgentKind::OpenCode | AgentKind::Omp | AgentKind::Qwen
+    )
 }
 
 /// Runs `test` with a Server for each Agent.
@@ -90,7 +93,7 @@ impl Server {
         #[cfg(windows)]
         let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
         let fake = env!("CARGO_BIN_EXE_fake-agent");
-        for cli in ["claude", "codex", "opencode", "grok", "omp", "agy"] {
+        for cli in ["claude", "codex", "opencode", "grok", "omp", "agy", "qwen"] {
             #[cfg(unix)]
             std::os::unix::fs::symlink(fake, root.join("bin").join(cli)).unwrap();
             #[cfg(windows)]

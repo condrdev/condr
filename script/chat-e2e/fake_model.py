@@ -1,5 +1,5 @@
-"""A model that costs nothing: Anthropic's Messages stream, OpenAI's Responses stream and the
-Gemini API's on one local port, for the real CLIs to talk to. What it answers is scripted by
+"""A model that costs nothing: Anthropic's Messages stream, OpenAI's Responses and Chat
+Completions streams and the Gemini API's on one local port, for the real CLIs to talk to. What it answers is scripted by
 the last `scenario <name>` in the prompt; each tool result moves the script one step on.
 It is also the CLIs' HTTP proxy, and refuses every tunnel, so that nothing leaves the machine.
 """
@@ -42,7 +42,7 @@ def think(text):
     return {"think": text}
 
 
-def tool(name, **arguments):
+def tool(name, /, **arguments):
     return {"tool": name, "input": arguments}
 
 
@@ -229,8 +229,20 @@ ACP = {
         subagent=lambda title, prompt, how: tool("invoke_subagent", TypeName="self", Role=title, Prompt=prompt),
         waits={}, background={},
     ),
+    "qwen": acp(
+        # It refuses to sleep without the remark.
+        shell=lambda command, description: tool("run_shell_command", command=command + " # intentional-sleep: a test has to wait" * command.startswith("sleep"), description=description, is_background=False),
+        write=lambda path, content: tool("write_file", file_path=f"@CWD@/{path}", content=content),
+        edit=lambda path, old, new: tool("edit", file_path=f"@CWD@/{path}", old_string=old, new_string=new),
+        ask=lambda questions: tool("ask_user_question", questions=[{"question": text, "header": header, "multiSelect": several, "options": options(pairs)} for text, header, several, pairs in questions]),
+        todo=lambda steps: tool("todo_write", todos=[{"id": text.split()[0].lower(), "content": text, "status": status} for text, status in steps]),
+        subagent=lambda title, prompt, how: tool("tool_call", name="agent", arguments={"subagent_type": "general-purpose", "description": title, "prompt": prompt, **how}),
+        waits={"run_in_background": False}, background={"run_in_background": True},
+    ),
 }
 ACP["omp"]["subagent"].insert(1, [tool("_wait")])
+for scenario in ("subagent", "subagent-background"):
+    ACP["qwen"][scenario].insert(0, [tool("tool_search", query="select:agent")])  # It offers that one only when asked.
 ACP["grok"]["plan"] = [[tool("enter_plan_mode")], [tool("write", file_path="@PLAN@", content=PLAN)], [tool("exit_plan_mode")], [tool("exit_plan_mode")], [say("Starting on the plan.")]]
 ACP["omp"]["plan"] = [[tool("_write", path="local://note-plan.md", content=PLAN)], [tool("_bash", command="propose note")], [tool("_bash", command="propose note")], [say("Starting on the plan.")]]
 OPENCODE_1 = acp(
@@ -259,6 +271,10 @@ CLAUDE_FAILS = {
 CODEX_FAILS = {
     "failed-overloaded": (503, {"error": {"code": "server_is_overloaded", "message": "The server is overloaded."}}, {}),
     "failed-quota": (429, {"error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "plus", "resets_at": RESET}}, {}),
+}
+CHAT_FAILS = {
+    "failed-quota": (429, {"error": {"type": "insufficient_quota", "code": "insufficient_quota", "message": "You exceeded your current quota."}}, {}),
+    "failed-key": (401, {"error": {"type": "invalid_request_error", "code": "invalid_api_key", "message": "Incorrect API key provided."}}, {}),
 }
 # Antigravity tries again for two and a half minutes after a 429 or a 503.
 GEMINI_FAILS = {"failed-key": (400, {"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT"}}, {})}
@@ -291,6 +307,16 @@ def gemini_messages(request):
         for part in content.get("parts", []):
             if "functionResponse" in part or content.get("role") != "model":
                 yield part.get("text", ""), "functionResponse" in part
+
+
+def chat_messages(request):
+    for message in request["messages"]:
+        content = message.get("content") or ""
+        if message["role"] == "tool":
+            yield "", True
+        elif message["role"] == "user":
+            for part in [{"text": content}] if isinstance(content, str) else content:
+                yield part.get("text", ""), False
 
 
 def codex_messages(request):
@@ -353,6 +379,8 @@ class Model(BaseHTTPRequestHandler):
             body["model"] = self.path.split("/models/")[1].split(":")[0]
             body["tools"] = [tool for group in body.get("tools") or [] for tool in group.get("functionDeclarations", [])]
             self.reply(body, list(gemini_messages(body)), ACP["agy"], GEMINI_FAILS, self.gemini)
+        elif self.path.endswith("/chat/completions"):
+            self.reply(body, list(chat_messages(body)), ACP[self.path.split("/")[1]], CHAT_FAILS, self.chat)
         elif self.path.endswith("/responses"):
             self.reply(body, list(codex_messages(body)), CODEX, CODEX_FAILS, self.codex)
         else:
@@ -372,10 +400,12 @@ class Model(BaseHTTPRequestHandler):
         if "summary of the conversation" in last or "CONTEXT CHECKPOINT COMPACTION" in last:
             # Grok refuses a short one.
             blocks = [say(SUMMARY.replace("</summary>", " Nothing else was asked." * 40 + "</summary>") if scripts is ACP["grok"] else SUMMARY)]
+        elif "<state_snapshot>" in last:  # Qwen Code's own mark.
+            blocks = [say(SUMMARY.replace("summary>", "state_snapshot>"))]
         elif "## Objective" in last:  # OpenCode's own headings.
             blocks = [say("## Objective\n- Answer shortly\n\n## Work State\n### Completed\n- One answer\n")]
         whole = json.dumps(body)
-        cwd = re.search(r"(?:[Ww]orking [Dd]irectory: |<cwd>)((?:[^<\\]|\\\\)+)", whole)
+        cwd = re.search(r"(?:[Ww]orking (?:in the )?[Dd]irectory: |<cwd>)((?:[^<\\]|\\\\)+)", whole)
         plan = re.findall(r"((?:/|[A-Z]:)[^\s\"`]*?(?:plans[/\\]+[\w-]+|[/\\]plan)\.md)", whole)
         text = json.dumps(blocks).replace("@CWD@", cwd.group(1).strip() if cwd else ".").replace("@PLAN@", plan[-1] if plan else "plan.md")
         self.send_response(200)
@@ -429,6 +459,23 @@ class Model(BaseHTTPRequestHandler):
                 part(text=piece, **({"thought": True} if "think" in block else {}))
         usage = {"promptTokenCount": 1000, "cachedContentTokenCount": 400, "candidatesTokenCount": 50, "totalTokenCount": 1050}
         self.wfile.write(f"data: {json.dumps({'candidates': [{'content': {'role': 'model', 'parts': [{'text': ''}]}, 'finishReason': 'STOP', 'index': 0}], 'usageMetadata': usage, 'modelVersion': 'fake-model'})}\n\n".encode())
+
+    def chat(self, body, blocks):
+        def chunk(delta, reason=None, **more):
+            data = {"id": ident, "object": "chat.completion.chunk", "created": 1, "model": body["model"], "choices": [{"index": 0, "delta": delta, "finish_reason": reason}], **more}
+            self.wfile.write(f"data: {json.dumps(data)}\n\n".encode())
+            self.wfile.flush()
+        ident, calls = f"chatcmpl-{uuid.uuid4().hex}", 0
+        chunk({"role": "assistant", "content": ""})
+        for block in blocks:
+            if "tool" in block:
+                chunk({"tool_calls": [{"index": calls, "id": f"call_{uuid.uuid4().hex}", "type": "function", "function": {"name": block["tool"], "arguments": json.dumps(block["input"])}}]})
+                calls += 1
+            for piece in self.pieces(block.get("say") or block.get("think") or ""):
+                chunk({"reasoning_content" if "think" in block else "content": piece})
+        usage = {"prompt_tokens": 1000, "prompt_tokens_details": {"cached_tokens": 400}, "completion_tokens": 50, "total_tokens": 1050}
+        chunk({}, "tool_calls" if calls else "stop", usage=usage)
+        self.wfile.write(b"data: [DONE]\n\n")
 
     def codex(self, _body, blocks):
         response = f"resp_{uuid.uuid4().hex}"

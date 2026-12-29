@@ -46,9 +46,7 @@ pub(super) fn is_subagent(spec: &AcpSpec, call: &Value) -> bool {
 }
 
 fn name<'a>(spec: &AcpSpec, call: &'a Value) -> &'a str {
-    let own = spec
-        .extensions
-        .and_then(|own| call.pointer(own.tool_name)?.as_str());
+    let own = spec.tool_name.and_then(|own| call.pointer(own)?.as_str());
     let named = call["name"].as_str().or(own).or(call["kind"].as_str());
     named.unwrap_or("tool")
 }

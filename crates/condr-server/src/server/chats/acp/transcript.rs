@@ -219,7 +219,7 @@ impl Transcript {
             }
             _ => (outcome, detail),
         };
-        if self.spec.child == Some(AcpChild::CallId) {
+        if matches!(self.spec.child, Some(AcpChild::CallId | AcpChild::Call(_))) {
             let status = match outcome {
                 TurnOutcome::Completed => EntryStatus::Completed,
                 TurnOutcome::Interrupted => EntryStatus::Interrupted,
@@ -319,6 +319,8 @@ impl Transcript {
                     self.user(update, out);
                 }
             }
+            // Some come for their notes alone.
+            "agent_message_chunk" | "agent_thought_chunk" if update["content"]["text"] == "" => {}
             "agent_message_chunk" | "agent_thought_chunk" => {
                 let lane = self.lane(params, update, out);
                 self.say(lane, kind == "agent_thought_chunk", update, out);
@@ -385,6 +387,11 @@ impl Transcript {
                     return Some((child, ""));
                 }
             }
+            Some(AcpChild::Call(pointer)) => {
+                if let Some(call) = part.pointer(pointer).and_then(Value::as_str) {
+                    return Some((call, ""));
+                }
+            }
             None => {}
         }
         let session = params["sessionId"].as_str()?;
@@ -406,7 +413,11 @@ impl Transcript {
 
     /// The same, a subagent heard of for the first time taken up.
     pub(super) fn lane(&mut self, params: &Value, part: &Value, out: &mut Output) -> Lane {
-        let (session, title) = self.lane_of(params, part)?;
+        let Some((session, title)) = self.lane_of(params, part) else {
+            // A request may name no more than the call, which was told of before it.
+            let of = |call: &&Call| call.said["toolCallId"] == part["toolCallId"];
+            return self.calls.iter().rfind(of)?.lane;
+        };
         Some(self.child(session, title, false, out))
     }
 
@@ -422,7 +433,13 @@ impl Transcript {
             }
             return;
         }
-        let same = (update["messageId"].clone(), update["_meta"].clone());
+        let same = match self.spec.message {
+            Some(message) => (
+                update.pointer(message).cloned().unwrap_or_default(),
+                Value::Null,
+            ),
+            None => (update["messageId"].clone(), update["_meta"].clone()),
+        };
         // Where nothing marks a message, one text after another is the next.
         let content = &update["content"];
         let said = text(content, "text");
@@ -441,11 +458,9 @@ impl Transcript {
             let at = std::mem::replace(&mut self.at, self.before);
             self.end_told(out);
             self.at = at;
-            let synthetic = self.spec.extensions.map(|own| own.synthetic);
-            let synthetic = synthetic.and_then(|synthetic| update.pointer(synthetic));
             self.user = Some(User {
                 same,
-                synthetic: synthetic.is_some_and(|synthetic| *synthetic == true),
+                synthetic: self.is_synthetic(update),
                 at,
                 content: Vec::new(),
             });
@@ -520,9 +535,6 @@ impl Transcript {
         let Some(said) = tools::block(content) else {
             return self.unknown(lane, text(content, "type"), out);
         };
-        if said.is_empty() {
-            return;
-        }
         let failure = self.spec.failure.filter(|_| lane.is_none() && !thought);
         if let Some(error) = failure.and_then(|failure| said.trim().strip_prefix(failure)) {
             self.begins(lane, out);
@@ -530,7 +542,9 @@ impl Transcript {
             return;
         }
         let message = &update["messageId"];
+        let whole = self.is_synthetic(update);
         if let Some(growing) = self.growing(lane)
+            && !whole
             && growing.message == *message
             && matches!(growing.entry.content, EntryContent::Thought { .. }) == thought
             && let Some(text) = growing.entry.growing_text_mut()
@@ -560,6 +574,14 @@ impl Transcript {
             entry,
             message: message.clone(),
         });
+        if whole {
+            self.close(lane, out);
+        }
+    }
+
+    fn is_synthetic(&self, update: &Value) -> bool {
+        let marked = |mark| update.pointer(mark).is_some_and(|mark| *mark == true);
+        self.spec.synthetic.is_some_and(marked)
     }
 
     /// Something new comes, so what was written before it is whole.
@@ -670,9 +692,13 @@ impl Transcript {
         });
         if let Some(index) = known {
             let changed = tools::merge(&mut self.calls[index].said, update);
+            let status = tools::status(&self.calls[index].said);
+            if status != EntryStatus::Running {
+                self.child_ended(id, status, out);
+            }
             // The Chat closed it with its Turn, so only its end is news.
             let over = lane.is_none() && self.turn.is_none();
-            if !over || tools::status(&self.calls[index].said) != EntryStatus::Running {
+            if !over || status != EntryStatus::Running {
                 self.show(index, changed, out);
             }
             return Some(index);
@@ -856,6 +882,7 @@ impl Transcript {
                 // More of one whose end was told is only late, or of one that ends with its Turn.
                 let late = match self.spec.child {
                     Some(AcpChild::CallId) => self.turn.is_none(),
+                    Some(AcpChild::Call(_)) => true,
                     _ => child.tells && !tells,
                 };
                 if child.active || late {
@@ -865,7 +892,7 @@ impl Transcript {
                 index
             }
             None => {
-                let call = self.started_by(title, out);
+                let call = self.started_by(session, title, out);
                 let entry = &self.calls[call].entry;
                 self.children.push(Child {
                     session: session.to_owned(),
@@ -875,7 +902,8 @@ impl Transcript {
                         at: None,
                     },
                     active: true,
-                    tells,
+                    // With its call.
+                    tells: tells || matches!(self.spec.child, Some(AcpChild::Call(_))),
                     growing: None,
                 });
                 self.children.len() - 1
@@ -892,9 +920,14 @@ impl Transcript {
         index
     }
 
-    /// The call that started a subagent with this title, which nothing says in so many words:
-    /// one of that title, else the oldest that has none yet, else one made up for it.
-    fn started_by(&mut self, title: &str, out: &mut Output) -> usize {
+    /// The call that started a subagent, by its id, or by its title where nothing says that in
+    /// so many words: one of that title, else the oldest that has none yet, else one made up
+    /// for it.
+    fn started_by(&mut self, session: &str, title: &str, out: &mut Output) -> usize {
+        let named = |call: &Call| call.said["toolCallId"] == session;
+        if let Some(index) = self.calls.iter().rposition(named) {
+            return index;
+        }
         let free: Vec<usize> = (0..self.calls.len())
             .filter(|index| {
                 let call = &self.calls[*index];

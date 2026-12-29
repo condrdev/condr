@@ -15,6 +15,7 @@ description: 用对话界面代替终端使用 Agent，回答请求、排队与�
 | Grok Build | 1.0.116 | 支持 |
 | Oh My Pi | 19.8.14 | 不支持 |
 | Antigravity CLI | 1.6.4 | 支持 |
+| Qwen Code | 0.34.0 | 不支持 |
 
 OpenCode 2 需通过其[官方安装脚本](https://opencode.ai/v2/install)安装；npm 上的 `opencode-ai` 仍为 1.x，不支持对话。
 
@@ -32,7 +33,7 @@ CLI 需要已在该设备上安装并登录；Condr 不安装 CLI，也不处理
 
 ### 信任文件夹
 
-文件夹中配置的 Hook 与 MCP 服务器会直接运行，不再询问。该 Agent 尚未信任某个文件夹时，对话会先询问 **信任这个文件夹？**（Trust this folder?），此前不启动任何进程。选择 **信任**（Trust）会写入该 Agent 自身的配置，之后在终端中也不再询问；选择 **不信任**（Don't Trust）会关闭对话。Grok Build 只在文件夹带有自己的设置或已安装 Hook 时询问；OpenCode 与 Oh My Pi 在终端和对话中都不询问。
+文件夹中配置的 Hook 与 MCP 服务器会直接运行，不再询问。该 Agent 尚未信任某个文件夹时，对话会先询问 **信任这个文件夹？**（Trust this folder?），此前不启动任何进程。选择 **信任**（Trust）会写入该 Agent 自身的配置，之后在终端中也不再询问；选择 **不信任**（Don't Trust）会关闭对话。Grok Build 只在文件夹带有自己的设置或已安装 Hook 时询问；OpenCode、Oh My Pi 与 Qwen Code 在终端和对话中都不询问，其中 Qwen Code 只启动已在其终端中批准的文件夹 MCP 服务器。
 
 ## 对话内容
 
@@ -97,7 +98,7 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 
 在 **+** 旁的 **⌄** 菜单或 **搜索** 中选择 **以前的会话**（Past Conversations），列出各 Agent 为当前 Workspace 或整台设备记录的会话，包括在 Condr 之外的终端中开始的会话。搜索范围包括标题、文件夹与分支，Claude Code 与 Codex 还包括第一条消息。
 
-按 `Enter` 在对话中打开，按 `Cmd + Enter` 或 `Ctrl + Enter` 在终端中打开。会话原来的文件夹已不存在时（例如 Worktree 已移除），Condr 会询问是否改在当前 Workspace 中继续。OpenCode、Grok Build 与 Oh My Pi 只能在会话原来的文件夹中打开。
+按 `Enter` 在对话中打开，按 `Cmd + Enter` 或 `Ctrl + Enter` 在终端中打开。会话原来的文件夹已不存在时（例如 Worktree 已移除），Condr 会询问是否改在当前 Workspace 中继续。OpenCode、Grok Build、Oh My Pi 与 Qwen Code 只能在会话原来的文件夹中打开。
 
 ## 运行与重启
 

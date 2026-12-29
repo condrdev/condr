@@ -9,7 +9,7 @@
 //! As Grok Build it asks about a folder that has an `.mcp.json`, once.
 //!
 //! It is Codex when `app-server` is among its arguments or its file is named `codex`, one on
-//! ACP by its file's name, `opencode`, `grok`, `omp` or `agy`, and Claude Code otherwise. It wants a
+//! ACP by its file's name, `opencode`, `grok`, `omp`, `agy` or `qwen`, and Claude Code otherwise. It wants a
 //! `CODEX_HOME`, `CONDR_FAKE_AGENT_HOME` or `CLAUDE_CONFIG_DIR` of the test's own.
 //!
 //! A message picks what happens by its last words:
@@ -62,6 +62,7 @@ pub enum Cli {
     Grok,
     Omp,
     Antigravity,
+    Qwen,
 }
 
 impl Cli {
@@ -73,6 +74,7 @@ impl Cli {
             Self::Grok => "grok",
             Self::Omp => "omp",
             Self::Antigravity => "agy",
+            Self::Qwen => "qwen",
         }
     }
 
@@ -106,6 +108,7 @@ impl Cli {
             Self::Grok => "1.0.116",
             Self::Omp => "19.8.14",
             Self::Antigravity => "1.6.4",
+            Self::Qwen => "0.34.0",
         }
     }
 
@@ -252,6 +255,7 @@ fn main() {
         Cli::Grok,
         Cli::Omp,
         Cli::Antigravity,
+        Cli::Qwen,
     ];
     let named = known.into_iter().find(named);
     let cli = match named {
@@ -281,7 +285,7 @@ fn main() {
     }
     let in_terminal = !args
         .iter()
-        .any(|arg| ["stream-json", "app-server", "acp", "stdio"].contains(&&**arg));
+        .any(|arg| ["stream-json", "app-server", "acp", "--acp", "stdio"].contains(&&**arg));
     #[cfg(windows)]
     if std::env::current_exe().is_ok_and(|own| own.with_extension("broken").exists()) {
         eprintln!("no luck");

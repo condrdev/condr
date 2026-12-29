@@ -158,6 +158,8 @@ pub struct AcpSpec {
     /// The tool that starts a subagent, and where its call says what that one is for.
     pub subagent: &'static str,
     pub subagent_title: &'static str,
+    /// The name of a call's tool, for one that does not give it as `name`.
+    pub tool_name: Option<&'static str>,
     /// A command's line and its exit code, in its tool call.
     pub command: &'static str,
     pub exit_code: &'static str,
@@ -167,6 +169,12 @@ pub struct AcpSpec {
     pub child: Option<AcpChild>,
     /// How the form field for one's own words ends that stands beside a question's.
     pub own_words: Option<&'static str>,
+    /// Marks a message in the record as the Agent's own words to itself, and an answer as whole:
+    /// no piece of one goes on with it.
+    pub synthetic: Option<&'static str>,
+    /// Where a piece of a message told again says which one it is of, for one that gives neither
+    /// `messageId` nor the same notes with each piece.
+    pub message: Option<&'static str>,
     /// How a conversation is titled that has no message yet.
     pub untitled: Option<&'static str>,
     /// How the answer begins that stands for an error, for one whose prompt returns after it as
@@ -180,6 +188,9 @@ pub struct AcpSpec {
     /// The flags that set the mode, the model and the effort in a terminal. What has none, the
     /// CLI's own record carries there.
     pub terminal_flags: [Option<&'static str>; 3],
+    /// The requests of its own that ask the Client and not the person, which the Chat does not
+    /// show: Condr has nothing to answer.
+    pub refused: &'static [&'static str],
     pub extensions: Option<&'static AcpExtensions>,
 }
 
@@ -191,6 +202,8 @@ pub enum AcpChild {
     Noted(&'static str),
     /// Before a colon in the ids of its tool calls. A prompt returns once it is done.
     CallId,
+    /// Here, by the id of the call that started it, with which it ends.
+    Call(&'static str),
 }
 
 /// Methods and fields of an Agent's own, with the content Grok Build gives them, for what the
@@ -207,11 +220,8 @@ pub struct AcpExtensions {
     /// began by itself among them.
     pub notification: &'static str,
     pub version: &'static str,
-    pub tool_name: &'static str,
     /// The line a diff begins at, for one that has only the text around a change.
     pub diff_line: &'static str,
-    /// Marks a message in the record as the Agent's own words to itself.
-    pub synthetic: &'static str,
     /// When an update was made, in milliseconds since the Unix epoch.
     pub time: &'static str,
     /// The tokens in use when a prompt returned, and those a model takes.

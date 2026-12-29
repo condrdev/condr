@@ -678,6 +678,57 @@ fn a_subagent_without_words_of_its_own_ends_with_its_turn() {
     assert_eq!(of_it(&chat), [done]);
 }
 
+/// One whose updates name the call that started it: that a request does not is no matter, and
+/// it is over with that call, however late it is still heard of.
+#[test]
+fn a_subagent_told_by_its_call_ends_with_it() {
+    let mut chat = started(AgentKind::Qwen, json!({}));
+    let call = |kind: &str, id: &str, status: &str, notes: Value| {
+        json!({
+            "sessionUpdate": kind, "toolCallId": id, "title": id, "status": status,
+            "_meta": notes,
+        })
+    };
+    let from_it = || json!({ "toolName": "look", "parentToolCallId": "b" });
+    chat.say("go");
+    for id in ["a", "b"] {
+        let notes = json!({ "toolName": "agent" });
+        chat.told(MAIN, call("tool_call", id, "in_progress", notes));
+    }
+    chat.told(MAIN, call("tool_call", "x", "in_progress", from_it()));
+    chat.asks_permission("1", MAIN, json!({ "toolCallId": "x", "title": "x" }));
+    let shown = [
+        "Subagent agent: a (Running)",
+        "Subagent agent: b (Running)",
+        "    Other look: x (Running)",
+        "    may Other look: x = waits (Running)",
+    ];
+    assert_eq!(chat.lines_shown()[2..], shown);
+    chat.answer(RequestAnswer::Allow);
+
+    let done = json!({ "toolName": "agent" });
+    chat.told(MAIN, call("tool_call_update", "b", "completed", done));
+    chat.told(MAIN, call("tool_call_update", "x", "completed", from_it()));
+    let shown = [
+        "Subagent agent: a (Running)",
+        "Subagent agent: b",
+        "    Other look: x",
+    ];
+    assert_eq!(chat.lines_shown()[2..5], shown);
+}
+
+/// What it asks the Client itself, which the person can do nothing about.
+#[test]
+fn a_request_that_is_none_of_the_persons_is_refused_without_a_word() {
+    let mut chat = started(AgentKind::Qwen, json!({}));
+    chat.say("go");
+    chat.next();
+    let shown = chat.lines_shown();
+    chat.asks("1", "craft/drainMidTurnQueue", json!({ "sessionId": MAIN }));
+    assert_eq!(chat.next()["error"]["code"], -32601);
+    assert_eq!(chat.lines_shown(), shown);
+}
+
 // Work that no message began.
 
 #[test]

@@ -575,6 +575,9 @@ impl Live {
     }
 
     fn asks(&mut self, method: &str, params: &Value, rpc: Value, out: &mut Output) {
+        if self.spec.refused.contains(&method) {
+            return refuse_unknown(&rpc, method, out);
+        }
         let own = self.spec.extensions;
         if own.is_some_and(|own| own.trust == method) {
             self.trust = Some(rpc);
@@ -613,8 +616,7 @@ impl Live {
                 self.asked.push(asked);
             }
             None => {
-                let error = format!("Condr does not support {method}");
-                refuse(&rpc, UNKNOWN_METHOD, &error, out);
+                refuse_unknown(&rpc, method, out);
                 let place = self.transcript.place(lane);
                 let id = self.transcript.id();
                 let entry = requests::unsupported(&place, id, method, params);
@@ -768,6 +770,11 @@ impl Adapter for Live {
         let before = self.capabilities.is_null();
         before.then(|| lacks_protocol(stderr, self.oldest))?
     }
+}
+
+fn refuse_unknown(rpc: &Value, method: &str, out: &mut Output) {
+    let error = format!("Condr does not support {method}");
+    refuse(rpc, UNKNOWN_METHOD, &error, out);
 }
 
 fn refuse(rpc: &Value, code: i64, message: &str, out: &mut Output) {
