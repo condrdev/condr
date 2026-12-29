@@ -2439,6 +2439,54 @@ fn a_found_update_opens_settings_on_about_once() {
     assert!(window.debug_bounds("settings-mark").is_some());
 }
 
+/// Settings goes once it is left, whichever page it showed and once it was searched: one
+/// that stayed would keep asking its Device how the Server is.
+#[test]
+fn leaving_settings_lets_it_go() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        super::super::super::startup::bind_keys(cx);
+    });
+    let (view, window, _server) = connected_condr(&mut cx);
+    let draw = |window: &mut VisualTestContext| {
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+    let kept = |window: &mut VisualTestContext, page, search: Option<&str>| {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.open_settings_at(Some(SettingsTarget::Page(page)), window, cx)
+            })
+        });
+        draw(window);
+        let settings = window
+            .read(|app| view.read(app).settings.as_ref().map(Entity::downgrade))
+            .expect("Settings opened");
+        if let Some(query) = search {
+            window.simulate_input(query);
+            window.simulate_keystrokes("down enter");
+            draw(window);
+            let gone_to = window.read(|app| settings.upgrade().unwrap().read(app).page);
+            assert_ne!(gone_to, page, "Enter goes to what was found");
+        }
+        window.update(|window, cx| view.update(cx, |this, cx| this.close_settings(window, cx)));
+        // What the last frame drew holds the view until the next two are drawn.
+        draw(window);
+        draw(window);
+        settings.upgrade().is_some()
+    };
+    for page in SettingsPageId::APP
+        .into_iter()
+        .chain(SettingsPageId::DEVICE)
+    {
+        assert!(!kept(window, page, None), "{page:?} kept Settings");
+    }
+    let page = SettingsPageId::About;
+    assert!(!kept(window, page, Some("theme")), "the search kept it");
+}
+
 /// Leaving Settings gives the keyboard back to the Pane it left, and the terminal still
 /// takes Server output that lands before the main window draws again (ADR 0089).
 #[test]

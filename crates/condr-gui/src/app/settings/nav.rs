@@ -153,7 +153,7 @@ impl SettingsView {
     pub(in crate::app) fn render_nav(
         &self,
         width: Pixels,
-        found: Option<(String, Vec<Found>)>,
+        query: Option<String>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme();
@@ -166,10 +166,8 @@ impl SettingsView {
             .border_r_1()
             .border_color(theme.sidebar_border)
             .child(self.render_search_field(cx))
-            .child(div().flex_1().min_h_0().child(match found {
-                Some((query, results)) => {
-                    self.render_results(&query, results, cx).into_any_element()
-                }
+            .child(div().flex_1().min_h_0().child(match query {
+                Some(query) => self.render_results(&query, cx).into_any_element(),
                 None => self.render_sections(cx).into_any_element(),
             }))
     }

@@ -225,6 +225,9 @@ impl SettingsView {
     /// What `query` finds on App's pages and the picked Device's, read from the pages as
     /// they stand: a row that is not shown is not found. Workspaces is found by its name
     /// alone, its rows being the person's own.
+    ///
+    /// Only for `render`: it builds every page, and GPUI never frees an element built outside
+    /// a draw, nor so this view, which they hold. Anything else reads `found`.
     pub(in crate::app) fn find_settings(
         &mut self,
         query: &str,
@@ -273,18 +276,9 @@ impl SettingsView {
         rank(entries, query)
     }
 
-    pub(super) fn select_result(
-        &mut self,
-        forward: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(query) = self.search_query(cx) else {
-            return;
-        };
-        let count = self.find_settings(&query, window, cx).len();
+    pub(super) fn select_result(&mut self, forward: bool, cx: &mut Context<Self>) {
         self.selected_result = if forward {
-            (self.selected_result + 1).min(count.saturating_sub(1))
+            (self.selected_result + 1).min(self.found.len().saturating_sub(1))
         } else {
             self.selected_result.saturating_sub(1)
         };
@@ -300,20 +294,13 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(query) = self.search_query(cx) else {
-            return;
-        };
-        let Some(found) = self
-            .find_settings(&query, window, cx)
-            .into_iter()
-            .nth(index)
-        else {
+        let Some(target) = self.found.get(index).map(Found::target) else {
             return;
         };
         self.selected_result = index;
         self.search
             .update(cx, |search, cx| search.focus(window, cx));
-        self.navigate(found.target(), window, cx);
+        self.navigate(target, window, cx);
         cx.notify();
     }
 
@@ -322,12 +309,12 @@ impl SettingsView {
         div()
             .debug_selector(|| "settings-search".into())
             .key_context(CONTEXT)
-            .on_action(cx.listener(|this, _: &SelectPreviousSetting, window, cx| {
-                this.select_result(false, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectNextSetting, window, cx| {
-                this.select_result(true, window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &SelectPreviousSetting, _, cx| this.select_result(false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectNextSetting, _, cx| this.select_result(true, cx)),
+            )
             .w_full()
             .px_3()
             .pt_3()
@@ -344,7 +331,6 @@ impl SettingsView {
     pub(super) fn render_results(
         &self,
         query: &str,
-        results: Vec<Found>,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
@@ -362,10 +348,11 @@ impl SettingsView {
             .unwrap_or_default();
         let note =
             |text: Cow<'static, str>| div().px_2().py_1().text_sm().text_color(muted).child(text);
-        let nothing = results
+        let nothing = self
+            .found
             .is_empty()
             .then(|| note(t!("search.empty.no_match", query = query)));
-        let rows = results.into_iter().enumerate().map(|(index, found)| {
+        let rows = self.found.iter().enumerate().map(|(index, found)| {
             let under = found.under();
             let under = if under.is_empty() {
                 if found.page.is_device() {

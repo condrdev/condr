@@ -1201,13 +1201,6 @@ fn agent_menu(
         settle(cx, window);
     };
     unseen(cx, false);
-    // The Settings shown earlier still asks this Server, which cannot pair, for its devices
-    // as the clock moves; its refusal is not the shot.
-    let shot = |cx: &mut VisualTestAppContext, name| {
-        cx.update_window(window, |_, window, cx| window.clear_notifications(cx))
-            .unwrap();
-        shot(cx, window, directory, name);
-    };
     let appearance = cx.read(|app| view.read(app).appearance);
     for (light, name) in [(false, "12e-agent-menu"), (true, "12e-agent-menu-light")] {
         if light {
@@ -1224,7 +1217,7 @@ fn agent_menu(
             },
         );
         settle(cx, window);
-        shot(cx, name);
+        shot(cx, window, directory, name);
         cx.simulate_keystrokes(window, "escape");
     }
     cx.update(|cx| apply_appearance(appearance, None, cx));
@@ -1243,7 +1236,7 @@ fn agent_menu(
         this.prompt_rename_agent_on(1, pane_id, window, cx)
     });
     wait_for_dialog(cx, window);
-    shot(cx, "12f-agent-rename");
+    shot(cx, window, directory, "12f-agent-rename");
     close_dialog(cx, window);
 
     let Ok(Ok(LayoutResult::PaneCreated { pane_id: split })) =
@@ -1264,7 +1257,7 @@ fn agent_menu(
         this.close_agent_on(1, pane_id, window, cx)
     });
     wait_for_dialog(cx, window);
-    shot(cx, "12g-agent-close");
+    shot(cx, window, directory, "12g-agent-close");
     close_dialog(cx, window);
 
     let close = LayoutCommand::ClosePane { pane_id: split };
@@ -1778,9 +1771,11 @@ fn git_graph(
         cx.update_window(window, |_, window, cx| {
             settings_view.update(cx, |this, cx| {
                 this.search
-                    .update(cx, |search, cx| search.set_value(query, window, cx));
-                this.go_to_result(result, window, cx);
-            })
+                    .update(cx, |search, cx| search.set_value(query, window, cx))
+            });
+            // Finds it, as a key pressed after typing does.
+            _ = window.draw(cx);
+            settings_view.update(cx, |this, cx| this.go_to_result(result, window, cx))
         })
         .unwrap();
         cx.run_until_parked();

@@ -295,6 +295,8 @@ pub(super) struct SettingsView {
     /// The search field, and which row of what it found Enter goes to (ADR 0108).
     pub(super) search: Entity<InputState>,
     pub(super) selected_result: usize,
+    /// What the search found as it was last drawn, nothing without a query.
+    found: Vec<Found>,
     results_scroll: ScrollHandle,
     /// The setting the search went to, marked for a while.
     mark: Option<SettingMark>,
@@ -526,6 +528,7 @@ impl SettingsView {
             focus_handle: cx.focus_handle(),
             search: Self::search_field(window, cx),
             selected_result: 0,
+            found: Vec::new(),
             results_scroll: ScrollHandle::new(),
             mark: None,
             dark_color_scheme,
@@ -881,12 +884,13 @@ impl Render for SettingsView {
                 });
             }
         }
-        let found = self.search_query(cx).map(|query| {
-            let found = self.find_settings(&query, window, cx);
-            // What the pages hold may have shrunk since the row was selected.
-            self.selected_result = self.selected_result.min(found.len().saturating_sub(1));
-            (query, found)
-        });
+        let query = self.search_query(cx);
+        self.found = query
+            .as_ref()
+            .map(|query| self.find_settings(query, window, cx))
+            .unwrap_or_default();
+        // What the pages hold may have shrunk since the row was selected.
+        self.selected_result = self.selected_result.min(self.found.len().saturating_sub(1));
         let mut page = self.build_page(self.page, &settings, window, cx);
         if let Some(page) = &mut page {
             self.draw_mark(page);
@@ -1034,7 +1038,7 @@ impl Render for SettingsView {
             .text_color(cx.theme().foreground)
             .relative()
             .child(self.mark_listener(cx))
-            .child(self.render_nav(nav_width, found, cx))
+            .child(self.render_nav(nav_width, query, cx))
             .child(div().flex_1().min_w_0().h_full().child(content))
     }
 }
