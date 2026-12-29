@@ -420,6 +420,8 @@ impl From<AgentKind> for super::AgentKind {
             AgentKind::CodeBuddy => Self::CodeBuddy,
             AgentKind::MiniMax => Self::MiniMax,
             AgentKind::Vibe => Self::Vibe,
+            AgentKind::Qoder => Self::Qoder,
+            AgentKind::QoderCn => Self::QoderCn,
             AgentKind::Other => Self::Other,
         }
     }
@@ -461,6 +463,8 @@ pub(crate) fn agent_kind(raw: i32) -> WireResult<AgentKind> {
         super::AgentKind::CodeBuddy => AgentKind::CodeBuddy,
         super::AgentKind::MiniMax => AgentKind::MiniMax,
         super::AgentKind::Vibe => AgentKind::Vibe,
+        super::AgentKind::Qoder => AgentKind::Qoder,
+        super::AgentKind::QoderCn => AgentKind::QoderCn,
         super::AgentKind::Other => AgentKind::Other,
     })
 }

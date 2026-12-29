@@ -29,6 +29,8 @@ mod pi;
 #[cfg(feature = "runtime")]
 mod process;
 pub mod program_status;
+mod qoder;
+mod qodercn;
 mod qwen;
 pub mod skill;
 #[cfg(feature = "runtime")]
@@ -311,6 +313,8 @@ pub enum AgentKind {
     CodeBuddy,
     MiniMax,
     Vibe,
+    Qoder,
+    QoderCn,
     /// A kind a newer Server reported that this build does not know (ADR 0028): shown as
     /// a generic agent. Nothing detects or launches it, so it is not in [`Self::ALL`]. It
     /// stays last, which the spec table's test relies on.
@@ -318,7 +322,7 @@ pub enum AgentKind {
 }
 
 impl AgentKind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::Claude,
         Self::Codex,
         Self::OpenCode,
@@ -335,6 +339,8 @@ impl AgentKind {
         Self::CodeBuddy,
         Self::MiniMax,
         Self::Vibe,
+        Self::Qoder,
+        Self::QoderCn,
     ];
 
     /// What its Chat is driven with; `None` for one without (ADR 0115).
@@ -364,6 +370,8 @@ impl AgentKind {
             Self::CodeBuddy => &codebuddy::SPEC,
             Self::MiniMax => &minimax::SPEC,
             Self::Vibe => &vibe::SPEC,
+            Self::Qoder => &qoder::SPEC,
+            Self::QoderCn => &qodercn::SPEC,
             Self::Other => &OTHER,
         }
     }

@@ -15,7 +15,7 @@
 | Oh My Pi | ACP v1 | 19.8.14 | 19.8.14 | 通过 | 不通过：终端退出后 MCP 服务器还在 |
 | Antigravity CLI | ACP v1 | 1.6.4 | 1.6.4 | 通过 | macOS、Linux、Windows 通过 |
 
-Copilot、Kimi Code、Qwen Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
+Copilot、Kimi Code、Qwen Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax、Qoder 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
 
 ## 怎么测的
 

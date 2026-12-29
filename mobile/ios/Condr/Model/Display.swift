@@ -39,7 +39,8 @@ enum AgentMarks {
         "copilot": .agentCopilot, "cursor": .agentCursor, "grok": .agentGrok,
         "kilo": .agentKilo, "kimi": .agentKimi, "minimax": .agentMinimax, "omp": .agentOmp,
         "opencode": .agentOpencode, "pi": .agentPi,
-        "goose": .agentGoose, "qwen": .agentQwen, "vibe": .agentVibe,
+        "goose": .agentGoose, "qoder": .agentQoder, "qodercn": .agentQoder,
+        "qwen": .agentQwen, "vibe": .agentVibe,
     ]
 
     static func resource(for kind: String?) -> ImageResource? {

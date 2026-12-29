@@ -405,4 +405,18 @@ OpenCode、Pi/OMP 的字段名来自各自公开 API 的类型定义，未逐一
 - **Goose**：子 Agent 也触发 `SessionStart`，带它自己的新 `session_id`，payload 与环境变量都没有区分字段，装 `SessionStart` 会把恢复 ID 换成子 Agent 的，故仅识别（ADR 0071）。OSC 7501 自 1.56（`app=goose`）。没有配置文件时会进入 `goose configure` 向导。
 - **MiniMax Code**：只从它自己插件系统安装的插件加载 hooks，插件状态存在它的数据库里，npm 版没有可写的本地插件目录（`plugin marketplace list` 报 "not available in this build"），故仅识别。OSC 7501 为 `app=mcode`。provider 须用 `mcode provider add … --use` 写入并设为默认，手写的配置会报 setup warning。
 
-未接入：Gemini CLI、Qoder CLI、Kiro、Factory Droid、Devin、Amp、Auggie 需要各自账号或 key；Crush 没有交互式首条提示参数；Cline CLI 与 Hermes 的 hooks 可能在后台 hub 进程里执行，需要先做实验；iFlow 已停服，OpenHands CLI、Continue、Aider 已停止维护；TRAE CLI 的 hooks 没有文档。
+未接入：Gemini CLI、Kiro、Factory Droid、Devin、Amp、Auggie 需要各自账号或 key；Crush 没有交互式首条提示参数；Cline CLI 与 Hermes 的 hooks 可能在后台 hub 进程里执行，需要先做实验；iFlow 已停服，OpenHands CLI、Continue、Aider 已停止维护；TRAE CLI 的 hooks 没有文档。
+
+## Qoder CLI 与 Qoder CLI CN（2026-12-29）
+
+对照的是 1.2.7：[hooks 文档](https://docs.qoder.com/cli/hooks-reference)、[设置文档](https://docs.qoder.com/cli/settings-reference)和发布包里的代码。级别为完整支持。
+
+- **命令**：安装脚本和 npm 包都装 `qodercli` 与 `qoder`。Condr 用 `qodercli`，因为 `qoder` 的第一个参数是已有路径时会打开 IDE。两种启动方式的进程名都是 `qodercli`。
+- **Hooks**：Claude 格式，写入 `~/.qoder/settings.json`（`QODER_CONFIG_DIR`），Windows 上默认用 Bash 运行。子 Agent 结束触发 `SubagentStop`，它触发的事件带 `agent_id`，由 `adjust` 丢弃。未信任的项目不运行 hooks。
+- **OSC 7501**：自 1.1.82（`app=qodercli`），先探测，`QODER_PROGRAM_STATUS` 可强制开关。
+- **首条提示**：用 `-i`；直接写在命令后面的提示只跑一轮就退出。
+- **Skill**：代码里 `skills.loadFromAgentsDirectory` 默认打开，读 `~/.agents/skills`；文档只写了 `~/.qoder/skills`。
+- **国内版**：Qoder CLI CN 与国际版同源、版本号相同，命令是 `qoderclicn` 与 `qodercn`，配置在 `~/.qoder-cn`（`QODERCN_CONFIG_DIR`），OSC 7501 发 `app=qoderclicn`，账号也是另一套。两版可以同时安装，所以各是一个 Agent（`qoder`、`qodercn`），共用一份 hooks 定义。
+- **账号**：没有登录时不能开始一轮，自定义模型也要先登录，所以 `script/agent-e2e` 测不了它。
+
+macOS 上用真的 Condr Server 和未登录的 1.2.7 测过，两版都是：找到命令、安装 hooks、启动、识别，状态为 Blocked，原因是 "Sign-in required"。登录之后的一轮、权限请求、子 Agent 和恢复会话尚未验证，Linux 与 Windows 也没有跑过。

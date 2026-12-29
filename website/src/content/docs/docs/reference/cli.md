@@ -298,7 +298,7 @@ condr agent prompt <target> <text> [--wait] [--until <state>] [--timeout <ms>]
 condr agent wait <target> [--until <state>] [--timeout <ms>]
 ```
 
-Supported kinds (`--kind`): `claude`, `codex`, `opencode`, `pi`, `omp`, `antigravity`, `grok`, `cursor`, `copilot`, `kimi`, `qwen`, `kilo`, `codebuddy`, `vibe`, `goose`, `minimax`.
+Supported kinds (`--kind`): `claude`, `codex`, `opencode`, `pi`, `omp`, `antigravity`, `grok`, `cursor`, `copilot`, `kimi`, `qwen`, `kilo`, `codebuddy`, `vibe`, `qoder`, `qodercn`, `goose`, `minimax`.
 
 For recognition-only Agents, `agent wait` and `agent prompt --wait` immediately return error code `agent_reports_no_state`; see [Support levels](/docs/using/agents/#support-levels).
 

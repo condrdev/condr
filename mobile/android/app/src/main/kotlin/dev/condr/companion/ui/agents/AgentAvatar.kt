@@ -38,6 +38,8 @@ object AgentMarks {
       "omp" to R.drawable.agent_omp,
       "opencode" to R.drawable.agent_opencode,
       "pi" to R.drawable.agent_pi,
+      "qoder" to R.drawable.agent_qoder,
+      "qodercn" to R.drawable.agent_qoder,
       "qwen" to R.drawable.agent_qwen,
       "vibe" to R.drawable.agent_vibe,
     )

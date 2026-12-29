@@ -33,7 +33,7 @@ pub(super) struct HookInput {
     session_id: Option<String>,
     tool_name: Option<String>,
     subagent: bool,
-    /// Qwen Code names the subagent an event fires inside.
+    /// Qwen Code and Qoder CLI name the subagent an event fires inside.
     pub(super) in_subagent: bool,
     pub(super) initial_prompt: bool,
     prompt_id: Option<String>,
@@ -218,6 +218,16 @@ mod tests {
         let qwen = |json: &[u8]| HookInput::parse(json).event(AgentKind::Qwen, PromptSubmit);
         assert_eq!(qwen(br#"{"session_id":"root"}"#), Some(PromptSubmit));
         assert_eq!(qwen(br#"{"session_id":"root","agent_id":"sub-1"}"#), None);
+        // Qoder CLI does too, and waits on the user in its question tool.
+        let qoder = |json: &[u8]| HookInput::parse(json).event(AgentKind::Qoder, ToolStart);
+        assert_eq!(
+            qoder(br#"{"session_id":"root","tool_name":"AskUserQuestion"}"#),
+            Some(QuestionAsked)
+        );
+        assert_eq!(
+            qoder(br#"{"session_id":"root","tool_name":"Bash","agent_id":"sub-1"}"#),
+            None
+        );
     }
 
     #[test]

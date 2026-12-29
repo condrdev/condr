@@ -37,6 +37,7 @@
 .mark-codebuddy { --i: url(/agents/codebuddy.svg); }
 .mark-minimax { --i: url(/agents/minimax.svg); color: #e73562; }
 .mark-vibe { --i: url(/agents/vibe.svg); }
+.mark-qoder { --i: url(/agents/qoder.svg); }
 
 /* The state dot the app draws: filled for Working, Blocked and Done, a ring for Error and Idle. */
 .dot { display: inline-block; flex: none; width: .62em; height: .62em; border-radius: 50%; }
