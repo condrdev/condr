@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
-        clis: [claude codex, opencode grok omp agy, qwen]
+        clis: [claude codex, opencode grok omp agy, qwen kimi]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -43,7 +43,7 @@ jobs:
       - if: matrix.clis == 'claude codex'
         run: npm install --global @anthropic-ai/claude-code@latest @openai/codex@latest
       - if: startsWith(matrix.clis, 'qwen')
-        run: npm install --global @qwen-code/qwen-code@latest
+        run: npm install --global @qwen-code/qwen-code@latest @moonshot-ai/kimi-code@latest
       # The vendors' own installers: npm's `latest` of OpenCode is still a 1.x, which a Chat
       # does not take.
       - if: matrix.clis == 'opencode grok omp agy'

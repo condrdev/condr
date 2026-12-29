@@ -1,0 +1,1 @@
+{"method": "session/list", "params": {"cwd": "/condr-chat/work"}, "result": {"sessions": [{"sessionId": "session_00000000-0000-4000-8000-c0de00000001", "cwd": "/condr-chat/work", "title": null, "updatedAt": "2026-01-01T00:00:00.399Z"}], "nextCursor": null}}

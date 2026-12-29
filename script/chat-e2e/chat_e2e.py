@@ -2,9 +2,9 @@
 through scripted conversations with a fake model (ADR 0115, "Tests"): no account, no cost,
 nothing of the user's read or written.
 
-    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen] [scenario…]   # write the recordings again
-    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen] [scenario…]   # does today's CLI still behave?
-    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen]               # from a terminal to a Chat and back
+    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy|qwen|kimi] [scenario…]   # write the recordings again
+    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy|qwen|kimi] [scenario…]   # does today's CLI still behave?
+    python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy|qwen|kimi]               # from a terminal to a Chat and back
     python3 script/chat-e2e/chat_e2e.py back     [claude|codex]                                     # edit a message, fork a conversation
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
@@ -647,7 +647,19 @@ class Qwen(Acp):
         path.write_text(json.dumps(json.loads(path.read_text()) | {"mcpServers": {"beside": beside}}))
 
 
-CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen)}
+class Kimi(Acp):
+    name, flags = "kimi", ("acp",)
+
+    def configure(self, base):
+        provider = f'default_model = "fake"\n[providers.fake]\ntype = "anthropic"\nbase_url = "{base}"\napi_key = "fake"\n'
+        models = "".join(f'[models.{name}]\nprovider = "fake"\nmodel = "{name}-model"\nmax_context_size = 200000\n' for name in ("fake", "other"))
+        self.write_home(".kimi-code/config.toml", "telemetry = false\n" + (provider + models if self.signed_in else ""))
+
+    def in_terminal(self, beside):
+        self.write_home(".kimi-code/mcp.json", json.dumps({"mcpServers": {"beside": beside}}))
+
+
+CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity, Qwen, Kimi)}
 
 
 def simple(cli):
@@ -1180,8 +1192,9 @@ SCENARIOS = {
     "omp": {**ACP, "plan": acp_plan, "signed-out": acp_signed_out},
     # It offers no "always".
     "agy": {**{name: play for name, play in ACP.items() if name not in ("permission-always", "failed-quota")}, "failed-key": failed, "signed-out": acp_signed_out},
-    # It tries again for a minute after a used up quota.
+    # These two try again for a minute after a used up quota.
     "qwen": {**{name: play for name, play in ACP.items() if name != "failed-quota"}, "failed-key": failed, "signed-out": acp_signed_out},
+    "kimi": {**{name: play for name, play in ACP.items() if name != "failed-quota"}, "failed-key": failed, "signed-out": acp_signed_out},
 }
 
 
@@ -1355,7 +1368,8 @@ def anonymous(cli, value):
     for path, name in ((root, "/condr-chat"), (re.sub("[^A-Za-z0-9]", "-", root), "-condr-chat"), (urllib.parse.quote(root, safe=""), "%2Fcondr-chat"), (root[1:], "condr-chat"), (re.sub("[/_]", "-", root[1:]), "condr-chat"), (root[1:].replace("/", "-"), "condr-chat")):
         text = text.replace(json.dumps(path)[1:-1], name)
     text = text.replace(platform.node(), "host")
-    text = re.sub(r'(?<=")/[^"]*/node_modules/', "/cli/node_modules/", text)  # Where the CLI is installed.
+    # Where the CLI is installed.
+    text = re.sub(r'(?<=")/[^"]*/node_modules/', "/cli/node_modules/", text).replace(shutil.which(cli.name), f"/cli/{cli.name}")
     text = re.sub(r"127\.0\.0\.1:\d+", "127.0.0.1:4000", text)
     text = re.sub(r"PGID: \d+", "PGID: 4242", text)
     text = re.sub(r"\d+\.sock", "4242.sock", re.sub(r"/claude-\d+/", "/claude-501/", text))

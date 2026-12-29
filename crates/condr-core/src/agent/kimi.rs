@@ -2,7 +2,10 @@
 
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, TomlKeys, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
+use super::{
+    AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface, ChatProtocol,
+    ChatSpec, InitialPrompt,
+};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "kimi",
@@ -20,9 +23,14 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // `-p` runs one prompt without the TUI.
     initial_prompt: InitialPrompt::None,
     start_flag: None,
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::Acp(&ACP),
+        args: &["acp"],
+        oldest: [2, 11, 1],
+        hands_over: false,
+    }),
     // A subagent's Stop arrives under the main session's ID, so the hooks only name the
     // conversation; the state is what Kimi Code reports itself.
-    chat: ChatInterface::None("its ACP is not verified yet"),
     support: AgentSupport::ProgramStatus(HookSpec {
         format: HookFormat::TomlArray {
             events: HOOKS,
@@ -45,6 +53,29 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     }),
     install_url: "https://moonshotai.github.io/kimi-cli/en/guides/getting-started.html",
     skills: SkillsFolder::Shared,
+};
+
+const ACP: AcpSpec = AcpSpec {
+    agent: AgentKind::Kimi,
+    subagent: "Agent",
+    subagent_title: "/rawInput/description",
+    tool_name: Some("/firstTitle"),
+    writes_input: true,
+    command: "/rawInput/command",
+    exit_code: "/rawOutput/exitCode",
+    gone: "Unknown sessionId",
+    child: None,
+    own_words: None,
+    synthetic: None,
+    message: None,
+    untitled: None,
+    failure: None,
+    cuts_commands: false,
+    trusted_folders: None,
+    keeps_folder: true,
+    terminal_flags: [None, Some("--model"), None],
+    refused: &[],
+    extensions: None,
 };
 
 /// A session starts with its first message or a resume; a subagent starts none.

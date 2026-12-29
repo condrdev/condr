@@ -1152,3 +1152,42 @@ fn a_terminal_is_told_what_was_set_in_the_chat_where_it_has_a_flag() {
     assert_eq!(args(AgentKind::Grok), "--reasoning-effort low");
     assert_eq!(args(AgentKind::OpenCode), "");
 }
+
+/// What it would do is all a person has to decide by.
+#[test]
+fn a_permission_says_what_it_is_for_wherever_the_call_has_it() {
+    let mut chat = started(AgentKind::Kimi, json!({}));
+    let call = |id: &str, said: &str| {
+        let content = json!({ "type": "content", "content": { "type": "text", "text": said } });
+        json!({ "toolCallId": id, "content": [content] })
+    };
+    let input = |chat: &Chat| match waiting(chat).1 {
+        RequestKind::Permission { input, .. } => input.clone(),
+        other => panic!("{other:?}"),
+    };
+    chat.say("go");
+    // Written by the model, and asked about before it is there as `rawInput`.
+    let mut write = call("a", "");
+    write["title"] = "Write".into();
+    write["sessionUpdate"] = "tool_call".into();
+    chat.told(MAIN, write);
+    for said in [
+        r#"{"path": "a", "con"#,
+        r#"{"path": "a", "content": "one"}"#,
+    ] {
+        let mut write = call("a", said);
+        write["sessionUpdate"] = "tool_call_update".into();
+        chat.told(MAIN, write);
+        assert_eq!(chat.lines_shown()[2..], ["Other Write: Write (Running)"]);
+    }
+    chat.asks_permission("1", MAIN, call("a", "Asking to write a"));
+    assert_eq!(
+        input(&chat),
+        "{\n  \"content\": \"one\",\n  \"path\": \"a\"\n}"
+    );
+    chat.answer(RequestAnswer::Allow);
+
+    // A subagent's call is told of nowhere else.
+    chat.asks_permission("2", MAIN, call("b", "git init"));
+    assert_eq!(input(&chat), "git init");
+}

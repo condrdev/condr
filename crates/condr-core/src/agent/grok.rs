@@ -53,6 +53,7 @@ const ACP: AcpSpec = AcpSpec {
     subagent: "spawn_subagent",
     subagent_title: "/rawInput/description",
     tool_name: Some("/_meta/x.ai~1tool/name"),
+    writes_input: false,
     command: "/rawInput/command",
     exit_code: "/rawOutput/exit_code",
     gone: "FS_NOT_FOUND",
@@ -64,6 +65,7 @@ const ACP: AcpSpec = AcpSpec {
     failure: None,
     cuts_commands: false,
     trusted_folders: None,
+    keeps_folder: false,
     terminal_flags: [None, Some("--model"), Some("--reasoning-effort")],
     refused: &[],
     extensions: Some(&AcpExtensions {

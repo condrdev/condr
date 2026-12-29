@@ -376,6 +376,10 @@ fn replay(agent: AgentKind, scenario: &str) -> Vec<Chat> {
         }
         let frame = &recorded["frame"];
         let method = frame["method"].as_str().unwrap_or_default();
+        if let ("session/prompt", Some(chat)) = (method, chats.last_mut()) {
+            // The Server's queue waits for the end of what the Agent began by itself.
+            chat.quiet();
+        }
         match (recorded["to"].as_str(), method) {
             (Some("condr"), "") if frame["id"] == hello.0["id"] => hello.1 = frame.clone(),
             (Some("condr"), _) => chats.last_mut().unwrap().hear(frame.clone()),

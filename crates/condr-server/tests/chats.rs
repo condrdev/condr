@@ -57,10 +57,8 @@ fn on_acp(chat: &ChatSpec) -> bool {
 
 /// Whether its CLI asks for a folder's consent.
 fn asks(agent: AgentKind) -> bool {
-    !matches!(
-        agent,
-        AgentKind::OpenCode | AgentKind::Omp | AgentKind::Qwen
-    )
+    use AgentKind::{Antigravity, Claude, Codex, Grok};
+    matches!(agent, Claude | Codex | Grok | Antigravity)
 }
 
 /// Runs `test` with a Server for each Agent.
@@ -93,7 +91,9 @@ impl Server {
         #[cfg(windows)]
         let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
         let fake = env!("CARGO_BIN_EXE_fake-agent");
-        for cli in ["claude", "codex", "opencode", "grok", "omp", "agy", "qwen"] {
+        for cli in [
+            "claude", "codex", "opencode", "grok", "omp", "agy", "qwen", "kimi",
+        ] {
             #[cfg(unix)]
             std::os::unix::fs::symlink(fake, root.join("bin").join(cli)).unwrap();
             #[cfg(windows)]
@@ -1428,6 +1428,17 @@ fn past_conversations_over_acp_come_from_the_cli_and_are_told_again() {
             in_terminal: false,
             here: false,
         };
+        if server.agent.chat().unwrap().protocol.keeps_folder() {
+            let there = server.root.join("there");
+            std::fs::create_dir_all(&there).unwrap();
+            let elsewhere = ConversationOpen {
+                workspace: Some(server.workspace(&mut client, &there)),
+                here: true,
+                ..open.clone()
+            };
+            let refused = call!(client, OpenConversation(elsewhere)).unwrap_err();
+            assert!(refused.is(kind::FOLDER_MISSING), "{refused:?}");
+        }
         let pane = call!(client, OpenConversation(open)).unwrap().pane;
         let mut view = View::open(&server, pane);
         let model = view.until_turns(1);

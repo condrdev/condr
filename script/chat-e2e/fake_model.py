@@ -239,6 +239,15 @@ ACP = {
         subagent=lambda title, prompt, how: tool("tool_call", name="agent", arguments={"subagent_type": "general-purpose", "description": title, "prompt": prompt, **how}),
         waits={"run_in_background": False}, background={"run_in_background": True},
     ),
+    "kimi": acp(
+        shell=lambda command, description: tool("Bash", command=command, description=description),
+        write=lambda path, content: tool("Write", path=path, content=content),
+        edit=lambda path, old, new: tool("Edit", path=path, old_string=old, new_string=new),
+        ask=lambda questions: tool("AskUserQuestion", questions=[{"question": text, "header": header, "multi_select": several, "options": options(pairs)} for text, header, several, pairs in questions]),
+        todo=lambda steps: tool("TodoList", todos=[{"title": text, "status": status.replace("completed", "done")} for text, status in steps]),
+        subagent=lambda title, prompt, how: tool("Agent", description=title, prompt=prompt, **how),
+        waits={}, background={"run_in_background": True},
+    ),
 }
 ACP["omp"]["subagent"].insert(1, [tool("_wait")])
 for scenario in ("subagent", "subagent-background"):
@@ -267,6 +276,7 @@ CLAUDE_FAILS = {
         "anthropic-ratelimit-unified-5h-reset": str(RESET),
         "anthropic-ratelimit-unified-5h-utilization": "1.0",
     }),
+    "failed-key": (401, {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}, {}),
 }
 CODEX_FAILS = {
     "failed-overloaded": (503, {"error": {"code": "server_is_overloaded", "message": "The server is overloaded."}}, {}),

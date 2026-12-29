@@ -15,8 +15,9 @@
 | Oh My Pi | ACP v1 | 19.8.14 | 19.8.14 | 通过 | 不通过：终端退出后 MCP 服务器还在 |
 | Antigravity CLI | ACP v1 | 1.6.4 | 1.6.4 | 通过 | macOS、Linux、Windows 通过 |
 | Qwen Code | ACP v1 | 0.34.0 | 0.34.0 | 通过（macOS） | 还没测 |
+| Kimi Code | ACP v1 | 2.11.1 | 2.11.1 | 通过（macOS） | 还没测 |
 
-Copilot、Kimi Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax、Qoder、MiMo Code 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
+Copilot、Goose、Vibe、Kilo、CodeBuddy、MiniMax、Qoder、MiMo Code 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
 
 ## 怎么测的
 
@@ -24,7 +25,7 @@ Copilot、Kimi Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax、Qoder、MiMo C
 - 都在 macOS（arm64）上跑过。OpenCode、Grok Build 1.0.116、Oh My Pi 和 Antigravity CLI 还在 Linux（Ubuntu 24.04 容器，arm64，完全断网）上用 `check` 跑过全部剧本，都通过。2026-12-27 起 `.github/workflows/chat.yml` 每天在 Ubuntu、Windows Server 和 macOS 上拿它们的最新版跑 `check`，再跑 Claude Code、Codex、Grok Build、Antigravity 的 `handover` 和前两个的 `back`；它只警告，要看日志里的 `FAILED`。Windows 11（x64）上还跑过 Claude Code 2.1.358 和 Codex 0.177.4，见下面“Windows”。
 - `script/chat-e2e/chat_e2e.py record` 按剧本对话，存成 `crates/condr-server/tests/chat_recordings/` 里的录制；`check` 拿今天的 CLI 和录制比；`handover` 用真的 Server 在一个 Pane 里来回交接。
 - 开放清单里“Server 重启后接着聊”分两半：剧本 `resume` 是真的 CLI 换一个进程接着聊；真的 Server 重启用的是替身 `fake-agent`，它放的是上面的录制。
-- 假模型怎么接：OpenCode、Oh My Pi 在配置里加一个 provider，Grok Build 在 `config.toml` 里加 `[model.<名字>]`，三个都说 Anthropic Messages。Antigravity CLI 用 Gemini API：`settings.json` 写 `"modelProvider": "gemini"`，环境变量给 `GEMINI_API_KEY` 和 `GOOGLE_GEMINI_BASE_URL` `[文档]`。ADR 0115 原来猜它接不了假模型，猜错了。Qwen Code 在 `settings.json` 的 `modelProviders.openai` 里写模型和 `baseUrl`，说 Chat Completions。
+- 假模型怎么接：OpenCode、Oh My Pi 在配置里加一个 provider，Grok Build 在 `config.toml` 里加 `[model.<名字>]`，三个都说 Anthropic Messages。Antigravity CLI 用 Gemini API：`settings.json` 写 `"modelProvider": "gemini"`，环境变量给 `GEMINI_API_KEY` 和 `GOOGLE_GEMINI_BASE_URL` `[文档]`。ADR 0115 原来猜它接不了假模型，猜错了。Qwen Code 在 `settings.json` 的 `modelProviders.openai` 里写模型和 `baseUrl`，说 Chat Completions。Kimi Code 在 `config.toml` 里写 `[providers.<名字>]` 和 `[models.<名字>]`，`type = "anthropic"` 时说 Anthropic Messages。
 
 ## 最低版本为什么是这些
 
@@ -33,7 +34,7 @@ Copilot、Kimi Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax、Qoder、MiMo C
 - **OpenCode**：npm 上的 `opencode-ai` 还是 1.19.6，它从不把 subagent 的权限请求发出来，那一轮就永远停在那里。2.4.0 过不了 `check`。2.x 不在 npm 上，要用官网的安装脚本。所以从 npm 装的人会看到“版本太旧”。
 - **Grok Build**：1.0.116 和 1.0.120 都过了，更早的没试。
 - **Oh My Pi**：19.0.0 过不了 `check`。
-- **Qwen Code**：0.34.0 是测的时候的最新版，更早的没试。
+- **Qwen Code**、**Kimi Code**：都是测的时候的最新版，更早的没试。
 - **Antigravity CLI**：厂商只提供最新版下载，测不了更早的。文档说 1.5.0 起有 ACP `[文档]`。
 
 ## ACP 用不用官方的库
@@ -55,6 +56,7 @@ Copilot、Kimi Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax、Qoder、MiMo C
 | Oh My Pi | 接着做 | 有 | 打断前一条 | 做完了这一轮才结束 | 还在这一轮里 | 没有这回事 |
 | Antigravity | 这一轮结束 | 没有 | 排队，前一条的请求先返回 | 做完了这一轮才结束 | 还在这一轮里 | ACP 里不问，直接跑文件夹里的 hooks 和 MCP 服务器 |
 | Qwen Code | 这一轮结束 | 有 | 打断前一条 | 说一句做完了，做了什么不说 | 另起一轮 | 默认不问；文件夹里的 MCP 服务器在终端里批准过才开，ACP 里不会不问就跑它们或 hooks |
+| Kimi Code | 接着做 | 有，管这一次会话 | 报错 | 不说有没有做完 | 另起一轮 | 只管 MCP 服务器：在终端里信任过才开，ACP 里不问也不开 |
 
 - **一轮当中再发一条**各家不同，所以 ACP 的 Chat 不能把消息插进正在进行的一轮，只能排队。
 - **Antigravity 的信任**：终端会问，答案记在 `~/.gemini/antigravity-cli/settings.json` 的 `trustedWorkspaces` 里，一个文件夹一条，不管子文件夹。Condr 在开始之前读它，没有就先问，信任了就写进去。
@@ -63,6 +65,10 @@ Copilot、Kimi Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax、Qoder、MiMo C
 - **重新打开的对话比当时少**：各家的 `session/load` 都会漏东西，比如被中断的工具调用、图片、思考、subagent 做过什么。最后一件事不是回答的那一轮，结果记作“不知道”。
 - **文件夹没了的对话**：只有 Antigravity 能换一个文件夹接着聊。OpenCode、Grok Build、Oh My Pi 和 Qwen Code 的 `session/load` 都会拒绝，Chat 里能看到原因；Grok Build 和 Qwen Code 按文件夹存对话，所以说的是“找不到”。
 - **子 Agent 说的话**：OpenCode 只在主回答还没结束时转来，之后只剩权限请求，所以慢一点的机器上一句也看不到。
+- **Kimi Code 的参数来得早**：模型写参数的时候，它把写到一半的 JSON 当成这次调用的内容发来，`rawInput` 要等开始执行才有。请求权限在执行之前，写文件的请求里又没有要写的内容，所以 Condr 从那段 JSON 里读出参数，请求里才看得到完整的命令和内容。
+- **Kimi Code 换不了文件夹**：`session/load` 给它另一个文件夹，它说好，却还在原来的文件夹里干活，没了就重新建一个。所以原来的文件夹没了的对话，Condr 不让它换地方继续，并说明原因。
+- **Kimi Code 的 subagent** 做过什么它不说，只在要权限时来问。
+- **Kimi Code 的压缩在后台做**，`/compact` 马上就返回，做完了它自己起一轮说一声。
 - **待办**：OpenCode 2.x 没有这个工具。Antigravity 的 `update_steps` 目前只显示成普通的工具调用，没有画成待办列表。Qwen Code 的要在设置里打开 `tools.todoWrite.enabled`。
 - **Qwen Code 的压缩命令叫 `/compress`**，在它报的命令里，所以 Chat 没有自己的“压缩”按钮，要在输入框里选。
 - **Qwen Code 的命令输出**是写给模型的那一份，带着 `Directory`、`Exit Code` 和 `PGID`，别的 ACP 客户端里也是这样。
@@ -91,5 +97,5 @@ Copilot、Kimi Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax、Qoder、MiMo C
 ## 没有验证的
 
 - 用真账号、真模型。
-- Qwen Code 在 Linux 和 Windows 上：加进了每天的 `chat.yml`，还没跑过。
+- Qwen Code 和 Kimi Code 在 Linux 和 Windows 上：加进了每天的 `chat.yml`，还没跑过。
 - OpenCode、Grok Build、Oh My Pi 更早的版本里，哪一个是第一个能用的。

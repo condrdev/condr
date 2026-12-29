@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 /// Adds what an update says to the call it is of: a field it leaves out stays as it was, and
 /// so does each of an Agent's own notes. Says whether its diffs and images may be others.
-pub(super) fn merge(call: &mut Value, update: &Value) -> bool {
+pub(super) fn merge(spec: &AcpSpec, call: &mut Value, update: &Value) -> bool {
     let mut changed = false;
     for (key, value) in update.as_object().into_iter().flatten() {
         match (key.as_str(), value) {
@@ -21,9 +21,18 @@ pub(super) fn merge(call: &mut Value, update: &Value) -> bool {
                 }
             }
             (name, _) => {
+                if name == "title" && call["title"].is_null() {
+                    call["firstTitle"] = value.clone();
+                }
                 changed |= matches!(name, "content" | "kind") && call[name] != *value;
                 call[key] = value.clone();
             }
+        }
+    }
+    if spec.writes_input && call["rawInput"].is_null() {
+        let written = text(&call["content"][0]["content"], "text");
+        if let Ok(input @ Value::Object(_)) = serde_json::from_str(written) {
+            call["rawInput"] = input;
         }
     }
     changed
@@ -122,12 +131,18 @@ pub(super) fn call(
         let prompt = command.map(|command| format!("$ {command}"));
         let code = exit_code.map(|code| format!("Exit code: {code}"));
         let said = [command, prompt.as_deref(), code.as_deref()];
+        let is_input = |plain: &str| {
+            let said = || serde_json::from_str::<Value>(plain);
+            spec.writes_input
+                && (plain.starts_with('{') && input.is_null()
+                    || said().is_ok_and(|said| said == *input))
+        };
         let mut blocks: Vec<String> = Vec::new();
         for block in content().filter_map(|item| block(&item["content"])) {
             let plain = block.trim();
             let again = blocks.last().is_some_and(|last| last.trim() == plain)
                 || said.contains(&Some(plain))
-                || !finished && plain == description;
+                || !finished && (plain == description || is_input(plain));
             if !plain.is_empty() && !again {
                 blocks.push(block);
             }

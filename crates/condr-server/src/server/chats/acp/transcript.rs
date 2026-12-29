@@ -232,17 +232,17 @@ impl Transcript {
         let Some(turn) = self.turn.take() else {
             return;
         };
-        // The Chat would take a call whose end was never told for a completed one.
-        if outcome == TurnOutcome::Completed {
-            let children = &self.children;
-            let open = self.calls.iter_mut().filter(|call| {
-                let works = children
-                    .iter()
-                    .any(|child| child.active && child.is_of(call));
-                call.entry.status == EntryStatus::Running && call.lane.is_none() && !works
-            });
-            for call in open {
-                call.entry.status = EntryStatus::Unknown;
+        let children = &self.children;
+        let open = self.calls.iter_mut().filter(|call| {
+            let works = children
+                .iter()
+                .any(|child| child.active && child.is_of(call));
+            call.entry.status == EntryStatus::Running && call.lane.is_none() && !works
+        });
+        for call in open {
+            call.entry.status = EntryStatus::Unknown;
+            // The Chat would take it for a completed one.
+            if outcome == TurnOutcome::Completed {
                 out.event(Event::Put(Box::new(call.entry.clone())));
             }
         }
@@ -283,11 +283,12 @@ impl Transcript {
     /// Nothing was heard for a while and nothing waits for an answer: what the Agent began by
     /// itself is over, unless a tool still runs. Says whether that is its Turn too.
     pub(super) fn quiet(&mut self, out: &mut Output) -> bool {
-        // One that is only pending may never be told of again.
+        // One that is only pending, or whose Turn is over, may never be told of again.
         let runs = |calls: &[Call], lane: Lane| {
             calls
                 .iter()
-                .any(|call| call.lane == lane && call.said["status"] == "in_progress")
+                .filter(|call| call.lane == lane && call.entry.status == EntryStatus::Running)
+                .any(|call| call.said["status"] == "in_progress")
         };
         for child in 0..self.children.len() {
             let Child { active, tells, .. } = self.children[child];
@@ -470,7 +471,14 @@ impl Transcript {
         };
         match (user.content.last_mut(), content["text"].as_str()) {
             (Some(last), Some(more)) if last["type"] == "text" => {
-                last["text"] = format!("{}{more}", text(last, "text")).into();
+                let said = text(last, "text");
+                // A file the message refers to, told again as its path.
+                let file = said
+                    .lines()
+                    .last()
+                    .is_some_and(|line| Path::new(line).is_absolute());
+                let between = if file && !rest { "\n" } else { "" };
+                last["text"] = format!("{said}{between}{more}").into();
             }
             _ => user.content.push(content.clone()),
         }
@@ -691,7 +699,7 @@ impl Transcript {
             !(new && finished)
         });
         if let Some(index) = known {
-            let changed = tools::merge(&mut self.calls[index].said, update);
+            let changed = tools::merge(&self.spec, &mut self.calls[index].said, update);
             let status = tools::status(&self.calls[index].said);
             if status != EntryStatus::Running {
                 self.child_ended(id, status, out);
@@ -715,7 +723,7 @@ impl Transcript {
             format!("{id}:{next}")
         };
         let mut said = json!({});
-        tools::merge(&mut said, update);
+        tools::merge(&self.spec, &mut said, update);
         Some(self.call(lane, entry, said, out))
     }
 

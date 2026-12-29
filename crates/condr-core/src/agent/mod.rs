@@ -148,6 +148,11 @@ impl ChatProtocol {
     pub const fn keeps_ids(self) -> bool {
         !matches!(self, Self::Acp(_))
     }
+
+    /// Whether the CLI goes on in a conversation's own folder whatever folder it is given.
+    pub const fn keeps_folder(self) -> bool {
+        matches!(self, Self::Acp(spec) if spec.keeps_folder)
+    }
 }
 
 /// What an Agent on ACP does beside the specification, which is all the adapter knows of any
@@ -158,8 +163,12 @@ pub struct AcpSpec {
     /// The tool that starts a subagent, and where its call says what that one is for.
     pub subagent: &'static str,
     pub subagent_title: &'static str,
-    /// The name of a call's tool, for one that does not give it as `name`.
+    /// The name of a call's tool, for one that does not give it as `name`: `/firstTitle` for one
+    /// that begins with it as the title.
     pub tool_name: Option<&'static str>,
+    /// Whether a call has its input as JSON in the text of its content, as the model writes it,
+    /// and has it as `rawInput` only once it runs, which is too late to ask for permission.
+    pub writes_input: bool,
     /// A command's line and its exit code, in its tool call.
     pub command: &'static str,
     pub exit_code: &'static str,
@@ -185,6 +194,9 @@ pub struct AcpSpec {
     /// The JSON file in the home folder, and the list in it, where the CLI keeps the folders a
     /// person trusts, for one that asks in a terminal and over ACP does not.
     pub trusted_folders: Option<(&'static str, &'static str)>,
+    /// Whether it takes another folder for a conversation without a word, and goes on in the one
+    /// the conversation began in.
+    pub keeps_folder: bool,
     /// The flags that set the mode, the model and the effort in a terminal. What has none, the
     /// CLI's own record carries there.
     pub terminal_flags: [Option<&'static str>; 3],

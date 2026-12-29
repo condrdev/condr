@@ -52,6 +52,7 @@ const ACP: AcpSpec = AcpSpec {
     subagent: "agent",
     subagent_title: "/rawInput/description",
     tool_name: Some("/_meta/toolName"),
+    writes_input: false,
     command: "/rawInput/command",
     exit_code: "/rawOutput/exitCode",
     gone: "Resource not found: session",
@@ -63,6 +64,7 @@ const ACP: AcpSpec = AcpSpec {
     failure: None,
     cuts_commands: false,
     trusted_folders: None,
+    keeps_folder: false,
     terminal_flags: [Some("--approval-mode"), Some("--model"), None],
     // Whether there are more messages for the Turn, and that one begins by itself.
     refused: &["craft/drainMidTurnQueue", "_qwencode/start_turn"],

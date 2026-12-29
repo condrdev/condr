@@ -9,7 +9,7 @@
 //! As Grok Build it asks about a folder that has an `.mcp.json`, once.
 //!
 //! It is Codex when `app-server` is among its arguments or its file is named `codex`, one on
-//! ACP by its file's name, `opencode`, `grok`, `omp`, `agy` or `qwen`, and Claude Code otherwise. It wants a
+//! ACP by its file's name, `opencode`, `grok`, `omp`, `agy`, `qwen` or `kimi`, and Claude Code otherwise. It wants a
 //! `CODEX_HOME`, `CONDR_FAKE_AGENT_HOME` or `CLAUDE_CONFIG_DIR` of the test's own.
 //!
 //! A message picks what happens by its last words:
@@ -63,6 +63,7 @@ pub enum Cli {
     Omp,
     Antigravity,
     Qwen,
+    Kimi,
 }
 
 impl Cli {
@@ -75,6 +76,7 @@ impl Cli {
             Self::Omp => "omp",
             Self::Antigravity => "agy",
             Self::Qwen => "qwen",
+            Self::Kimi => "kimi",
         }
     }
 
@@ -109,6 +111,7 @@ impl Cli {
             Self::Omp => "19.8.14",
             Self::Antigravity => "1.6.4",
             Self::Qwen => "0.34.0",
+            Self::Kimi => "2.11.1",
         }
     }
 
@@ -256,6 +259,7 @@ fn main() {
         Cli::Omp,
         Cli::Antigravity,
         Cli::Qwen,
+        Cli::Kimi,
     ];
     let named = known.into_iter().find(named);
     let cli = match named {

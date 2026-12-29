@@ -83,12 +83,17 @@ impl Asked {
         let EntryContent::Tool(tool) = &call.content else {
             return None;
         };
+        // A call told of only here may say what it does in its content alone.
+        let input = match tool.input.is_empty() && tool.diffs.is_empty() {
+            true => &tool.output,
+            false => &tool.input,
+        };
         let kind = RequestKind::Permission {
             category: tool.category,
             tool: tool.name.clone(),
             title: tool.title.clone(),
             reason: None,
-            input: tool.input.clone(),
+            input: input.clone(),
             diffs: tool.diffs.clone(),
             call: Some(call.id.clone()),
         };

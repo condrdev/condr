@@ -106,6 +106,11 @@ fn qwen() {
     check(AgentKind::Qwen);
 }
 
+#[test]
+fn kimi() {
+    check(AgentKind::Kimi);
+}
+
 /// Windows has no such path as the recordings do.
 #[cfg(unix)]
 #[test]
@@ -126,6 +131,10 @@ fn files_go_as_links_and_come_back() {
         (
             AgentKind::Omp,
             "user says: a note.txt//notes//scenario short\n",
+        ),
+        (
+            AgentKind::Kimi,
+            "user says: /condr-chat/work/a note.txt//condr-chat/work/notes/scenario short\n",
         ),
     ];
     for (agent, again) in again {
@@ -202,6 +211,13 @@ fn what_an_agent_offers_and_uses() {
          status advisor tasks\n\
          yolo other-model(openai) max 1000/200000"
     );
+    assert_eq!(
+        offered(AgentKind::Kimi),
+        "default plan auto yolo\n\
+         fake, other\n\
+         compact status usage\n\
+         yolo other - 1750/200000"
+    );
 }
 
 /// Their order is the Agent's, and so are their words.
@@ -256,6 +272,14 @@ fn a_permission_has_the_options_of_its_agent() {
             "DenyOnce: Reject"
         ]
     );
+    assert_eq!(
+        options(AgentKind::Kimi),
+        [
+            "AllowOnce: Approve once",
+            "AllowAlways: Approve for this session",
+            "DenyOnce: Reject"
+        ]
+    );
 }
 
 /// An answer is put once at its beginning and once at its end, whatever its length.
@@ -267,6 +291,7 @@ fn an_answer_grows_by_what_is_new() {
         (AgentKind::Omp, 27),
         (AgentKind::Antigravity, 16),
         (AgentKind::Qwen, 8),
+        (AgentKind::Kimi, 16),
     ] {
         let chat = played(agent, "answer");
         let count = |which: fn(&Event) -> bool| chat.events.iter().filter(|e| which(e)).count();

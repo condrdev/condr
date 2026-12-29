@@ -50,6 +50,23 @@ fn missing(folder: &Path) -> Failure {
     Failure::new(kind::FOLDER_MISSING, message)
 }
 
+/// Refuses `folder`'s conversation another directory where the Agent would show that one and work
+/// in its own all the same, which it makes again when it is gone.
+fn can_go_on(agent: AgentKind, folder: &Path, directory: &Path) -> Result<(), Failure> {
+    let keeps = agent
+        .chat()
+        .is_some_and(|chat| chat.protocol.keeps_folder());
+    if !keeps || folder == directory {
+        return Ok(());
+    }
+    let message = format!(
+        "{} goes on with a conversation only in the folder it began in: {}",
+        agent.label(),
+        folder.display()
+    );
+    Err(Failure::new(kind::FOLDER_MISSING, message))
+}
+
 pub(super) fn chat(
     state: &Arc<Mutex<RuntimeState>>,
     lifecycle: &Arc<ServerLifecycle>,
@@ -81,7 +98,9 @@ pub(super) fn chat(
     };
     if let Some(session) = &conversation {
         let past = conversations::find(state, agent, session)?;
-        if !here {
+        if here {
+            can_go_on(agent, &past.folder, &directory)?;
+        } else {
             directory = past.folder;
         }
     }
@@ -140,6 +159,9 @@ pub(super) fn conversation(
             )
         })?;
         let root = request::workspace_root(state, workspace).map_err(request::unknown_workspace)?;
+        if !in_terminal {
+            can_go_on(agent, &folder, &root)?;
+        }
         (root, Place::Tab(workspace))
     } else if folder.is_dir() {
         let place = home(state, &folder, workspace);
