@@ -462,7 +462,8 @@ fn replay(cli: &str, path: &Path) {
     }
 
     let text = format!("{said:?}");
-    for left in ["c0de0", "/condr-chat", "2026-01-01T00:"] {
+    // As long as that, or an id made up at random has it now and then.
+    for left in ["c0de0000", "/condr-chat", "2026-01-01T00:"] {
         assert!(!text.contains(left), "{cli} {name} says {left}");
     }
     if cli == "claude" {
@@ -474,7 +475,7 @@ fn replay(cli: &str, path: &Path) {
         for session in conversations {
             let record = home.record(session);
             assert_joined(&record);
-            assert!(!format!("{record:?}").contains("c0de0"), "{name}");
+            assert!(!format!("{record:?}").contains("c0de0000"), "{name}");
             kept.extend(record.into_iter().map(|line| line["uuid"].clone()));
         }
         for frame in said
