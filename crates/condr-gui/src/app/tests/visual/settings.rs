@@ -377,7 +377,7 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
     assert!(picker.size.width > px(200.), "{picker:?}");
     window.simulate_click(picker.center(), Modifiers::default());
     window.run_until_parked();
-    window.simulate_keystrokes("down down enter");
+    window.simulate_keystrokes("down enter");
     window.run_until_parked();
     assert_eq!(
         window.read(|app| settings_view.read(app).selected_device),
@@ -748,7 +748,7 @@ fn what_a_new_tab_opens_is_a_setting_on_the_terminal_and_chat_page() {
     window.simulate_click(dropdown.center(), Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down enter");
+    window.simulate_keystrokes("down enter");
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(opens(window), OpensAs::Chat);

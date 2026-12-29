@@ -2,11 +2,9 @@
 
 use super::*;
 use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
-use crate::widgets::dialogs::{
-    AlertButtons, DangerConfirm, ModalDialogs as _, confirm_danger, open_form_dialog,
-};
-use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::{App, IntoElement as _, Window, div};
+use crate::widgets::dialogs::{DangerConfirm, ModalDialogs as _, confirm_danger, open_form_dialog};
+use gpui_kit::component::button::Button;
+use gpui_kit::{App, IntoElement as _, Window};
 
 type Pressed = Rc<RefCell<Vec<&'static str>>>;
 
@@ -55,14 +53,9 @@ fn enter_presses_the_focused_button_of_a_dialog() {
 
     // Anything else starts on what it is about.
     let run = |pressed: Pressed, window: &mut Window, cx: &mut App| {
-        let buttons = AlertButtons {
-            ok: "Run".into(),
-            ok_variant: ButtonVariant::Primary,
-            cancel: "Cancel".into(),
-        };
-        window.open_alert(cx, buttons, move |alert, _, _| {
+        window.open_alert(cx, move |alert, _, _| {
             let pressed = pressed.clone();
-            alert.title("Run?").on_ok(move |_, _, _| {
+            alert.confirm().title("Run?").on_ok(move |_, _, _| {
                 pressed.borrow_mut().push("run");
                 true
             })
@@ -92,13 +85,21 @@ fn enter_presses_the_focused_button_of_a_dialog() {
     assert_eq!(ran(window, &["enter"], unsaved), ["cancel"]);
     assert_eq!(ran(window, &["tab", "enter"], unsaved), ["save"]);
 
-    // A form's Cancel, with the focus on it, does not submit the form.
+    // Enter on a button in a form, or on its Cancel, does not submit the form.
     let form = |pressed: Pressed, window: &mut Window, cx: &mut App| {
         open_form_dialog::<String>(
             "Rename".into(),
             "Rename".into(),
             cx.new(|_| None),
-            |_, _| div().into_any_element(),
+            {
+                let pressed = pressed.clone();
+                move |_, _| {
+                    let pressed = pressed.clone();
+                    Button::new("more")
+                        .on_click(move |_, _, _| pressed.borrow_mut().push("more"))
+                        .into_any_element()
+                }
+            },
             move |_, _| {
                 pressed.borrow_mut().push("submit");
                 Ok(())
@@ -107,6 +108,6 @@ fn enter_presses_the_focused_button_of_a_dialog() {
             cx,
         );
     };
-    assert!(ran(window, &["enter"], form).is_empty());
-    assert_eq!(ran(window, &["tab", "enter"], form), ["submit"]);
+    assert_eq!(ran(window, &["enter", "tab", "enter"], form), ["more"]);
+    assert_eq!(ran(window, &["tab", "tab", "enter"], form), ["submit"]);
 }

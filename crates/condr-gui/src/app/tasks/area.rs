@@ -320,6 +320,7 @@ impl Condr {
         &self,
         view: &WindowView,
         board: Entity<TasksBoard>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         v_flex()
@@ -330,7 +331,7 @@ impl Condr {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .child(self.render_tasks_split(view, board, cx)),
+                    .child(self.render_tasks_split(view, board, window, cx)),
             )
             .into_any_element()
     }
@@ -340,9 +341,11 @@ impl Condr {
         &self,
         view: &WindowView,
         board: Entity<TasksBoard>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let cards = AnyView::from(board).cached(StyleRefinement::default().size_full());
+        let cards =
+            cached_unless_a11y(board.into(), StyleRefinement::default().size_full(), window);
         let area = match (&self.tasks.form, view.tasks.selection) {
             (Some(form), _) => self.render_task_form_area(form, cx),
             (None, Some(selected)) => self.render_tasks_area(view, selected, cx),

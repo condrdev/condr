@@ -49,7 +49,7 @@ filedescriptor = "0.8.3"
 interprocess = "2.4.2"
 nix = { version = "0.28.0", features = ["fs", "hostname", "poll", "process"] }
 # GPUI Kit owns the matching GPUI, component, platform, and asset dependencies.
-gpui-kit = "1.0"
+gpui-kit = "1.2"
 # Turns the update check's response into GPUI's `AsyncBody` (ADR 0029); already built for
 # GPUI's HTTP client.
 futures = "0.3"
@@ -78,7 +78,7 @@ nucleo-matcher = { version = "0.3", default-features = false, features = ["unico
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEventSource", "CGEventTypes"] }
 # Reads GPUI's `AsyncBody`, a `futures::AsyncRead`; already built for GPUI.
 futures-lite = "2"
-gpui-fps = "1.0"
+gpui-fps = "1.2"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "png"] }
 # Kitty graphics (ADR 0065): the VT decodes a program's PNG and the Server encodes images.
 png = "0.18"

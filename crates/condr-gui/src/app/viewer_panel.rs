@@ -207,7 +207,11 @@ impl Condr {
                         .w_full()
                         // It says itself when it changed (ADR 0115).
                         .children(view.map(|view| {
-                            AnyView::from(view).cached(StyleRefinement::default().size_full())
+                            cached_unless_a11y(
+                                view.into(),
+                                StyleRefinement::default().size_full(),
+                                window,
+                            )
                         }))
                         .into_any_element(),
                     title,

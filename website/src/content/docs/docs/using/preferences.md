@@ -23,7 +23,6 @@ The following items stay in English in every language:
 
 - Condr concepts such as Workspace, Tab, Pane, and Agent, and the Agent states.
 - Error messages and status details sent by a Server, the operating system, or an Agent.
-- The macOS Window menu title, so the operating system continues listing application windows inside it.
 
 ## Sidebar top entries
 

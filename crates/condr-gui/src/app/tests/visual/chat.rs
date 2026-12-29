@@ -494,7 +494,7 @@ fn the_effort_is_a_slider_under_the_model() {
     window.simulate_input("/model");
     window.simulate_keystrokes("enter");
     assert!(!shows(window, "chat-effort"));
-    window.simulate_keystrokes("down down enter");
+    window.simulate_keystrokes("down enter");
     assert_eq!(changes(&received), ["haiku"]);
 
     // One level leaves nothing to slide.
@@ -504,7 +504,7 @@ fn the_effort_is_a_slider_under_the_model() {
     show(window, &view, pane, &sample);
     click(window, "chat-model");
     assert!(!shows(window, "chat-effort"));
-    window.simulate_keystrokes("down down enter");
+    window.simulate_keystrokes("down enter");
     assert_eq!(changes(&received), ["haiku"]);
 }
 

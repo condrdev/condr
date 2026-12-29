@@ -261,7 +261,6 @@ impl Condr {
                     selected: None,
                     filtered: false,
                     generation: None,
-                    width: px(0.),
                     rem: cx.theme().font_size,
                 },
                 window,
@@ -597,7 +596,12 @@ impl Condr {
         let pending = graph.is_pending(pane_id);
         let selected = view.selected_commit.clone();
         let filtered = !view.text_filter.is_empty();
+        let rem = cx.theme().font_size;
         view.table.update(cx, |table, cx| {
+            if table.delegate().rem != rem {
+                table.delegate_mut().rem = rem;
+                table.refresh(cx);
+            }
             let delegate = table.delegate_mut();
             delegate.loading = pending;
             if delegate.generation == Some(generation) {
@@ -645,32 +649,11 @@ impl Condr {
             Some(Ok(log)) => &log.refs,
             _ => &[],
         };
-        let table = view.table.clone();
-        // The subject takes what the other columns leave; a new width or text size redoes the
-        // columns, which a frame later draws (shortcut: it also undoes widths dragged by hand).
-        let measure = canvas(
-            move |bounds, window, cx| {
-                let (width, rem) = (bounds.size.width, window.rem_size());
-                let drawn = table.read(cx).delegate();
-                if (drawn.width - width).abs() > px(1.) || drawn.rem != rem {
-                    table.update(cx, |table, cx| {
-                        table.delegate_mut().width = width;
-                        table.delegate_mut().rem = rem;
-                        table.refresh(cx);
-                        cx.notify();
-                    });
-                }
-            },
-            |_, (), _, _| {},
-        )
-        .absolute()
-        .size_full();
         // Kit's small row, whose height is in pixels, at the interface's text size.
         let row_size = gpui_kit::component::Size::Size(cx.theme().font_size * 1.875);
         let commits = match log {
             Some(Err(error)) => failed_state(error.clone(), cx),
             _ => div()
-                .relative()
                 .size_full()
                 .text_sm()
                 .child(
@@ -679,7 +662,6 @@ impl Condr {
                         .bordered(false)
                         .stripe(false),
                 )
-                .child(measure)
                 .into_any_element(),
         };
         let commits = v_flex()

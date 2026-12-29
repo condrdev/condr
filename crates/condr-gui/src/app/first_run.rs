@@ -15,7 +15,7 @@ pub(super) use skill::state_word as skill_state_word;
 
 use super::settings::SettingsView;
 use super::*;
-use crate::widgets::dialogs::{DialogButtons as _, ModalDialogs as _};
+use crate::widgets::dialogs::ModalDialogs as _;
 use condr_core::agent_skill::SkillAction;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -390,7 +390,7 @@ fn open_first_run_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mut
                             ),
                     ),
             )
-            .footer(footer(&owner, step, cx).takes_enter())
+            .footer(footer(&owner, step, cx))
             .on_ok(move |_, window, cx| {
                 ok.update(cx, |this, cx| this.confirm_first_run(window, cx))
                     .unwrap_or(true)
@@ -423,9 +423,15 @@ fn rail(owner: &WeakEntity<Condr>, step: Step, cx: &App) -> impl IntoElement {
                             .child(step.title()),
                     )
                 }))
-                .on_click(move |index, _, cx| {
+                .on_click(move |index, window, cx| {
                     if let Some(&step) = Step::ALL.get(*index) {
-                        let _ = owner.update(cx, |this, cx| this.first_run_go(step, cx));
+                        let _ = owner.update(cx, |this, cx| {
+                            this.first_run_go(step, cx);
+                            // Enter goes on from there rather than pressing the step again.
+                            if let Some(first_run) = &this.first_run {
+                                first_run.focus.focus(window, cx);
+                            }
+                        });
                     }
                 }),
         )

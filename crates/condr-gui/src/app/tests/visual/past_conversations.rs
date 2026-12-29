@@ -157,7 +157,7 @@ fn the_list_is_asked_for_by_scope_and_words_fifty_at_a_time() {
 
     // The other scope keeps the words.
     click(window, "past-conversations-scope");
-    press(window, "down down enter");
+    press(window, "down enter");
     assert_eq!(
         asked(&sent).1,
         ConversationQuery {

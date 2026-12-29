@@ -284,14 +284,10 @@ impl PastConversations {
         {
             let (workspace, root) = (workspace.clone(), root.display().to_string());
             let folder = row.folder.display().to_string();
-            let buttons = AlertButtons {
-                ok: t!("past_conversations.elsewhere.continue").into(),
-                ok_variant: ButtonVariant::Primary,
-                cancel: t!("dialogs.cancel").into(),
-            };
-            window.open_alert(cx, buttons, move |alert, _, _| {
+            window.open_alert(cx, move |alert, _, _| {
                 let (owner, request) = (owner.clone(), request.clone());
                 alert
+                    .confirm()
                     .title(t!(
                         "past_conversations.elsewhere.title",
                         workspace = workspace
@@ -301,6 +297,8 @@ impl PastConversations {
                         folder = folder,
                         root = root
                     ))
+                    .ok_text(t!("past_conversations.elsewhere.continue"))
+                    .cancel_text(t!("dialogs.cancel"))
                     .on_ok(move |_, window, cx| {
                         window.close_all_dialogs(cx);
                         let _ = owner.update(cx, |condr, _| {

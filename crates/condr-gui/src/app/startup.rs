@@ -41,7 +41,6 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
     cx.bind_keys(super::directory_browser::key_bindings());
     cx.bind_keys(crate::widgets::chooser::key_bindings());
-    cx.bind_keys(crate::widgets::dialogs::key_bindings());
     cx.bind_keys(super::search::key_bindings());
     cx.bind_keys(super::past_conversations::key_bindings());
     cx.bind_keys(super::git_graph::key_bindings());
@@ -94,15 +93,15 @@ pub(super) fn set_app_menus(cx: &mut App) {
                 OsAction::SelectAll,
             ),
         ]),
-        // GPUI makes macOS's window list of the menu named exactly "Window", so that one
-        // name stays English.
-        Menu::new("Window").items([
+        Menu::new(t!("menu.window.title")).items([
             MenuItem::action(t!("menu.window.minimize"), MinimizeWindow),
             MenuItem::action(t!("menu.window.zoom"), ZoomWindow),
             MenuItem::separator(),
             MenuItem::action(t!("menu.window.full_screen"), ToggleFullScreen),
         ]),
     ]);
+    // GPUI makes macOS's window list only of a menu named exactly "Window".
+    gpui_kit::component::menu::set_window_menu(&t!("menu.window.title"), cx);
 }
 
 #[cfg(not(target_os = "macos"))]

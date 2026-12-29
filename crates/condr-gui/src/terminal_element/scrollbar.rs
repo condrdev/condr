@@ -60,11 +60,6 @@ impl TerminalScrollbar {
         state.history_rows = view.history_rows;
     }
 
-    /// A drag holds the bar, wherever the pointer went.
-    pub(crate) fn dragging(&self) -> bool {
-        self.0.borrow().dragging
-    }
-
     pub(crate) fn take_requested_row(&self) -> Option<u32> {
         self.0.borrow_mut().requested.take()
     }
@@ -150,7 +145,6 @@ mod tests {
         assert_eq!(bar.offset().y, px(-1200.));
 
         bar.start_drag();
-        assert!(bar.dragging());
         bar.set_offset(point(px(0.), px(-409.)));
         assert_eq!(bar.take_requested_row(), Some(20));
         assert_eq!(bar.take_requested_row(), None);
@@ -158,7 +152,6 @@ mod tests {
         bar.update(grid(), px(20.), &view(91, 30));
         assert_eq!(bar.offset().y, px(-409.));
         bar.end_drag();
-        assert!(!bar.dragging());
         bar.update(grid(), px(20.), &view(91, 71));
         assert_eq!(bar.offset().y, px(-400.));
 

@@ -139,8 +139,7 @@ impl Condr {
                                             cx,
                                         )
                                     }),
-                            )
-                            .takes_enter(),
+                            ),
                     )
                     .on_ok(move |_, _, cx| {
                         // The answer closes it.

@@ -115,8 +115,7 @@ impl Condr {
                                             window.close_dialog(cx);
                                         }
                                     }),
-                            )
-                            .takes_enter(),
+                            ),
                     )
             });
         });
@@ -210,14 +209,10 @@ impl Condr {
         let reason: SharedString = failure.message.clone().into();
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
-                let buttons = AlertButtons {
-                    ok: t!("dialogs.remove_worktree.skip_teardown").into(),
-                    ok_variant: ButtonVariant::Danger,
-                    cancel: t!("dialogs.cancel").into(),
-                };
-                window.open_alert(cx, buttons, move |alert, _, cx| {
+                window.open_alert(cx, move |alert, _, cx| {
                     let owner = owner.clone();
                     alert
+                        .confirm()
                         .title(t!("dialogs.remove_worktree.teardown_failed"))
                         .description(
                             div()
@@ -226,6 +221,9 @@ impl Condr {
                                 .whitespace_normal()
                                 .child(reason.clone()),
                         )
+                        .ok_text(t!("dialogs.remove_worktree.skip_teardown"))
+                        .ok_variant(ButtonVariant::Danger)
+                        .cancel_text(t!("dialogs.cancel"))
                         .on_ok(move |_, _, cx| {
                             let _ = owner.update(cx, |this, cx| {
                                 this.send_removal(

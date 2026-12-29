@@ -23,7 +23,6 @@ Condr 提供英文、简体中文、繁体中文（台湾用语）与日文四�
 
 - Workspace、Tab、Pane、Agent 等 Condr 概念名称（与本文档一致），以及 Agent 状态。
 - Server、操作系统或 Agent 返回的错误与状态说明。
-- macOS 菜单栏的 Window 菜单名称，以便系统在其中列出各个窗口。
 
 ## 侧边栏顶部入口
 

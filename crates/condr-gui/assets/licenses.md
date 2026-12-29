@@ -5177,8 +5177,8 @@ THE SOFTWARE.
 
 ## Overview of licenses
 
-* Apache License 2.0 (647)
-* MIT License (206)
+* Apache License 2.0 (650)
+* MIT License (209)
 * Unicode License v3 (23)
 * BSD 3-Clause "New" or "Revised" License (10)
 * ISC License (6)
@@ -14170,6 +14170,8 @@ Used by:
 * [scopeguard 1.2.0](https://github.com/bluss/scopeguard)
 * [security-framework 3.7.0](https://github.com/kornelski/rust-security-framework)
 * [security-framework-sys 2.17.0](https://github.com/kornelski/rust-security-framework)
+* [serde_with 3.25.0](https://github.com/jonasbb/serde_with/)
+* [serde_with_macros 3.25.0](https://github.com/jonasbb/serde_with/)
 * [shellexpand 3.1.2](https://gitlab.com/ijackson/rust-shellexpand)
 * [signal-hook-registry 1.4.9](https://github.com/vorner/signal-hook)
 * [similar 2.7.0](https://github.com/mitsuhiko/similar)
@@ -19596,6 +19598,7 @@ Used by:
 * [accesskit_macos 0.26.3](https://github.com/AccessKit/accesskit)
 * [accesskit_unix 0.22.1](https://github.com/AccessKit/accesskit)
 * [accesskit_windows 0.34.0](https://github.com/AccessKit/accesskit)
+* [agent-client-protocol-schema 1.26.1](https://github.com/agentclientprotocol/agent-client-protocol)
 * [allocator-api2 0.2.22](https://github.com/zakarumych/allocator-api2)
 * [anyhow 1.0.105](https://github.com/dtolnay/anyhow)
 * [arraydeque 0.5.1](https://github.com/andylokandy/arraydeque)
@@ -19664,9 +19667,9 @@ Used by:
 * [gix-worktree-state 0.38.0](https://github.com/GitoxideLabs/gitoxide)
 * [gix-zlib 0.4.1](https://github.com/GitoxideLabs/gitoxide)
 * [gl_generator 0.14.0](https://github.com/brendanzab/gl-rs/)
-* [gpui-fps 1.0.0](https://github.com/longbridge/gpui-kit/tree/main/crates/fps)
-* [gpui-kit 1.0.0](https://github.com/longbridge/gpui-kit)
-* [gpui-kit-assets 1.0.0](https://github.com/longbridge/gpui-kit)
+* [gpui-fps 1.2.0](https://github.com/longbridge/gpui-kit/tree/main/crates/fps)
+* [gpui-kit 1.2.0](https://github.com/longbridge/gpui-kit)
+* [gpui-kit-assets 1.2.0](https://github.com/longbridge/gpui-kit)
 * [granit-parser 1.3.0](https://github.com/bourumir-wyngs/granit-parser)
 * [half 2.7.1](https://github.com/VoidStarKat/half-rs)
 * [ident_case 1.0.1](https://github.com/TedDriggs/ident_case)
@@ -20113,9 +20116,9 @@ Apache License
 
 Used by:
 
-* [gpui-base 1.0.0](https://github.com/longbridge/gpui-kit)
-* [gpui-component 1.0.0](https://github.com/longbridge/gpui-kit)
-* [gpui-component-macros 1.0.0](https://crates.io/crates/gpui-component-macros)
+* [gpui-base 1.2.0](https://github.com/longbridge/gpui-kit)
+* [gpui-component 1.2.0](https://github.com/longbridge/gpui-kit)
+* [gpui-component-macros 1.2.0](https://crates.io/crates/gpui-component-macros)
 
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 
@@ -22824,8 +22827,11 @@ SOFTWARE.
 Used by:
 
 * [darling 0.20.11](https://github.com/TedDriggs/darling)
+* [darling 0.24.1](https://github.com/TedDriggs/darling)
 * [darling_core 0.20.11](https://github.com/TedDriggs/darling)
+* [darling_core 0.24.1](https://github.com/TedDriggs/darling)
 * [darling_macro 0.20.11](https://github.com/TedDriggs/darling)
+* [darling_macro 0.24.1](https://github.com/TedDriggs/darling)
 
 MIT License
 

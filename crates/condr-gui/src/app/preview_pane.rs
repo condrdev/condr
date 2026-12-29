@@ -634,8 +634,7 @@ impl Condr {
                 let scroll = state.scroll_offset();
                 let (range, replacement) = changed_span(&state.value(), &text);
                 if !range.is_empty() || !replacement.is_empty() {
-                    state.set_selected_range(range, cx);
-                    state.replace(replacement.to_owned(), window, cx);
+                    state.replace_ranges([(range, replacement)], window, cx);
                 }
                 state.set_selected_range(0..0, cx);
                 state.set_scroll_offset(scroll, cx);

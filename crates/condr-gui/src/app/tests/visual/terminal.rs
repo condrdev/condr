@@ -244,57 +244,49 @@ fn dragging_the_scrollbar_moves_the_viewport_through_history() {
             && history_rows(window).0 >= 200
     }));
 
-    // At the bottom there is no bar until the pointer reaches the Pane's edge.
-    let bar = Box::leak(format!("terminal-scrollbar-{}", pane_id.as_u64()).into_boxed_str());
-    let pane = window.debug_bounds(terminal_selector(pane_id)).unwrap();
-    let pointer_at = |window: &mut VisualTestContext, position| {
-        window.simulate_mouse_move(position, None, Modifiers::default());
+    // At the bottom the pointer over the Pane's edge brings the bar, its thumb at the
+    // track's end; at the top the thumb is at its start.
+    for scrolled_to_top in [false, true] {
+        if scrolled_to_top {
+            window.update(|_, cx| {
+                view.update(cx, |this, _| {
+                    this.terminal_command(1, pane_id, TerminalCommand::Scroll(TerminalScroll::Top));
+                });
+            });
+            assert!(wait_until_event_driven(window, |window| {
+                let (history, offset) = history_rows(window);
+                offset == history
+            }));
+        }
         window.update(|window, cx| _ = window.draw(cx));
-        window.debug_bounds(bar).is_some()
-    };
-    assert!(!pointer_at(window, pane.center()), "no bar at the bottom");
-    assert!(
-        pointer_at(window, point(pane.right() - px(4.), pane.center().y)),
-        "the edge under the pointer shows it"
-    );
-    assert!(
-        !pointer_at(window, pane.center()),
-        "and it goes with the pointer"
-    );
-
-    window.update(|_, cx| {
-        view.update(cx, |this, _| {
-            this.terminal_command(1, pane_id, TerminalCommand::Scroll(TerminalScroll::Top));
-        });
-    });
-    let (history, _) = history_rows(window);
-    assert!(wait_until_event_driven(window, |window| {
-        history_rows(window).1 == history
-    }));
-    window.update(|window, cx| _ = window.draw(cx));
-    assert!(
-        window.debug_bounds(bar).is_some(),
-        "off the bottom it stays"
-    );
-
-    // The thumb sits at the top of the track, at the Pane's right edge.
-    let pane = window.debug_bounds(terminal_selector(pane_id)).unwrap();
-    let grab = point(pane.right() - px(7.), pane.top() + px(30.));
-    let drop = point(grab.x, pane.top() + pane.size.height * 0.6);
-    window.simulate_mouse_move(grab, None, Modifiers::default());
-    window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_mouse_down(grab, MouseButton::Left, Modifiers::default());
-    window.simulate_mouse_move(drop, MouseButton::Left, Modifiers::default());
-    window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_mouse_up(drop, MouseButton::Left, Modifiers::default());
-    assert!(wait_until_event_driven(window, |window| {
-        let (history, offset) = history_rows(window);
-        offset > 0 && offset < history
-    }));
-    assert!(
-        window.read(|app| view.read(app).terminal_input.selection.is_none()),
-        "the drag went to the scrollbar, not to a selection"
-    );
+        let pane = window.debug_bounds(terminal_selector(pane_id)).unwrap();
+        let grab = point(
+            pane.right() - px(7.),
+            if scrolled_to_top {
+                pane.top() + px(30.)
+            } else {
+                pane.bottom() - px(30.)
+            },
+        );
+        let drop = point(grab.x, pane.top() + pane.size.height * 0.6);
+        window.simulate_mouse_move(grab, None, Modifiers::default());
+        window.update(|window, cx| _ = window.draw(cx));
+        window.simulate_mouse_down(grab, MouseButton::Left, Modifiers::default());
+        window.simulate_mouse_move(drop, MouseButton::Left, Modifiers::default());
+        window.update(|window, cx| _ = window.draw(cx));
+        window.simulate_mouse_up(drop, MouseButton::Left, Modifiers::default());
+        assert!(
+            wait_until_event_driven(window, |window| {
+                let (history, offset) = history_rows(window);
+                offset > 0 && offset < history
+            }),
+            "the drag moves the viewport, scrolled to the top: {scrolled_to_top}"
+        );
+        assert!(
+            window.read(|app| view.read(app).terminal_input.selection.is_none()),
+            "the drag went to the scrollbar, not to a selection"
+        );
+    }
 }
 
 /// ADR 0077: `find` opens a bar over the Pane without resizing it, the needle typed there

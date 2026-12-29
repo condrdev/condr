@@ -358,8 +358,6 @@ impl Condr {
 /// The pairing code's field.
 fn code_field(window: &mut Window, cx: &mut Context<Condr>) -> Entity<OtpState> {
     let code = cx.new(|cx| OtpState::new(8, window, cx));
-    // Kit leaves the field out of the Tab order; this sets it for every handle to it.
-    let _ = code.focus_handle(cx).tab_stop(true);
     cx.subscribe(&code, |this, _, event: &OtpEvent, cx| {
         if matches!(event, OtpEvent::Change) {
             this.clear_pair_error(PairField::Code, cx);
@@ -462,7 +460,7 @@ fn open_add_device_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mu
             None => dialog.footer(chooser_footer(cx)),
             // The palette's rows are its actions; Esc goes back.
             Some(AddDeviceWay::Ssh) => dialog,
-            Some(_) => dialog.footer(pair_footer(owner.clone(), &state.pair).takes_enter()),
+            Some(_) => dialog.footer(pair_footer(owner.clone(), &state.pair)),
         };
         dialog
             .title(title)

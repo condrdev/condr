@@ -1,7 +1,7 @@
 //! A dialog that must be answered by one of its buttons: unsaved text is never dropped by a
 //! click beside it or Escape.
 
-use super::dialogs::{DialogButtons as _, ModalDialogs as _};
+use super::dialogs::ModalDialogs as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _};
@@ -99,7 +99,7 @@ pub(crate) fn open_choice<T: 'static>(
                             .child(description.clone()),
                     )
                 })
-                .footer(footer.takes_enter())
+                .footer(footer)
                 // Only a choice closes it: Enter with the focus on no button would leave the
                 // question unanswered.
                 .on_ok(|_, _, _| false)

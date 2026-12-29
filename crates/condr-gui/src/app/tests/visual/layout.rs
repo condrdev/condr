@@ -807,7 +807,8 @@ fn the_title_bar_open_in_button_launches_and_remembers_the_editor() {
         "the notification replaces the spinner after a failed launch"
     );
 
-    // The caret half lists every target; the second one launches and is remembered.
+    // The caret half lists every target from the one a click opens, the first; the second
+    // one launches and is remembered.
     // The failure toast is still sliding in from above the title bar and would swallow
     // the click on the caret, so it goes first.
     window.update(|window, cx| window.clear_notifications(cx));
@@ -820,7 +821,7 @@ fn the_title_bar_open_in_button_launches_and_remembers_the_editor() {
     );
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down enter");
+    window.simulate_keystrokes("down enter");
     assert!(
         wait_until(window, |window| {
             window.read(|app| view.read(app).default_editor.as_deref() == Some("ok"))

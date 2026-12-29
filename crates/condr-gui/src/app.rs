@@ -115,7 +115,7 @@ fn viewer_is(session: Option<&Session>, pane_id: PaneId, kind: ViewerKind) -> bo
         .is_some_and(|viewer| viewer.kind() == kind)
 }
 use crate::fonts::{ByUse, FontUse};
-use crate::widgets::dialogs::{AlertButtons, DialogButtons as _, ModalDialogs as _};
+use crate::widgets::dialogs::ModalDialogs as _;
 use condr_client::{DeviceKey, TcpEndpoint};
 use condr_host::{ClientConnection, ConnectionCancellation, Endpoint};
 use connection::*;
@@ -126,6 +126,7 @@ use directory_browser::{DirectoryBrowser, browser_field, render_directory_browse
 use dock::*;
 use git_graph::*;
 use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::base::cached_unless_a11y;
 use gpui_kit::component::badge::Badge;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{Cancel, Confirm, DialogFooter};

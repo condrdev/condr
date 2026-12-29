@@ -990,7 +990,7 @@ impl Render for Condr {
                 body: div()
                     .debug_selector(|| "tasks-mode".into())
                     .size_full()
-                    .child(self.render_tasks_body(view, board, cx))
+                    .child(self.render_tasks_body(view, board, window, cx))
                     .into_any_element(),
             },
             None => self.render_workspace(view, cx),
@@ -1032,8 +1032,13 @@ impl Render for Condr {
         // Drawn while open or shutting.
         let drawn_sidebar = shown_sidebar.as_ref().filter(|_| right_open > 0.);
         let right_header = drawn_sidebar.map(|shown| self.render_right_sidebar_header(shown, cx));
-        let right_column = drawn_sidebar
-            .map(|_| AnyView::from(right_sidebar).cached(StyleRefinement::default().size_full()));
+        let right_column = drawn_sidebar.map(|_| {
+            cached_unless_a11y(
+                right_sidebar.into(),
+                StyleRefinement::default().size_full(),
+                window,
+            )
+        });
         // The Tab strip's end springs from beside the open sidebar to where it ends with the
         // sidebar shut, by the same amount open as the column, so the title bar and the column
         // settle together. Its shut end is short of the column's by the window controls.
@@ -1231,8 +1236,11 @@ impl Render for Condr {
                                         .h_full()
                                         .w(view.sidebar_layout_width())
                                         .child(
-                                            AnyView::from(sidebar)
-                                                .cached(StyleRefinement::default().size_full()),
+                                            cached_unless_a11y(
+                                                sidebar.into(),
+                                                StyleRefinement::default().size_full(),
+                                                window,
+                                            ),
                                         ),
                                 )
                                 // Kit's handle inside its trailing edge, as Kit's Dock puts

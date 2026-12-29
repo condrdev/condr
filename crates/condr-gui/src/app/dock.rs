@@ -150,17 +150,16 @@ impl TabGroupRenderer for CondrTabGroupRenderer {
 
     /// Cached, as Kit's own skin places it: a frame of one Pane, or anything else that
     /// draws the window again, leaves the Panes that did not change as they were drawn.
-    /// Base's default renders every Pane on every frame.
+    /// Base's default renders every Pane on every frame. A screen reader sees only what is
+    /// drawn, so nothing is cached for one.
     fn render_active_panel(
         &self,
         panel: AnyView,
         _: &gpui_kit::component::dock::TabGroupContext,
-        _: &mut Window,
+        window: &mut Window,
         _: &mut App,
     ) -> AnyElement {
-        panel
-            .cached(StyleRefinement::default().size_full())
-            .into_any_element()
+        cached_unless_a11y(panel, StyleRefinement::default().size_full(), window)
     }
 
     /// The placeholder while a Pane header hovers this group: base picks the half it

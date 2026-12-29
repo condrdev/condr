@@ -21,8 +21,6 @@ pub(super) struct TerminalPanel {
     pub(super) render_cache: Rc<RefCell<TerminalRenderCache>>,
     pub(super) scroll_remainder: Rc<RefCell<Point<f32>>>,
     scrollbar: TerminalScrollbar,
-    /// The pointer is over the strip at the Pane's right edge the scrollbar takes.
-    scrollbar_edge_hovered: bool,
     find: Option<find_bar::FindBar>,
     /// The header's split and zoom buttons stepped aside to leave the title its room.
     header_buttons_hidden: bool,
@@ -69,7 +67,6 @@ impl TerminalPanel {
             render_cache: Rc::new(RefCell::new(TerminalRenderCache::default())),
             scroll_remainder: Rc::new(RefCell::new(point(0., 0.))),
             scrollbar: TerminalScrollbar::new(TERMINAL_INSET),
-            scrollbar_edge_hovered: false,
             find: None,
             header_buttons_hidden: false,
             header_buttons_width: px(0.),
@@ -302,15 +299,15 @@ impl Render for TerminalPanel {
         self.follow_search(&search.needle, window, cx);
         let find_bar = self.render_find_bar(&search, cx);
         // At the bottom, where a Pane nearly always is, there is no bar until the pointer
-        // reaches the edge (ADR 0077). Not Kit's Hover mode: Kit shows its bar for a moment
-        // whenever the offset changes or its state is new, which every line of output and
-        // every Pane shown again would do there.
-        let show_scrollbar = self.scrollbar_edge_hovered
-            || self.scrollbar.dragging()
-            || search.is_active()
-            || terminal
-                .as_ref()
-                .is_some_and(|terminal| terminal.view.display_offset > 0);
+        // reaches the edge (ADR 0077).
+        let off_bottom = terminal
+            .as_ref()
+            .is_some_and(|terminal| terminal.view.display_offset > 0);
+        let scrollbar_mode = if off_bottom || search.is_active() {
+            ScrollbarMode::Always
+        } else {
+            ScrollbarMode::Hover
+        };
         let link_tooltip = hovered_link
             .as_ref()
             .map(|link| SharedString::from(link.uri.as_str()));
@@ -393,30 +390,11 @@ impl Render for TerminalPanel {
                     .child(t!("terminal.unavailable"))
                     .into_any_element()
             })
-            .when(show_scrollbar, |body| {
-                body.child(
-                    div()
-                        .debug_selector(move || format!("terminal-scrollbar-{}", pane_id.as_u64()))
-                        .absolute()
-                        .inset_0()
-                        .child(Scrollbar::vertical(&self.scrollbar).mode(ScrollbarMode::Always)),
-                )
-            })
             .child(
                 div()
-                    .id("terminal-scrollbar-edge")
                     .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right_0()
-                    // Kit's track.
-                    .w(px(16.))
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        if this.scrollbar_edge_hovered != *hovered {
-                            this.scrollbar_edge_hovered = *hovered;
-                            cx.notify();
-                        }
-                    })),
+                    .inset_0()
+                    .child(Scrollbar::vertical(&self.scrollbar).mode(scrollbar_mode)),
             )
             .children(find_bar)
             .when_some(link_tooltip, |this, uri| {

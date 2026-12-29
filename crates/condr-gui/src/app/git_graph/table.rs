@@ -172,10 +172,7 @@ pub(in crate::app) struct CommitTable {
     pub(super) filtered: bool,
     /// The resources' generation the rows were taken at.
     pub(super) generation: Option<u64>,
-    /// The table's width as last drawn, which the subject fills less the other columns:
-    /// Kit's columns have fixed widths.
-    pub(super) width: Pixels,
-    /// The rem the columns were last drawn at.
+    /// The rem the columns were last made at.
     pub(super) rem: Pixels,
 }
 
@@ -252,9 +249,8 @@ impl TableDelegate for CommitTable {
         };
         match col_ix {
             // The graph touches the row's edges, so the subject has no padding of its own.
-            // Less the vertical scrollbar's room.
             0 => Column::new("subject", t!("git_graph.column.subject"))
-                .width((self.width - author - date - hash - px(16.)).max(subject_min))
+                .min_width(subject_min)
                 .paddings(Edges {
                     left: px(4.),
                     right: px(8.),
@@ -265,6 +261,10 @@ impl TableDelegate for CommitTable {
             2 => column("date", t!("git_graph.column.date"), date),
             _ => column("hash", t!("git_graph.column.hash"), hash),
         }
+    }
+
+    fn fill_column(&self, col_ix: usize, _: &App) -> bool {
+        col_ix == 0
     }
 
     fn render_tr(

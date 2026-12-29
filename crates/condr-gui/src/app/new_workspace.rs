@@ -419,7 +419,7 @@ fn open_new_workspace_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: 
         };
         let footer = match state.chooser.form {
             None => chooser_footer(cx).into_any_element(),
-            Some(way) => form_footer(way).takes_enter().into_any_element(),
+            Some(way) => form_footer(way).into_any_element(),
         };
         let (content, ok, cancel, close) =
             (owner.clone(), owner.clone(), owner.clone(), owner.clone());

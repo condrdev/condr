@@ -138,7 +138,9 @@ fn an_agent_is_renamed_and_closed_from_its_menu() {
         window.update(|window, cx| window.has_active_dialog(cx)),
         "closing an Agent asks first"
     );
-    window.simulate_keystrokes("enter");
+    // Cancel has the focus.
+    press_key(window, "tab");
+    press_key(window, "enter");
     assert!(wait_until(window, |window| window.read(|app| {
         let session = view.read(app).active_session().unwrap();
         session.pane(pane_id).is_none() && session.pane(other).is_some()

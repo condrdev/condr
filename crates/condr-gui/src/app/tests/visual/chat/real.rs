@@ -204,7 +204,7 @@ fn a_conversation_from_the_first_word_to_a_restart() {
         new_chat(window, &view, AgentKind::Claude);
         assert!(wait_until(window, |window| shows(window, "chat-agent")));
         click(window, "chat-agent");
-        press(window, "down down enter");
+        press(window, "down enter");
         wait_for_panes(
             window,
             &view,

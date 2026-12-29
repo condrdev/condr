@@ -235,7 +235,9 @@ fn an_edit_that_ends_processes_asks_first() {
     let message = sent(&received).pop().unwrap();
     assert!(!message.end_others);
     refuse(window, &view, &message, failure);
-    window.simulate_keystrokes("enter");
+    // Cancel has the focus.
+    press_key(window, "tab");
+    press_key(window, "enter");
     draw(window);
     let message = sent(&received).pop().unwrap();
     assert!(message.end_others);

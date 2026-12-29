@@ -310,8 +310,7 @@ impl Condr {
                                             cx,
                                         )
                                     }),
-                            )
-                            .takes_enter(),
+                            ),
                     )
                     .on_ok(move |_, window, cx| {
                         // A forward bound closes it.

@@ -73,6 +73,11 @@ menu:
       zh-TW: 全選
       ja: すべてを選択
   window:
+    title:
+      en: Window
+      zh-CN: 窗口
+      zh-TW: 視窗
+      ja: ウィンドウ
     minimize:
       en: Minimize
       zh-CN: 最小化

@@ -1194,7 +1194,9 @@ fn files_view_creates_renames_and_deletes_entries() {
         root.join("notes/taken.md").exists(),
         "nothing goes before the answer"
     );
-    window.simulate_keystrokes("enter");
+    // Cancel has the focus.
+    press_key(window, "tab");
+    press_key(window, "enter");
     assert!(wait_until(window, |window| {
         window.update(|window, cx| _ = window.draw(cx));
         !root.join("notes/taken.md").exists()
