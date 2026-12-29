@@ -1062,7 +1062,10 @@ fn a_tab_strip_wider_than_its_slot_scrolls_and_keeps_open_in_in_place() {
 fn closing_a_pane_with_a_running_agent_asks_first() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
-    cx.update(gpui_kit::init);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        super::super::super::startup::bind_keys(cx);
+    });
     let (view, window, _server) = connected_condr(&mut cx);
     window.update(|_, cx| {
         view.update(cx, |this, _| {
@@ -1150,8 +1153,9 @@ fn closing_a_pane_with_a_running_agent_asks_first() {
         window.update(|window, cx| window.has_active_dialog(cx)),
         "closing a Pane with a running agent must ask first"
     );
-    window.update(|window, cx| window.close_dialog(cx));
-    window.run_until_parked();
+    // Cancel has the focus, so Enter is Cancel.
+    press_key(window, "enter");
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
     assert_eq!(pane_count(window), 2, "cancelling keeps the Pane");
 
     set_agent(window, None);

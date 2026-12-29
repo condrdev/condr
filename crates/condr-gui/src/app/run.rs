@@ -360,14 +360,18 @@ impl Condr {
         let owner = cx.weak_entity();
         let entry = Rc::new(entry);
         window.defer(cx, move |window, cx| {
-            window.open_alert(cx, move |alert, _, cx| {
+            let buttons = AlertButtons {
+                ok: t!("dialogs.worktree.run").into(),
+                ok_variant: ButtonVariant::Primary,
+                cancel: t!("dialogs.cancel").into(),
+            };
+            window.open_alert(cx, buttons, move |alert, _, cx| {
                 let (owner, entry) = (owner.clone(), entry.clone());
                 let command = div()
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_size(cx.theme().mono_font_size)
                     .child(entry.runs.clone());
                 alert
-                    .confirm()
                     .title(t!("run.approve_title", name = entry.name.clone()))
                     .description(
                         v_flex()
@@ -375,8 +379,6 @@ impl Condr {
                             .child(command)
                             .child(t!("dialogs.worktree.run_remembered")),
                     )
-                    .ok_text(t!("dialogs.worktree.run"))
-                    .cancel_text(t!("dialogs.cancel"))
                     .on_ok(move |_, window, cx| {
                         let _ = owner.update(cx, |this, cx| {
                             this.send_run(key, workspace_id, &entry, true, restart, window, cx);
@@ -401,11 +403,15 @@ impl Condr {
         let entry = Rc::new(entry);
         let quiet = Rc::new(Cell::new(false));
         window.defer(cx, move |window, cx| {
-            window.open_alert(cx, move |alert, _, _| {
+            let buttons = AlertButtons {
+                ok: t!("run.running.stop_and_rerun").into(),
+                ok_variant: ButtonVariant::Primary,
+                cancel: t!("dialogs.cancel").into(),
+            };
+            window.open_alert(cx, buttons, move |alert, _, _| {
                 let (owner, entry, ok_quiet) = (owner.clone(), entry.clone(), quiet.clone());
                 let toggle = quiet.clone();
                 alert
-                    .confirm()
                     .title(t!("run.running.title", name = entry.name.clone()))
                     .description(
                         v_flex()
@@ -423,8 +429,6 @@ impl Condr {
                                     }),
                             ),
                     )
-                    .ok_text(t!("run.running.stop_and_rerun"))
-                    .cancel_text(t!("dialogs.cancel"))
                     .on_ok(move |_, window, cx| {
                         let quiet = ok_quiet.get();
                         let _ = owner.update(cx, |this, cx| {

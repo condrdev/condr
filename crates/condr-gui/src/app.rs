@@ -115,7 +115,7 @@ fn viewer_is(session: Option<&Session>, pane_id: PaneId, kind: ViewerKind) -> bo
         .is_some_and(|viewer| viewer.kind() == kind)
 }
 use crate::fonts::{ByUse, FontUse};
-use crate::widgets::dialogs::ModalDialogs as _;
+use crate::widgets::dialogs::{AlertButtons, DialogButtons as _, ModalDialogs as _};
 use condr_client::{DeviceKey, TcpEndpoint};
 use condr_host::{ClientConnection, ConnectionCancellation, Endpoint};
 use connection::*;

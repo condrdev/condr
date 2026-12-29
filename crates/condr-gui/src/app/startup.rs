@@ -41,6 +41,7 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
     cx.bind_keys(super::directory_browser::key_bindings());
     cx.bind_keys(crate::widgets::chooser::key_bindings());
+    cx.bind_keys(crate::widgets::dialogs::key_bindings());
     cx.bind_keys(super::search::key_bindings());
     cx.bind_keys(super::past_conversations::key_bindings());
     cx.bind_keys(super::git_graph::key_bindings());

@@ -6,6 +6,7 @@ mod chat;
 mod connection;
 mod connection_lifecycle;
 mod device_details;
+mod dialogs;
 mod dock;
 mod experts;
 mod files;
@@ -511,6 +512,20 @@ fn submit_new_worktree(window: &mut VisualTestContext, view: &Entity<Condr>, bra
         .debug_bounds("dialog-primary-action")
         .expect("New Worktree renders Create");
     window.simulate_click(create.center(), Modifiers::default());
+}
+
+/// Presses `key` as a person does, down and up: a focused button is pressed as it comes up.
+fn press_key(window: &mut VisualTestContext, key: &'static str) {
+    use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
+    let keystroke = Keystroke::parse(key).unwrap();
+    window.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    window.simulate_event(KeyUpEvent { keystroke });
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
 }
 
 fn confirm_alert_dialog(window: &mut VisualTestContext) {

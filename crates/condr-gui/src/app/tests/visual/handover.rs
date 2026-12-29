@@ -281,7 +281,9 @@ fn what_would_end_with_the_old_side_is_asked_about() {
 
         go_on(window, pane);
         one_handover(&sent, to_chat, false).answer(window, &view, others());
-        press(window, "enter");
+        // Cancel has the focus; the other button ends them.
+        press_key(window, "tab");
+        press_key(window, "enter");
         one_handover(&sent, to_chat, true).answer(window, &view, Ok(HandoverProgress::Done));
     }
 }

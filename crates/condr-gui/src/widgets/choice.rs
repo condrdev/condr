@@ -1,10 +1,11 @@
 //! A dialog that must be answered by one of its buttons: unsaved text is never dropped by a
 //! click beside it or Escape.
 
-use super::dialogs::ModalDialogs as _;
+use super::dialogs::{DialogButtons as _, ModalDialogs as _};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::Rc;
 
@@ -46,7 +47,8 @@ impl<T: 'static> Choice<T> {
     }
 }
 
-/// Opens the dialog with `choices`, each run on `owner` once the dialog has closed.
+/// Opens the dialog with `choices`, each run on `owner` once the dialog has closed. The focus
+/// starts on the first that is not "discard", so Enter alone never drops what was written.
 pub(crate) fn open_choice<T: 'static>(
     owner: WeakEntity<T>,
     title: String,
@@ -57,6 +59,11 @@ pub(crate) fn open_choice<T: 'static>(
 ) {
     let choices = Rc::new(choices);
     window.defer(cx, move |window, cx| {
+        let start_focus = cx.focus_handle();
+        let start = choices
+            .iter()
+            .position(|choice| choice.enabled && choice.id != "discard");
+        let focus = start_focus.clone();
         window.open_modal(cx, move |dialog, _, _| {
             let mut footer = DialogFooter::new();
             for (index, choice) in choices.iter().enumerate() {
@@ -67,6 +74,7 @@ pub(crate) fn open_choice<T: 'static>(
                     .debug_selector(move || format!("file-choice-{id}"))
                     .label(choice.label.clone())
                     .disabled(!choice.enabled)
+                    .when(start == Some(index), |this| this.track_focus(&focus))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
                         let _ = owner.update(cx, |this, cx| act(this, window, cx));
@@ -91,7 +99,13 @@ pub(crate) fn open_choice<T: 'static>(
                             .child(description.clone()),
                     )
                 })
-                .footer(footer)
+                .footer(footer.takes_enter())
+                // Only a choice closes it: Enter with the focus on no button would leave the
+                // question unanswered.
+                .on_ok(|_, _, _| false)
         });
+        if start.is_some() {
+            start_focus.focus(window, cx);
+        }
     });
 }

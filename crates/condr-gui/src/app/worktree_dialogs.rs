@@ -156,7 +156,8 @@ impl Condr {
                                             );
                                         });
                                     }),
-                            ),
+                            )
+                            .takes_enter(),
                     )
             });
         });

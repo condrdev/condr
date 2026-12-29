@@ -462,7 +462,7 @@ fn open_add_device_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mu
             None => dialog.footer(chooser_footer(cx)),
             // The palette's rows are its actions; Esc goes back.
             Some(AddDeviceWay::Ssh) => dialog,
-            Some(_) => dialog.footer(pair_footer(owner.clone(), &state.pair)),
+            Some(_) => dialog.footer(pair_footer(owner.clone(), &state.pair).takes_enter()),
         };
         dialog
             .title(title)

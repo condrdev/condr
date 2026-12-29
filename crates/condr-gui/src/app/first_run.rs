@@ -15,7 +15,7 @@ pub(super) use skill::state_word as skill_state_word;
 
 use super::settings::SettingsView;
 use super::*;
-use crate::widgets::dialogs::ModalDialogs as _;
+use crate::widgets::dialogs::{DialogButtons as _, ModalDialogs as _};
 use condr_core::agent_skill::SkillAction;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -390,7 +390,7 @@ fn open_first_run_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mut
                             ),
                     ),
             )
-            .footer(footer(&owner, step, cx))
+            .footer(footer(&owner, step, cx).takes_enter())
             .on_ok(move |_, window, cx| {
                 ok.update(cx, |this, cx| this.confirm_first_run(window, cx))
                     .unwrap_or(true)
