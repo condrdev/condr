@@ -1,3 +1,4 @@
+mod agent_menu;
 mod agents;
 mod back_forward;
 mod changes;

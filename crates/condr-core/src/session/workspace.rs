@@ -329,17 +329,29 @@ impl Session {
     }
 
     pub fn pin_pane(&mut self, pane_id: PaneId, pinned: bool) -> bool {
-        let Some(pane) = self
-            .workspaces
-            .iter_mut()
-            .flat_map(|workspace| &mut workspace.tabs)
-            .flat_map(|tab| &mut tab.layout.panes)
-            .find(|pane| pane.id == pane_id)
-        else {
+        let Some(pane) = self.pane_mut(pane_id) else {
             return false;
         };
         pane.pinned = pinned;
         true
+    }
+
+    /// A blank name gives the Pane its program's title back (ADR 0118).
+    pub fn rename_pane(&mut self, pane_id: PaneId, name: &str) -> bool {
+        let Some(pane) = self.pane_mut(pane_id) else {
+            return false;
+        };
+        let name = name.trim();
+        pane.name = (!name.is_empty()).then(|| name.to_owned());
+        true
+    }
+
+    fn pane_mut(&mut self, pane_id: PaneId) -> Option<&mut Pane> {
+        self.workspaces
+            .iter_mut()
+            .flat_map(|workspace| &mut workspace.tabs)
+            .flat_map(|tab| &mut tab.layout.panes)
+            .find(|pane| pane.id == pane_id)
     }
 
     pub fn move_tab(&mut self, tab_id: TabId, target_ix: usize) -> bool {

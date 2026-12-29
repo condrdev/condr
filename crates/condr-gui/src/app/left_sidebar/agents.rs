@@ -394,9 +394,7 @@ impl Condr {
             let kind = agent.kind.label();
             let title = connection
                 .model
-                .terminal_titles()
-                .get(&pane_id)
-                .cloned()
+                .given_title(pane_id)
                 .unwrap_or_else(|| kind.to_owned());
             let pane = pane_id.as_u64();
             let row_owner = owner.clone();
@@ -431,13 +429,7 @@ impl Condr {
                         && self.terminal_input.target == Some((key, pane_id)),
                 )
                 .disable(!connection.can_mutate())
-                .context_menu(agent_menu(
-                    owner.clone(),
-                    key,
-                    pane_id,
-                    pinned,
-                    connection.can_mutate(),
-                ))
+                .context_menu(agent_menu(owner.clone(), connection, pane_id))
                 .on_click(move |_, window, cx| {
                     let _ =
                         row_owner.update(cx, |this, cx| this.select_pane(key, pane_id, window, cx));

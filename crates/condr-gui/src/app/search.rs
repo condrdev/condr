@@ -462,13 +462,11 @@ impl Condr {
                             continue;
                         };
                         let kind = agent.kind.label();
-                        // The Pane's title is what the agent is doing; its kind is the
-                        // fallback before a title arrives, as in the sidebar.
+                        // Its name or title, its kind before either is there, as in the
+                        // sidebar.
                         let title = connection
                             .model
-                            .terminal_titles()
-                            .get(&pane_id)
-                            .cloned()
+                            .given_title(pane_id)
                             .unwrap_or_else(|| kind.to_owned());
                         agents.push((
                             left_sidebar::urgency(status),

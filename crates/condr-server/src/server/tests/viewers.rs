@@ -54,6 +54,75 @@ fn a_client_can_acknowledge_attention_while_terminal_is_closing() {
     thread.join().unwrap().unwrap();
 }
 
+/// A mark holds against the look of the Client that made it, which may have the Pane in
+/// front of it, until that Client says it is read; anyone else's look reads it, and only a
+/// finished Agent takes one (ADR 0118).
+#[test]
+fn a_done_marked_unread_is_read_by_another_client_or_by_saying_so() {
+    let (handle, endpoint, thread) = start();
+    let mut marker = ClientConnection::connect(&endpoint, "desktop").unwrap();
+    let mut phone = ClientConnection::connect(&endpoint, "phone").unwrap();
+    let pane_id = PaneId::from_u64(3);
+    let agent = |state| condr_core::AgentSnapshot {
+        session_id: None,
+        kind: condr_core::AgentKind::Codex,
+        state,
+        detail: None,
+    };
+    let set = |state| {
+        let mut server = handle.state.lock().unwrap();
+        server.agents.insert(pane_id, agent(state));
+    };
+    let unseen = || handle.state.lock().unwrap().agent_unseen.contains(&pane_id);
+    let mark = |client: &mut ClientConnection, unread| {
+        let request = condr_core::protocol::AgentUnread { pane_id, unread };
+        client
+            .agent(condr_core::protocol::AgentRequest::SetAgentUnread(request))
+            .unwrap()
+            .map(|_| ())
+    };
+    let look = |client: &mut ClientConnection| {
+        client.looking(Some(pane_id)).unwrap();
+        // Answered on the same loop, so the Server has read what came before it.
+        let _ = client.read_pane(pane_id, 1).unwrap();
+    };
+
+    set(condr_core::AgentState::Working);
+    assert_eq!(
+        mark(&mut marker, true).unwrap_err().kind,
+        condr_core::protocol::kind::INVALID_AGENT_STATE
+    );
+    set(condr_core::AgentState::Done);
+    look(&mut marker);
+    mark(&mut marker, true).unwrap();
+    look(&mut marker);
+    assert!(unseen(), "its own look, which it may never have left");
+    mark(&mut marker, false).unwrap();
+    assert!(!unseen());
+
+    mark(&mut marker, true).unwrap();
+    look(&mut phone);
+    assert!(!unseen(), "read on another Client");
+    // Nothing of the mark is left to hold a later Done.
+    handle.state.lock().unwrap().set_agent_unseen(pane_id, true);
+    look(&mut marker);
+    assert!(!unseen());
+
+    // The mark outlives its connection, whose next look is a new one.
+    mark(&mut marker, true).unwrap();
+    drop(marker);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !handle.state.lock().unwrap().marked_unread.is_empty() {
+        assert!(Instant::now() < deadline, "the mark's maker is let go");
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(unseen());
+
+    handle.stop();
+    drop(phone);
+    thread.join().unwrap().unwrap();
+}
+
 /// A Pane that closes or exits races what the Client is still sending it: its focus
 /// bookkeeping, the pointer over it, the release of the key that ended it. The event saying
 /// so has not reached the Client yet, so none of that is an error to show; `SendInput`,

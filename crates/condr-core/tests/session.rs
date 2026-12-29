@@ -227,6 +227,7 @@ fn pinned_workspaces_come_first_and_keep_their_own_order() {
 
     let pane = session.workspace(d).unwrap().tabs()[0].panes()[0].id();
     assert!(session.pin_pane(pane, true));
+    assert!(session.rename_pane(pane, " review "));
     let restored = Session::restore(
         SessionSnapshot::from_bytes(&session.snapshot().to_bytes().unwrap()).unwrap(),
     )
@@ -235,6 +236,12 @@ fn pinned_workspaces_come_first_and_keep_their_own_order() {
     assert!(restored.workspace(c).unwrap().pinned());
     assert!(restored.pane(pane).unwrap().pinned());
     assert!(!session.pin_workspace(WorkspaceId::from_u64(u64::MAX), true));
+
+    // A Pane's name outlives a restart as its pin does, until it is cleared (ADR 0118).
+    assert_eq!(restored.pane(pane).unwrap().name(), Some("review"));
+    assert!(session.rename_pane(pane, " "));
+    assert_eq!(session.pane(pane).unwrap().name(), None);
+    assert!(!session.rename_pane(condr_core::PaneId::from_u64(u64::MAX), "review"));
 }
 
 #[test]

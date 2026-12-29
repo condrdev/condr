@@ -52,3 +52,11 @@ pub struct AgentHooks {
 pub struct AgentSkill {
     pub action: SkillAction,
 }
+
+/// Marks a finished Agent unread, or read again. The connection that marked it reads it only
+/// by saying so, since it may have the Pane in front of it (ADR 0118).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AgentUnread {
+    pub pane_id: PaneId,
+    pub unread: bool,
+}

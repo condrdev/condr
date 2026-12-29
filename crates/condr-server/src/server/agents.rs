@@ -978,6 +978,7 @@ impl RuntimeState {
     /// The connection closed: its wait goes, answered into the closed connection rather
     /// than dropped as if forgotten.
     pub(super) fn agent_connection_closed(&mut self, client_id: u64) {
+        self.marked_unread.retain(|_, marker| *marker != client_id);
         if let Some((_, respond)) = self.agent_control.waiters.remove(&client_id) {
             respond.fail(Failure::new(
                 kind::AGENT_NOT_RUNNING,
@@ -991,6 +992,7 @@ impl RuntimeState {
     pub(super) fn agent_pane_closed(&mut self, pane_id: PaneId) {
         self.agents.remove(&pane_id);
         self.agent_unseen.remove(&pane_id);
+        self.marked_unread.remove(&pane_id);
         self.forget_agent_control(pane_id);
     }
 
@@ -1086,6 +1088,10 @@ pub(super) fn serve(requester: &Requester, call: AgentCall) -> bool {
         }
         AgentCall::ListAgents((), respond) => {
             let result = admitted(state, lifecycle, *client_id).map(|state| state.list_agents());
+            respond.answer(result)
+        }
+        AgentCall::SetAgentUnread(request, respond) => {
+            let result = state.lock().or_abort().mark_unread(*client_id, request);
             respond.answer(result)
         }
         AgentCall::PromptAgent(request, respond) => match admitted(state, lifecycle, *client_id) {

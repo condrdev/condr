@@ -38,6 +38,8 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         self.tasks.form = None;
+        // A click on its card reads it, wherever it was in front (ADR 0118).
+        self.terminal_input.kept_unread = None;
         let Some(connection) = self.connection(key) else {
             return;
         };
@@ -461,7 +463,7 @@ impl Condr {
             (Some(facts), Some(_), _) => facts.title.clone(),
             (_, _, Some((_, title, _))) => title.clone(),
             _ => connection
-                .and_then(|connection| connection.model.terminal_titles().get(&pane).cloned())
+                .and_then(|connection| connection.model.given_title(pane))
                 .unwrap_or_default(),
         };
         let place = match (&facts, &task_card) {

@@ -223,6 +223,10 @@ fn workspace_and_tab_commands_drive_a_live_server() {
     // Panes: split the Tab's Pane in the background, type into the new one, read it back.
     let root_pane = created["root_pane"]["pane_id"].as_u64().unwrap();
     let root_pane_arg = root_pane.to_string();
+    // A name stays beside the program's own title, and an empty one goes (ADR 0118).
+    let rename = |name| ok(&endpoint_path, &["pane", "rename", &root_pane_arg, name]);
+    assert_eq!(rename("review")["pane"]["name"], "review");
+    assert!(rename("")["pane"].get("name").is_none());
     let split = ok(
         &endpoint_path,
         &["pane", "split", &root_pane_arg, "--direction", "right"],

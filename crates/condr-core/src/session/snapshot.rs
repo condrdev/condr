@@ -40,6 +40,7 @@ pub(crate) struct PaneSnapshot {
     pub(crate) id: PaneId,
     pub(crate) content: crate::PaneContent,
     pub(crate) pinned: bool,
+    pub(crate) name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -150,6 +151,7 @@ impl Session {
                                     id: pane.id,
                                     content: pane.content.clone(),
                                     pinned: pane.pinned,
+                                    name: pane.name.clone(),
                                 })
                                 .collect(),
                             focused_pane: tab.layout.focused_pane,
@@ -182,6 +184,7 @@ impl Session {
                                 id: pane.id,
                                 content: pane.content,
                                 pinned: pane.pinned,
+                                name: pane.name,
                             })
                             .collect(),
                         focused_pane: tab.focused_pane,

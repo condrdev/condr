@@ -674,7 +674,7 @@ impl Companion {
                                     let agent = model.agents().get(&pane_id);
                                     let kind = agent.map_or(chat.agent, |agent| agent.kind);
                                     let label = || kind.label().to_owned();
-                                    Some(chat.title.clone().unwrap_or_else(label))
+                                    Some(model.given_title(pane_id).unwrap_or_else(label))
                                 }
                                 None => model.pane_title(pane_id),
                             },

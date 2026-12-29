@@ -74,6 +74,8 @@ pub(crate) enum PaneCommand {
         #[arg(long)]
         off: bool,
     },
+    /// Name a Pane; an empty name gives it its program's title back
+    Rename { pane_id: u64, label: String },
     /// Close a Pane and stop its terminal; the last Pane closes its Tab
     Close { pane_id: u64 },
     /// Print the last rows of a Pane's terminal as plain text, scrollback included
@@ -170,6 +172,9 @@ pub(super) struct PaneInfo {
     pub(super) pinned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) cwd: Option<PathBuf>,
+    /// What the person calls it, which the GUI shows in place of `title` (ADR 0118).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) title: Option<String>,
     pub(super) exited: bool,
@@ -219,6 +224,7 @@ pub(super) fn pane_info(
         zoomed: overview.zoomed_panes.contains(&pane_id),
         pinned: pane.is_some_and(Pane::pinned),
         cwd: pane.and_then(Pane::cwd).map(Path::to_path_buf),
+        name: pane.and_then(Pane::name).map(str::to_owned),
         title: match pane.and_then(Pane::chat) {
             Some(chat) => chat.title.clone(),
             None => terminal.and_then(|terminal| terminal.title.clone()),
@@ -561,6 +567,20 @@ fn pane(
                 })).collect::<Vec<_>>(),
                 "tree": tab.layout().map(layout_tree),
             }))
+        }
+        PaneCommand::Rename { pane_id, label } => {
+            find_pane(&client.session()?, pane_id)?;
+            let pane_id = PaneId::from_u64(pane_id);
+            apply(
+                client,
+                LayoutCommand::RenamePane {
+                    pane_id,
+                    name: label,
+                },
+            )?;
+            let session = client.session()?;
+            let (workspace, tab) = find_pane(&session, pane_id.as_u64())?;
+            Ok(json!({ "pane": pane_info(client, workspace, tab, pane_id) }))
         }
         PaneCommand::Close { pane_id } => {
             find_pane(&client.session()?, pane_id)?;

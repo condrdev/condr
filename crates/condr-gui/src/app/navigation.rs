@@ -77,10 +77,28 @@ impl Condr {
         self.close_windows_without_units(key, cx);
     }
 
-    /// The user selected this Pane: a Done it shows is seen.
+    /// The user selected this Pane: a Done it shows is seen, unless it was marked unread
+    /// here and nothing else was looked at since (ADR 0118).
     pub(super) fn mark_pane_seen(&mut self, key: ConnectionKey, pane_id: PaneId) {
+        if self.terminal_input.kept_unread == Some((key, pane_id)) {
+            return;
+        }
+        self.terminal_input.kept_unread = None;
         if let Some(connection) = self.connection_mut(key) {
             connection.model.mark_seen(pane_id);
+            connection.agents.read(&mut connection.outbox, pane_id);
+        }
+    }
+
+    /// Marks a finished Agent unread; the Server's event shows it (ADR 0118).
+    pub(super) fn mark_agent_unread(&mut self, key: ConnectionKey, pane_id: PaneId) {
+        if self.terminal_input.target == Some((key, pane_id)) {
+            self.terminal_input.kept_unread = Some((key, pane_id));
+        }
+        if let Some(connection) = self.connection_mut(key) {
+            connection
+                .agents
+                .mark_unread(&mut connection.outbox, pane_id);
         }
     }
 
@@ -200,6 +218,8 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Choosing its row reads even the Pane in front (ADR 0118).
+        self.terminal_input.kept_unread = None;
         self.select_pane_as(key, pane_id, true, window, cx)
     }
 
@@ -660,21 +680,43 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.confirm_close_on(
+            key,
+            LayoutCommand::ClosePane { pane_id },
+            self.only_pane_of_workspace(key, pane_id),
+            window,
+            cx,
+        );
+    }
+
+    /// `close_pane_on` from an Agent's menu, which asks about the Agent and names no Pane
+    /// (ADR 0118). An Agent's Pane has no unsaved text to ask about first.
+    pub(super) fn close_agent_on(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let command = LayoutCommand::ClosePane { pane_id };
+        let prompt = if self.only_pane_of_workspace(key, pane_id) {
+            Some(close_workspace_prompt())
+        } else {
+            self.agents_closed_by(key, &command)
+                .map(|(_, description)| (t!("navigation.close_agent.title"), description))
+        };
+        self.close_after(key, command, prompt, window, cx);
+    }
+
+    fn only_pane_of_workspace(&self, key: ConnectionKey, pane_id: PaneId) -> bool {
         let session = self.connection(key).and_then(ServerConnection::session);
-        let closes_workspace = session.is_some_and(|session| {
+        session.is_some_and(|session| {
             session.workspaces().iter().any(|workspace| {
                 workspace.tabs().len() == 1
                     && workspace.tabs()[0].panes().len() == 1
                     && workspace.tabs()[0].panes()[0].id() == pane_id
             })
-        });
-        self.confirm_close_on(
-            key,
-            LayoutCommand::ClosePane { pane_id },
-            closes_workspace,
-            window,
-            cx,
-        );
+        })
     }
 
     pub(super) fn close_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -766,13 +808,22 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let prompt = if closes_workspace {
-            Some((
-                t!("navigation.close_workspace.title"),
-                t!("navigation.close_workspace.description").into_owned(),
-            ))
+            Some(close_workspace_prompt())
         } else {
             self.agents_closed_by(key, &command)
         };
+        self.close_after(key, command, prompt, window, cx);
+    }
+
+    /// Closes at once, or once `prompt`, a title and a description, is confirmed.
+    fn close_after(
+        &mut self,
+        key: ConnectionKey,
+        command: LayoutCommand,
+        prompt: Option<(Cow<'static, str>, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((title, description)) = prompt else {
             self.send_layout_to(key, command);
             return;
@@ -828,4 +879,11 @@ impl Condr {
         };
         Some((title, description.into_owned()))
     }
+}
+
+fn close_workspace_prompt() -> (Cow<'static, str>, String) {
+    (
+        t!("navigation.close_workspace.title"),
+        t!("navigation.close_workspace.description").into_owned(),
+    )
 }

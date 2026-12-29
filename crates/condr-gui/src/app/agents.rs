@@ -10,10 +10,12 @@ use condr_client::AgentChange;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::agent_hooks::{HooksAction, HooksReport};
 use condr_core::agent_skill::{SkillAction, SkillReport};
-use condr_core::protocol::{AgentHooks, AgentRequest, AgentResponse, AgentSkill, Failure, kind};
+use condr_core::protocol::{
+    AgentHooks, AgentRequest, AgentResponse, AgentSkill, AgentUnread, Failure, kind,
+};
 use condr_core::{AgentKind, AgentSnapshot, PaneId};
 use gpui_kit::Context;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// What an Agent Call still owed an answer was for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +27,8 @@ pub(in crate::app) enum AgentPurpose {
     /// Install from the Start half, whose failure is a toast there (ADR 0020).
     InstallHooks,
     Skill,
+    /// Mark as Unread on this Pane's Agent (ADR 0118).
+    Unread(PaneId),
 }
 
 #[derive(Default)]
@@ -49,6 +53,9 @@ pub(in crate::app) struct DeviceAgents {
     /// The Server refused the Skill: it predates it, so nothing shows it. Asked again on
     /// the next connection.
     pub(in crate::app) skill_unsupported: bool,
+    /// The Panes marked unread here, which the Server takes as read only once this Client
+    /// says so (ADR 0118).
+    marked_unread: HashSet<PaneId>,
 }
 
 /// What an Agent Call's answer means beyond the state `DeviceAgents` keeps.
@@ -62,6 +69,8 @@ pub(in crate::app) enum AgentAnswer {
     AvailableFailed(String),
     /// Installing hooks from a Task's Start failed: the toast says why.
     InstallFailed(String),
+    /// This Pane's Agent was not marked unread: the toast says why.
+    UnreadFailed(PaneId, String),
 }
 
 /// A fully supported Agent (ADR 0035) whose CLI takes the prompt it starts on.
@@ -105,6 +114,36 @@ impl DeviceAgents {
             AgentRequest::AgentSkill(AgentSkill { action }),
             AgentPurpose::Skill,
         )
+    }
+
+    /// Marks the Pane's finished Agent unread (ADR 0118).
+    pub(in crate::app) fn mark_unread(&mut self, outbox: &mut Outbox, pane_id: PaneId) {
+        let unread = AgentUnread {
+            pane_id,
+            unread: true,
+        };
+        if self.send(
+            outbox,
+            AgentRequest::SetAgentUnread(unread),
+            AgentPurpose::Unread(pane_id),
+        ) {
+            self.marked_unread.insert(pane_id);
+        }
+    }
+
+    /// The person looked at the Pane: a mark made here goes.
+    pub(in crate::app) fn read(&mut self, outbox: &mut Outbox, pane_id: PaneId) {
+        if self.marked_unread.remove(&pane_id) {
+            let read = AgentUnread {
+                pane_id,
+                unread: false,
+            };
+            self.send(
+                outbox,
+                AgentRequest::SetAgentUnread(read),
+                AgentPurpose::Unread(pane_id),
+            );
+        }
     }
 
     /// Asks how every agent's hooks stand.
@@ -191,6 +230,10 @@ impl DeviceAgents {
             // Installed from a Task's Start, which has no place for it but a toast.
             Err(failure) if purpose == Some(AgentPurpose::InstallHooks) => {
                 return AgentAnswer::InstallFailed(failure.message);
+            }
+            Err(failure) if let Some(AgentPurpose::Unread(pane_id)) = purpose => {
+                self.marked_unread.remove(&pane_id);
+                return AgentAnswer::UnreadFailed(pane_id, failure.message);
             }
             Ok(AgentResponse::AgentSkill(report)) => {
                 self.skill = Some(report);
@@ -346,6 +389,13 @@ impl Condr {
             AgentAnswer::Unchanged => return false,
             AgentAnswer::Changed => {}
             AgentAnswer::AvailableFailed(error) => self.report_error(error, cx),
+            AgentAnswer::UnreadFailed(pane_id, error) => {
+                let slot = (self.connections[index].key, pane_id);
+                if self.terminal_input.kept_unread == Some(slot) {
+                    self.terminal_input.kept_unread = None;
+                }
+                self.report_error(error, cx);
+            }
             AgentAnswer::InstallFailed(error) => self.report_error(
                 rust_i18n::t!("tasks.start.install_failed", error = error),
                 cx,

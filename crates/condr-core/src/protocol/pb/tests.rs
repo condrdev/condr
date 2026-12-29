@@ -1615,6 +1615,10 @@ fn viewer_and_cross_tab_layout_commands_round_trip() {
             pane_id: crate::PaneId::from_u64(11),
             pinned: false,
         },
+        LayoutCommand::RenamePane {
+            pane_id: crate::PaneId::from_u64(12),
+            name: "review".into(),
+        },
         LayoutCommand::MoveWorkspace {
             workspace_id,
             target_index: 2,

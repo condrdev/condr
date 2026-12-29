@@ -32,6 +32,12 @@ navigation:
       zh-CN: '当前有 %{count} 个 Agent 正在运行，关闭后会被停止。'
       zh-TW: '有 %{count} 個 Agent 正在執行，關閉後將會停止。'
       ja: '%{count}件のAgentが実行中です。閉じると停止します。'
+  close_agent:
+    title:
+      en: Close Agent?
+      zh-CN: 关闭 Agent？
+      zh-TW: 關閉 Agent？
+      ja: Agentを閉じますか？
   close_tab:
     title:
       en: Close Tab?

@@ -420,6 +420,12 @@ pub enum LayoutCommand {
         pane_id: PaneId,
         pinned: bool,
     },
+    /// What the person calls it, in place of its program's title; blank gives the title
+    /// back (ADR 0118).
+    RenamePane {
+        pane_id: PaneId,
+        name: String,
+    },
     MoveTab {
         tab_id: TabId,
         target_index: u32,
@@ -912,8 +918,8 @@ pub enum SessionEvent {
         attention: bool,
     },
     /// Whether the Pane's `Done` still waits for a Client to look at it (ADR 0052): set
-    /// when it arrives while no Client has the Pane focused, cleared when one focuses it
-    /// or the Agent moves on.
+    /// when it arrives while no Client has the Pane focused or a person marks it unread
+    /// (ADR 0118), cleared when one focuses it or the Agent moves on.
     AgentUnseenChanged {
         pane_id: PaneId,
         unseen: bool,

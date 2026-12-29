@@ -59,6 +59,9 @@ pub(super) struct TerminalInputState {
     pub(super) mouse_motion: Option<ReportedTerminalMouseMotion>,
     pub(super) focused: Option<(ConnectionKey, PaneId)>,
     pub(super) reported_focus: Option<(ConnectionKey, PaneId)>,
+    /// The Pane marked unread while it was in front, which stays so until another one is
+    /// looked at or its row is clicked (ADR 0118).
+    pub(super) kept_unread: Option<(ConnectionKey, PaneId)>,
     /// Only releases for key presses actually sent to the current Pane may follow them.
     pub(super) forwarded_keys: HashMap<String, (ConnectionKey, PaneId, TerminalKey)>,
     pub(super) composition: Option<TerminalComposition>,
@@ -133,6 +136,7 @@ impl TerminalInputState {
         self.target = self.target.filter(|&(key, pane)| keep(key, pane));
         self.focused = self.focused.filter(|&(key, pane)| keep(key, pane));
         self.reported_focus = self.reported_focus.filter(|&(key, pane)| keep(key, pane));
+        self.kept_unread = self.kept_unread.filter(|&(key, pane)| keep(key, pane));
         self.selection = self
             .selection
             .filter(|value| keep(value.connection_key, value.pane_id));

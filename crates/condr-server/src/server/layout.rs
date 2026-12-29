@@ -155,6 +155,7 @@ pub(super) fn external_layout_plan(
         | LayoutCommand::MoveWorkspace { .. }
         | LayoutCommand::PinWorkspace { .. }
         | LayoutCommand::PinPane { .. }
+        | LayoutCommand::RenamePane { .. }
         | LayoutCommand::MoveTab { .. }
         | LayoutCommand::SplitPane { .. }
         | LayoutCommand::FocusPane { .. }
@@ -498,6 +499,11 @@ pub(super) fn apply_layout_command(
                 return Err("unknown Workspace".into());
             }
         }
+        LayoutCommand::RenamePane { pane_id, name } => {
+            if !candidate.rename_pane(pane_id, &name) {
+                return Err("unknown Pane".into());
+            }
+        }
         LayoutCommand::PinPane { pane_id, pinned } => {
             if !candidate.pin_pane(pane_id, pinned) {
                 return Err("unknown Pane".into());
@@ -730,6 +736,7 @@ pub(super) fn layout_cwd_source(command: &LayoutCommand) -> Option<(PaneId, Opti
         | LayoutCommand::MoveWorkspace { .. }
         | LayoutCommand::PinWorkspace { .. }
         | LayoutCommand::PinPane { .. }
+        | LayoutCommand::RenamePane { .. }
         | LayoutCommand::MoveTab { .. }
         | LayoutCommand::FocusPane { .. }
         | LayoutCommand::FocusPaneDirection { .. }

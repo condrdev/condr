@@ -23,7 +23,7 @@ All commands below start with `condr`.
 | `pane split` | Open a sibling shell right or down, inheriting cwd. |
 | `pane focus`, `pane resize`, `pane swap`, `pane zoom` | Focus (by id also shows its Tab in every GUI), resize, exchange neighbors, or toggle full-Tab view. |
 | `pane move` | Detach a Pane and reattach it beside another Pane (`--to <id> --side left\|right\|up\|down`); this is how the split tree is reshaped. |
-| `pane close` | Stop and remove a Pane; the last Pane also closes its Tab. |
+| `pane rename`, `pane close` | Name a Pane (`""` restores its title), or stop and remove it; the last Pane also closes its Tab. |
 | `pane read` | Read recent terminal rows, including scrollback. |
 | `pane send-text`, `pane send-keys`, `pane run` | Type without Enter, send keys, or submit a shell command. |
 | `agent available`, `agent list` | Find supported agents on the Server's PATH; list running ones and pending launches, with names, Pane IDs, native `session_id`, and `chat` (`null` in a terminal). |

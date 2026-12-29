@@ -456,6 +456,7 @@ impl<S: ServerStream> ClientConnection<S> {
             Answer::WaitAgent { outcome, .. } => outcome.map(AgentResponse::WaitAgent),
             Answer::AgentHooks { outcome, .. } => outcome.map(AgentResponse::AgentHooks),
             Answer::AgentSkill { outcome, .. } => outcome.map(AgentResponse::AgentSkill),
+            Answer::SetAgentUnread { outcome, .. } => outcome.map(AgentResponse::SetAgentUnread),
             _ => unreachable!("a Call is answered as its own method"),
         })
     }

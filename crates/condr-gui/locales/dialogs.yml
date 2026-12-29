@@ -327,6 +327,11 @@ dialogs:
       zh-CN: 跳过 teardown 移除
       zh-TW: 略過 teardown 並移除
       ja: teardownを実行せずに削除
+  rename_agent:
+    en: Rename Agent
+    zh-CN: 重命名 Agent
+    zh-TW: 重新命名 Agent
+    ja: Agentの名前を変更
   rename_tab:
     en: Rename Tab
     zh-CN: 重命名 Tab

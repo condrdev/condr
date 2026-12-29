@@ -455,6 +455,7 @@ pub(super) fn agent(
         AgentResponse::StartAgent(agent)
         | AgentResponse::PromptAgent(agent)
         | AgentResponse::WaitAgent(agent) => Ok(json!({ "agent": agent_info(agent) })),
+        AgentResponse::SetAgentUnread(()) => unreachable!("the CLI marks nothing unread"),
         // The CLI never asks a Server for hooks or the Skill; it runs them locally.
         AgentResponse::AgentHooks(report) => {
             serde_json::to_value(report).map_err(|error| CliError::new("io", error.to_string()))

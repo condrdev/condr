@@ -558,9 +558,22 @@ impl Condr {
         // The Pane in front of the user is being looked at: its Done is seen.
         if let Some((focused_key, pane_id)) = self.terminal_input.focused
             && focused_key == key
-            && let Some(connection) = self.connection_mut(key)
         {
-            connection.model.mark_seen(pane_id);
+            self.mark_pane_seen(key, pane_id);
+        }
+        // The Server kept that it is unread, but not for whom: this Client's focus, reported
+        // next, would read it (ADR 0118).
+        if fresh_connection
+            && let Some((kept_key, pane_id)) = self.terminal_input.kept_unread
+            && kept_key == key
+        {
+            let unread = self
+                .connection(key)
+                .is_some_and(|connection| connection.model.agent_unseen().contains(&pane_id));
+            self.terminal_input.kept_unread = None;
+            if unread {
+                self.mark_agent_unread(key, pane_id);
+            }
         }
         if self
             .terminal_input

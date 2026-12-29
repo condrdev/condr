@@ -68,18 +68,14 @@ impl Condr {
             .workspace(card.workspace_id)?;
         let agent = connection.model.agents().get(&card.pane_id)?;
         let kind = agent.kind;
-        // Every Agent in a Task's Workspace carries the Task's title (ADR 0068).
-        let title = connection
-            .model
-            .workspace_task(card.workspace_id)
-            .map(|task| task.title.clone())
-            .or_else(|| {
-                connection
-                    .model
-                    .terminal_titles()
-                    .get(&card.pane_id)
-                    .cloned()
-            })
+        // Every Agent in a Task's Workspace carries the Task's title (ADR 0068), unless the
+        // person named it (ADR 0118).
+        let model = &connection.model;
+        let title = model
+            .pane_name(card.pane_id)
+            .map(str::to_owned)
+            .or_else(|| Some(model.workspace_task(card.workspace_id)?.title.clone()))
+            .or_else(|| model.given_title(card.pane_id))
             .unwrap_or_else(|| kind.label().to_owned());
         let git = connection.model.workspace_git().get(&card.workspace_id);
         let own = git.and_then(WorkspaceGitSnapshot::root_repository);

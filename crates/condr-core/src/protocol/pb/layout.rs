@@ -149,6 +149,10 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 workspace_id: workspace_id.as_u64(),
                 pinned: *pinned,
             }),
+            LayoutCommand::RenamePane { pane_id, name } => Command::RenamePane(super::RenamePane {
+                pane_id: pane_id.as_u64(),
+                name: name.clone(),
+            }),
             LayoutCommand::PinPane { pane_id, pinned } => Command::PinPane(super::PinPane {
                 pane_id: pane_id.as_u64(),
                 pinned: *pinned,
@@ -341,6 +345,10 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
             Command::PinWorkspace(pin) => Self::PinWorkspace {
                 workspace_id: workspace(pin.workspace_id),
                 pinned: pin.pinned,
+            },
+            Command::RenamePane(rename) => Self::RenamePane {
+                pane_id: pane(rename.pane_id),
+                name: rename.name,
             },
             Command::PinPane(pin) => Self::PinPane {
                 pane_id: pane(pin.pane_id),

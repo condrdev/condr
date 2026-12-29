@@ -38,8 +38,8 @@ pub(in crate::app) struct TextPrompt {
     pub(in crate::app) selected: Option<std::ops::Range<usize>>,
     /// Shown under the field as it opens: why the value it reopens with was refused.
     pub(in crate::app) error: Option<String>,
-    /// Shown under the field when the value is blank.
-    pub(in crate::app) empty: SharedString,
+    /// Shown under the field when the value is blank; `None` takes a blank one.
+    pub(in crate::app) empty: Option<SharedString>,
 }
 
 impl TextPrompt {
@@ -59,7 +59,7 @@ impl TextPrompt {
             browse: None,
             selected: None,
             error: None,
-            empty: t!("dialogs.enter_name").into(),
+            empty: Some(t!("dialogs.enter_name").into()),
         }
     }
 }
@@ -130,7 +130,7 @@ impl Condr {
                 placeholder: Some(t!("dialogs.absolute_path").into()),
                 trim: false,
                 browse: Some(key),
-                empty: t!("dialogs.enter_path").into(),
+                empty: Some(t!("dialogs.enter_path").into()),
                 ..TextPrompt::new(title, ok_text, String::new())
             },
             apply,
@@ -277,8 +277,10 @@ impl Condr {
             let input = input.clone();
             move |window: &mut Window, cx: &mut App| {
                 let value = input.read(cx).value().to_string();
-                let Some(value) = accepted_text_input(value, trim) else {
-                    return Err(empty.to_string());
+                let value = match (accepted_text_input(value, trim), &empty) {
+                    (Some(value), _) => value,
+                    (None, Some(empty)) => return Err(empty.to_string()),
+                    (None, None) => String::new(),
                 };
                 let value = match prefix {
                     Some(prefix) => {
@@ -401,6 +403,46 @@ impl Condr {
                 // Saving the Pane title an unnamed Tab shows unchanged would stop it following it.
                 if name != shown {
                     this.send_layout_to(key, LayoutCommand::RenameTab { tab_id, name });
+                }
+                Ok(())
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Names an Agent's Pane; a cleared field gives it back the title its placeholder shows
+    /// (ADR 0118).
+    pub(super) fn prompt_rename_agent_on(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(model) = self.connection(key).map(|connection| &connection.model) else {
+            return;
+        };
+        let Some(agent) = model.agents().get(&pane_id) else {
+            return;
+        };
+        let title = (model.terminal_titles().get(&pane_id).cloned())
+            .unwrap_or_else(|| agent.kind.label().to_owned());
+        let shown = (model.pane_name(pane_id)).map_or_else(|| title.clone(), str::to_owned);
+        self.prompt_text_input(
+            TextPrompt {
+                placeholder: Some(title.into()),
+                empty: None,
+                ..TextPrompt::new(
+                    t!("dialogs.rename_agent"),
+                    t!("dialogs.save"),
+                    shown.clone(),
+                )
+            },
+            move |this, name, _, _| {
+                // Saving the title it shows unchanged would stop it following the Agent.
+                if name != shown {
+                    this.send_layout_to(key, LayoutCommand::RenamePane { pane_id, name });
                 }
                 Ok(())
             },

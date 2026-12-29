@@ -72,6 +72,8 @@ message PaneSnapshot {
   }
   // Its Agent heads the Agents section's Pinned group while one runs here (ADR 0103).
   bool pinned = 9;
+  // What the person calls it, in place of its program's title (ADR 0118).
+  optional string name = 11;
 }
 
 // The little of a Chat the Session keeps (ADR 0115): the CLI has the conversation.

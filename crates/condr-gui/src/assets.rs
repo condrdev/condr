@@ -129,6 +129,8 @@ gpui_kit::assets::icon_assets!(
         // A pinned Workspace's mark, and Pin and Unpin in the sidebar's menus (ADR 0103).
         Pin,
         PinOff,
+        // An Agent's Mark as Unread (ADR 0118).
+        CircleDot,
         // A machine's load on its Device's card (ADR 0113).
         Cpu,
         MemoryStick,

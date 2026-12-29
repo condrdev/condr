@@ -621,7 +621,7 @@ fn agent_answer(outcome: Result<Response, Failure>) -> Option<ServerMessage> {
             | AgentResponse::WaitAgent(agent) => AgentReply::Ready(agent),
             AgentResponse::AgentHooks(report) => AgentReply::Hooks(report),
             // No 0.3.3 Client asks for it.
-            AgentResponse::AgentSkill(_) => return None,
+            AgentResponse::AgentSkill(_) | AgentResponse::SetAgentUnread(()) => return None,
         }),
         // A Respond answers only as its own method.
         Ok(_) => Err(Failure::internal()),
@@ -709,8 +709,10 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
         }
         // Nor Chats (ADR 0115).
         Request::Chat(_) => return None,
-        // A 0.3.3 Server has no Condr Skill (ADR 0105).
-        Request::Agent(AgentRequest::AgentSkill(_)) => return None,
+        // A 0.3.3 Server has no Condr Skill (ADR 0105) and marks nothing unread (ADR 0118).
+        Request::Agent(AgentRequest::AgentSkill(_) | AgentRequest::SetAgentUnread(_)) => {
+            return None;
+        }
         // It carries no request id: its reply answers the oldest Call it can.
         Request::Agent(command) => {
             return Some(ClientMessage::Agent {

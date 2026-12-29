@@ -612,6 +612,9 @@ struct RuntimeState {
     /// Panes whose Agent reported `Done` while nobody looked at them, until someone does or
     /// the Agent moves on (ADR 0052).
     agent_unseen: std::collections::HashSet<PaneId>,
+    /// The Client that marked each of these unread, whose own look does not read it: it may
+    /// have the Pane in front of it (ADR 0118).
+    marked_unread: std::collections::HashMap<PaneId, u64>,
     /// Each Workspace's repositories, never an empty list (ADR 0073).
     workspace_git: std::collections::HashMap<WorkspaceId, Vec<RepositoryGit>>,
     /// Owns Git refresh scheduling for filesystem and terminal activity; `None` until
@@ -861,6 +864,7 @@ impl RuntimeState {
             approvals: std::collections::HashSet::new(),
             scripts_directory: std::env::temp_dir().join("condr-scripts"),
             agent_unseen: std::collections::HashSet::new(),
+            marked_unread: std::collections::HashMap::new(),
             workspace_git: std::collections::HashMap::new(),
             git_watcher: None,
             worktree_root: load_worktree_root(config_path.as_deref()),

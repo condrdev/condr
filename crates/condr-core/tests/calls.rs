@@ -2196,6 +2196,20 @@ fn a_skill_call_answers_the_skill_it_reports_and_no_0_3_3_server_is_sent_one() {
     assert_eq!(compat::request(&sent_call), None);
 }
 
+#[test]
+fn an_agent_is_marked_unread_by_its_pane_and_no_0_3_3_server_is_asked_to() {
+    let unread = condr_core::protocol::AgentUnread {
+        pane_id: condr_core::PaneId::from_u64(5),
+        unread: true,
+    };
+    let sent_call = agent_call(9, AgentRequest::SetAgentUnread(unread));
+    let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone())) else {
+        panic!("a Call decodes as a Call");
+    };
+    assert_eq!(received, sent_call);
+    assert_eq!(compat::request(&sent_call), None);
+}
+
 fn rename(workspace: u64) -> LayoutCommand {
     LayoutCommand::RenameWorkspace {
         workspace_id: WorkspaceId::from_u64(workspace),

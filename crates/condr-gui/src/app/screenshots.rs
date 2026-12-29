@@ -11,7 +11,7 @@
 //! per state: the Workspace, a Pane's find bar, Search's pages, Connect Remote Device's chooser, Connect
 //! over SSH listing the configured hosts and filtered by what is typed, Pair a Device, Tasks mode with Tasks and with an
 //! Agent in every column and with columns folded, the same Agents in the sidebar's Agents
-//! section by Workspace, by state and in the tree's order, the Ports page empty, with forwards, for one Device, the right
+//! section by Workspace, by state and in the tree's order, an Agent's menu with its Rename and Close dialogs, the Ports page empty, with forwards, for one Device, the right
 //! sidebar's transfer strip, Git Graph on a repository with branches in dark and light and
 //! with a commit's Diff Pane beside it, Changes, Git History's commit files and a located
 //! file in Files, a Chat in each of its states (`chat`), the
@@ -1059,6 +1059,7 @@ fn agents(
         panes.push(pane_id);
     }
     let blocked = panes[1];
+    let done = panes[2];
     let idle = panes[3];
     wait(cx, "the Workspaces arrived", |app| {
         view.read(app).terminal(1, blocked).is_some()
@@ -1177,6 +1178,100 @@ fn agents(
         let session = view.read(app).connection(1).unwrap().session().unwrap();
         !session.workspace(first_workspace).unwrap().pinned()
     });
+    agent_menu(cx, window, view, admin, done, directory);
+}
+
+/// An Agent row's menu (ADR 0118) on a finished Agent already looked at, then its Rename
+/// and Close dialogs, the Agent named and its Workspace holding a second Pane.
+fn agent_menu(
+    cx: &mut VisualTestAppContext,
+    window: AnyWindowHandle,
+    view: &Entity<Condr>,
+    admin: &mut ClientConnection,
+    pane_id: PaneId,
+    directory: &std::path::Path,
+) {
+    let unseen = |cx: &mut VisualTestAppContext, unseen| {
+        update(cx, window, view, move |this, _, cx| {
+            let connection = this.connection_mut(1).unwrap();
+            let event = SessionEvent::AgentUnseenChanged { pane_id, unseen };
+            connection.put_event(event).unwrap();
+            cx.notify();
+        });
+        settle(cx, window);
+    };
+    unseen(cx, false);
+    // The Settings shown earlier still asks this Server, which cannot pair, for its devices
+    // as the clock moves; its refusal is not the shot.
+    let shot = |cx: &mut VisualTestAppContext, name| {
+        cx.update_window(window, |_, window, cx| window.clear_notifications(cx))
+            .unwrap();
+        shot(cx, window, directory, name);
+    };
+    let appearance = cx.read(|app| view.read(app).appearance);
+    for (light, name) in [(false, "12e-agent-menu"), (true, "12e-agent-menu-light")] {
+        if light {
+            cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+        }
+        cx.simulate_event(
+            window,
+            MouseDownEvent {
+                button: MouseButton::Right,
+                position: point(px(120.), px(728.)),
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            },
+        );
+        settle(cx, window);
+        shot(cx, name);
+        cx.simulate_keystrokes(window, "escape");
+    }
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+
+    let rename = |admin: &mut ClientConnection, name: &str| {
+        let name = name.to_owned();
+        let command = LayoutCommand::RenamePane { pane_id, name };
+        admin.layout(command).unwrap().unwrap();
+    };
+    rename(admin, "Fix the login redirect");
+    wait(cx, "the name arrived", |app| {
+        let model = &view.read(app).connection(1).unwrap().model;
+        model.pane_name(pane_id).is_some()
+    });
+    update(cx, window, view, |this, window, cx| {
+        this.prompt_rename_agent_on(1, pane_id, window, cx)
+    });
+    wait_for_dialog(cx, window);
+    shot(cx, "12f-agent-rename");
+    close_dialog(cx, window);
+
+    let Ok(Ok(LayoutResult::PaneCreated { pane_id: split })) =
+        admin.layout(LayoutCommand::SplitPane {
+            pane_id,
+            direction: SplitDirection::Horizontal,
+            focus: false,
+        })
+    else {
+        panic!("expected a Pane");
+    };
+    let arrived = |app: &App, expected| {
+        let session = view.read(app).connection(1).unwrap().session().unwrap();
+        session.pane(split).is_some() == expected
+    };
+    wait(cx, "the second Pane arrived", |app| arrived(app, true));
+    update(cx, window, view, |this, window, cx| {
+        this.close_agent_on(1, pane_id, window, cx)
+    });
+    wait_for_dialog(cx, window);
+    shot(cx, "12g-agent-close");
+    close_dialog(cx, window);
+
+    let close = LayoutCommand::ClosePane { pane_id: split };
+    admin.layout(close).unwrap().unwrap();
+    wait(cx, "the second Pane left", |app| arrived(app, false));
+    rename(admin, "");
+    unseen(cx, true);
 }
 
 /// Git Graph (ADR 0079) on a repository with a merged branch, one left open, a tag and an

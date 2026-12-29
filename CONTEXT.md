@@ -131,7 +131,7 @@ A Workspace's view, optionally named by the user: a layout that owns an arrangem
 `Alt+1` through `Alt+9` (`Cmd+1` through `Cmd+9` on macOS) activate the corresponding displayed Tab number in the current Workspace, unless `[client.keybindings]` gives `go-to-tab-1` through `go-to-tab-9` other keys (ADR 0063). A missing number does nothing, and 9 means the ninth Tab, not the last. These GUI shortcuts are consumed before terminal input and do not switch Tabs while a modal dialog is open.
 
 **Pane**:
-A layout leaf within a Tab: a terminal, a Chat (ADR 0115), or a viewer, the Diff Pane, the Preview Pane or Git Graph (ADR 0078). A terminal Pane may show a shell or an Agent running inside that shell, and programs in it can draw images through the kitty graphics protocol (ADR 0065). Every Pane splits, zooms, moves and takes focus as a terminal does; splitting a viewer starts a terminal in the Workspace's Root Directory, splitting a Chat one in the Chat's directory. A Workspace has at most one viewer Pane of each kind: showing another file retargets it in place, and a viewer not yet open opens in a Tab of its own. A Pane of a kind a newer Condr added shows as an Unsupported Pane.
+A layout leaf within a Tab: a terminal, a Chat (ADR 0115), or a viewer, the Diff Pane, the Preview Pane or Git Graph (ADR 0078). A terminal Pane may show a shell or an Agent running inside that shell, and programs in it can draw images through the kitty graphics protocol (ADR 0065). Every Pane splits, zooms, moves and takes focus as a terminal does; splitting a viewer starts a terminal in the Workspace's Root Directory, splitting a Chat one in the Chat's directory. A Workspace has at most one viewer Pane of each kind: showing another file retargets it in place, and a viewer not yet open opens in a Tab of its own. A Pane of a kind a newer Condr added shows as an Unsupported Pane. The person may name a Pane, from its Agent's row or with `condr pane rename`; the name is Session state, stands wherever the Pane's title would, and ends with the Pane (ADR 0118).
 _Avoid_: Agent
 
 **Diff Pane**:
@@ -221,7 +221,7 @@ The instructions that teach an Agent to drive Condr through the `condr` CLI, the
 _Avoid_: Plugin, the npx skill
 
 **Done**:
-An Agent's state once a turn finished and it has not seen the user come back for the result (ADR 0044); its own `Idle` ends it everywhere. The Server adds one bit, shared by every Client, whether anyone looked: a `Done` that arrived while a Client had its Pane focused, or whose Pane a Client focused since, shows as `Idle` on every Client, before and after a restart of any of them (ADR 0052).
+An Agent's state once a turn finished and it has not seen the user come back for the result (ADR 0044); its own `Idle` ends it everywhere. The Server adds one bit, shared by every Client, whether anyone looked: a `Done` that arrived while a Client had its Pane focused, or whose Pane a Client focused since, shows as `Idle` on every Client, before and after a restart of any of them (ADR 0052). Mark as Unread, in an Agent row's menu, takes that look back (ADR 0118).
 _Avoid_: Finished, Completed (as states)
 
 **Needs you**:
@@ -233,7 +233,7 @@ The collapsible section at the bottom of the GUI's left sidebar that lists every
 _Avoid_: Agents panel, Agents view, dashboard
 
 **Pinned**:
-A Workspace or an Agent the person keeps at the top of the sidebar (ADR 0103), as Session state every Client shares. A Device's pinned Workspaces come first in its order, each marked with a pin; a pinned Agent sits in the Agents section's Pinned group, right after the groups holding a `Blocked` or `Error` Agent. An Agent's pin belongs to its Pane, so it outlasts the Agent and ends with the Pane. Pin and Unpin are in a row's menu, and a drag across the pinned Workspaces' edge pins or unpins. Not a Pairing code.
+A Workspace or an Agent the person keeps at the top of the sidebar (ADR 0103), as Session state every Client shares. A Device's pinned Workspaces come first in its order, each marked with a pin; a pinned Agent sits in the Agents section's Pinned group, right after the groups holding a `Blocked` or `Error` Agent. An Agent's pin belongs to its Pane, so it outlasts the Agent and ends with the Pane. Pin and Unpin are in a row's menu, an Agent's beside Rename, Mark as Unread and Close (ADR 0118), and a drag across the pinned Workspaces' edge pins or unpins. Not a Pairing code.
 _Avoid_: favourite, star, sticky, 固定
 
 **Tasks mode**:
@@ -241,7 +241,7 @@ The main window's view of every Agent on every connected Device, a page as Forwa
 _Avoid_: Overview, Board (one of its layouts), dashboard, Agents view
 
 **Task**:
-A piece of work the person wrote down, which an Agent does once it is started (ADR 0068). It lives on one Device's Server; a started Task holds one Workspace, and every Agent in that Workspace works on it and carries its title. Its status follows from whether it holds a Workspace and whether it is archived; nothing stores "in progress".
+A piece of work the person wrote down, which an Agent does once it is started (ADR 0068). It lives on one Device's Server; a started Task holds one Workspace, and every Agent in that Workspace works on it and carries its title, unless the person named that Agent (ADR 0118). Its status follows from whether it holds a Workspace and whether it is archived; nothing stores "in progress".
 _Avoid_: issue, ticket, job
 
 **To do**:

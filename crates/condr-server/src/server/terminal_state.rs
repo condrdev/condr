@@ -1,6 +1,7 @@
 use super::*;
 use condr_core::protocol::{
-    CopySelection, Failure, PaneCall, PaneText, ReadPane, Respond, SendInput, TerminalCopied, kind,
+    AgentUnread, CopySelection, Failure, PaneCall, PaneText, ReadPane, Respond, SendInput,
+    TerminalCopied, kind,
 };
 
 impl RuntimeState {
@@ -115,7 +116,7 @@ impl RuntimeState {
             }
             self.focused_terminal = Some((pane_id, client_id));
             self.sizing_client = Some(client_id);
-            self.clear_unseen(pane_id);
+            self.looked_at(pane_id, client_id);
             true
         } else {
             if self.sizing_client == Some(client_id)
@@ -138,7 +139,7 @@ impl RuntimeState {
         match pane {
             Some(pane_id) => {
                 self.looking.insert(client_id, pane_id);
-                self.clear_unseen(pane_id);
+                self.looked_at(pane_id, client_id);
             }
             None => {
                 self.looking.remove(&client_id);
@@ -154,16 +155,51 @@ impl RuntimeState {
             || self.looking.values().any(|looked| *looked == pane_id)
     }
 
+    /// A Client looked at the Pane: nothing in it waits to be seen, but for a `Done` the
+    /// same Client marked unread, which it reads by saying so (ADR 0118).
+    fn looked_at(&mut self, pane_id: PaneId, client_id: u64) {
+        if self.marked_unread.get(&pane_id) == Some(&client_id) {
+            self.clear_attention(pane_id);
+        } else {
+            self.clear_unseen(pane_id);
+        }
+    }
+
+    /// Marks the Pane's `Done` unread for `client_id`, or read (ADR 0118).
+    pub(super) fn mark_unread(
+        &mut self,
+        client_id: u64,
+        AgentUnread { pane_id, unread }: AgentUnread,
+    ) -> Result<(), Failure> {
+        let done = (self.agents.get(&pane_id))
+            .is_some_and(|agent| agent.state == condr_core::AgentState::Done);
+        if unread && !done {
+            return Err(Failure::new(
+                kind::INVALID_AGENT_STATE,
+                "only a finished Agent can be marked unread",
+            ));
+        }
+        self.set_agent_unseen(pane_id, unread);
+        if unread {
+            self.marked_unread.insert(pane_id, client_id);
+        }
+        Ok(())
+    }
+
     /// What waits for someone to look at the Pane, its bell and its Agent's `Done`, stops
     /// waiting (ADR 0036, ADR 0052).
     pub(super) fn clear_unseen(&mut self, pane_id: PaneId) {
+        self.clear_attention(pane_id);
+        self.set_agent_unseen(pane_id, false);
+    }
+
+    fn clear_attention(&mut self, pane_id: PaneId) {
         if self.terminals.set_attention(pane_id, false) {
             self.publish_background(SessionEvent::TerminalAttentionChanged {
                 pane_id,
                 attention: false,
             });
         }
-        self.set_agent_unseen(pane_id, false);
     }
 
     /// The Pane's Terminal ended, and its Agent with it.
@@ -183,6 +219,7 @@ impl RuntimeState {
         let changed = if unseen {
             self.agent_unseen.insert(pane_id)
         } else {
+            self.marked_unread.remove(&pane_id);
             self.agent_unseen.remove(&pane_id)
         };
         if changed {

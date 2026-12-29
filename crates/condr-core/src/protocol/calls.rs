@@ -26,7 +26,7 @@ pub use admin::{
     DeviceRevoked, DiskStatus, GpuStatus, MachineStatus, PeerPathRequest, PeerRoute, RevokeDevice,
     SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus, SetServerSettings, UsedOf,
 };
-pub use agent::{AgentHooks, AgentPrompt, AgentSkill, AgentStart, AgentWait};
+pub use agent::{AgentHooks, AgentPrompt, AgentSkill, AgentStart, AgentUnread, AgentWait};
 pub use chat::{
     Caller, ChatActor, ChatAnswer, ChatChange, ChatDraft, ChatFile, ChatFileQuery, ChatFork,
     ChatMessageRef, ChatOpen, ChatOpened, ChatPage, ChatPageRequest, ChatPlace, ChatRead,

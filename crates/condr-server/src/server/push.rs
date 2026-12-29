@@ -101,8 +101,11 @@ impl RuntimeState {
             .session
             .workspace_for_pane(pane_id)
             .map(|workspace| workspace.name());
-        let title = (self.terminals.title(pane_id).map(str::to_owned))
-            .or_else(|| self.chats.title(pane_id));
+        let name = self.session.pane(pane_id).and_then(|pane| pane.name());
+        let title = (name
+            .or_else(|| self.terminals.title(pane_id))
+            .map(str::to_owned))
+        .or_else(|| self.chats.title(pane_id));
         let _ = pushes.queue.send(Push {
             to,
             title_loc_key: match alert {

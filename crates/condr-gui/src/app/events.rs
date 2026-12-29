@@ -342,6 +342,9 @@ impl Condr {
             Answer::AgentSkill { id, outcome, .. } => {
                 self.agent_call_answered(index, id, outcome.map(AgentResponse::AgentSkill), cx)
             }
+            Answer::SetAgentUnread { id, outcome, .. } => {
+                self.agent_call_answered(index, id, outcome.map(AgentResponse::SetAgentUnread), cx)
+            }
             Answer::OpenChat {
                 request, outcome, ..
             } => {
@@ -704,6 +707,11 @@ impl Condr {
             .terminal_input
             .focused
             .filter(|(focused_key, _)| *focused_key == key)
+            // Marked unread while in front, it shows so there too (ADR 0118).
+            .filter(|slot| {
+                !matches!(next.event(), SessionEvent::AgentUnseenChanged { .. })
+                    || self.terminal_input.kept_unread != Some(*slot)
+            })
             .map(|(_, pane_id)| pane_id);
         let applied = match self.connections[index].apply_event(next, in_front) {
             Ok(applied) => applied,
@@ -780,7 +788,17 @@ impl Condr {
                 self.command_running_changed(key, pane_id, running, cx);
                 notify = true;
             }
-            AppliedEvent::Attention { changed, .. } | AppliedEvent::Unseen { changed, .. } => {
+            AppliedEvent::Attention { changed, .. } => notify = changed,
+            AppliedEvent::Unseen { pane_id, changed } => {
+                // Read on another Client, or its Agent moved on.
+                if self.terminal_input.kept_unread == Some((key, pane_id))
+                    && !self.connections[index]
+                        .model
+                        .agent_unseen()
+                        .contains(&pane_id)
+                {
+                    self.terminal_input.kept_unread = None;
+                }
                 notify = changed;
             }
             AppliedEvent::Settings => {

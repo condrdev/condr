@@ -247,6 +247,7 @@ impl TryFrom<&PaneSnapshot> for super::PaneSnapshot {
             viewer: !matches!(pane.content, PaneContent::Terminal { .. }),
             kind,
             pinned: pane.pinned,
+            name: pane.name.clone(),
         })
     }
 }
@@ -297,6 +298,7 @@ impl TryFrom<super::PaneSnapshot> for PaneSnapshot {
             id: PaneId::from_u64(pane.id),
             content,
             pinned: pane.pinned,
+            name: pane.name,
         })
     }
 }

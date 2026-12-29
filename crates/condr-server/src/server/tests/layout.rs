@@ -248,6 +248,16 @@ fn layout_commands_keep_structure_zoom_and_terminals_in_sync() {
         },
     );
     assert!(state.session.pane(pane_three).unwrap().pinned());
+    let rename = |pane_id| LayoutCommand::RenamePane {
+        pane_id,
+        name: "review".into(),
+    };
+    apply_for_test(&mut state, &mut updates, rename(pane_three));
+    assert_eq!(
+        state.session.pane(pane_three).unwrap().name(),
+        Some("review")
+    );
+    assert!(apply_layout_command(&mut state, rename(PaneId::from_u64(u64::MAX))).is_err());
     assert!(
         apply_layout_command(
             &mut state,

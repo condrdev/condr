@@ -513,9 +513,21 @@ impl SessionModel {
         ))
     }
 
-    /// What a Pane is called: the title its program set, else its Agent's name.
+    /// What the person calls the Pane, `None` for the one that goes by its title (ADR 0118).
+    pub fn pane_name(&self, pane_id: PaneId) -> Option<&str> {
+        self.session.as_ref()?.pane(pane_id)?.name()
+    }
+
+    /// What the person calls the Pane, else the title its program set.
+    pub fn given_title(&self, pane_id: PaneId) -> Option<String> {
+        self.pane_name(pane_id)
+            .map(str::to_owned)
+            .or_else(|| self.terminal_titles.get(&pane_id).cloned())
+    }
+
+    /// What a Pane is called: its given title, else its Agent's name.
     pub fn pane_title(&self, pane_id: PaneId) -> Option<String> {
-        self.terminal_titles.get(&pane_id).cloned().or_else(|| {
+        self.given_title(pane_id).or_else(|| {
             self.agents
                 .get(&pane_id)
                 .map(|agent| agent.kind.label().to_owned())

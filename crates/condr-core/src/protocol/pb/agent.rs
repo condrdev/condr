@@ -40,6 +40,9 @@ impl TryFrom<&AgentRequest> for super::AgentCommand {
                 AgentRequest::AgentHooks(hooks) => Command::Hooks(hooks.to_wire()?),
                 // `compat::request` sends no 0.3.3 Server what it does not have.
                 AgentRequest::AgentSkill(_) => return Err("a 0.3.3 peer has no AgentSkill".into()),
+                AgentRequest::SetAgentUnread(_) => {
+                    return Err("a 0.3.3 peer has no SetAgentUnread".into());
+                }
             }),
         })
     }
@@ -341,6 +344,24 @@ impl CallPayload for domain::AgentSkill {
                 super::SkillAction::Uninstall => SkillAction::Uninstall,
                 super::SkillAction::Status => SkillAction::Status,
             },
+        })
+    }
+}
+
+impl CallPayload for domain::AgentUnread {
+    type Wire = AgentUnread;
+
+    fn to_wire(&self) -> Result<AgentUnread, String> {
+        Ok(AgentUnread {
+            pane_id: self.pane_id.as_u64(),
+            unread: self.unread,
+        })
+    }
+
+    fn from_wire(wire: AgentUnread) -> WireResult<Self> {
+        Ok(Self {
+            pane_id: pane(wire.pane_id),
+            unread: wire.unread,
         })
     }
 }

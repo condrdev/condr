@@ -15,7 +15,7 @@ Condr 桌面客户端负责界面展示与交互，终端进程、Agent 状态�
 - **Needs you**：待处理列表，置顶显示需要确认、输入或出错的 Agent，点击一行直达对应 Pane。
 - **设备列表**：按设备分组列出 Workspace（本机显示为 `Local`）。点击设备选中，再次点击已选中的设备可折叠或展开其下的 Workspace，悬停时也显示折叠箭头。右键菜单提供连接与断开，远程设备另提供编辑与删除；断开的远程设备在 Condr 下次启动时保持断开，直至再次连接。
 - **连接状态图标**：设备名称前的图标区分设备类型（本机为显示器，远程设备为服务器）与状态：绿色为已连接，黄色渐隐渐显为正在连接，黄色常亮为版本与当前窗口不一致，灰色为未连接，红色故障服务器图标为上次连接失败。版本不一致或连接失败时，标题右端显示黄色三角或红色警示图标，悬停查看原因，点击可忽略版本提示或重新连接。
-- **Workspace 行**：显示项目图标、名称、Git 分支（非仓库显示 **无 Git**（no git））以及相对上游的领先与落后提交数（`↑N ↓N`）；下方按 Workspace 列出其中的 Agent，角标反映实时状态（状态定义见 [Agent 状态](/zh-cn/docs/using/agents/#agent-状态)），右键 Agent 行可置顶。置顶的 Workspace 保持在所属设备列表顶部并带图钉标记，同步至所有客户端；新置顶项排在已有置顶项之后；拖动到已置顶项旁会置顶，拖到未置顶项旁会取消置顶。其余菜单与布局操作见 [Workspace、Tab 与 Pane](/zh-cn/docs/using/workspaces/)。
+- **Workspace 行**：显示项目图标、名称、Git 分支（非仓库显示 **无 Git**（no git））以及相对上游的领先与落后提交数（`↑N ↓N`）；下方按 Workspace 列出其中的 Agent，角标反映实时状态（状态定义见 [Agent 状态](/zh-cn/docs/using/agents/#agent-状态)），右键 Agent 行可打开菜单（见 [Agent 分段](#agent-分段)）。置顶的 Workspace 保持在所属设备列表顶部并带图钉标记，同步至所有客户端；新置顶项排在已有置顶项之后；拖动到已置顶项旁会置顶，拖到未置顶项旁会取消置顶。其余菜单与布局操作见 [Workspace、Tab 与 Pane](/zh-cn/docs/using/workspaces/)。
 - **底部按钮**：依次为 **保持屏幕常亮**（Keep the screen awake，咖啡图标）、**连接远程设备**（Connect Remote Device，支持 SSH、Direct 与 Peer-to-peer，见 [远程连接](/zh-cn/docs/using/remote/)）与 **设置**（Settings，齿轮图标，有可用更新时显示红点）。
 
 ### Agent 分段
@@ -24,6 +24,10 @@ Condr 桌面客户端负责界面展示与交互，终端进程、Agent 状态�
 
 - **分组与排序**：默认按 Workspace 分组并按紧急程度排序（Blocked 与 Error 最前，其次为 Bell、未查看的 Done、Working，最后为 Idle；含有待处理 Agent 的 Workspace 排在顶部）。点击标题右侧的 **分组和排序**（Group and Order）可改为按状态分组或保持侧边栏顺序（后者在状态变化时不移动行位置）；无论采用哪种方式，Blocked 与 Error 始终排在最前。状态变化时，对应行会移动到新位置，包括当前选中的行。
 - **置顶**：右键一行可 **置顶**（Pin）或 **取消置顶**（Unpin），置顶项归入 **置顶**（Pinned）分组。该分组排在含 Blocked 或 Error 的分组之后、其余分组之前；若置顶的 Agent 自身处于 Blocked 或 Error，整个分组排在最前，分组内仅 Blocked 与 Error 前置。置顶绑定到 Pane，同一 Pane 内重启的 Agent 仍保持置顶。
+- **行菜单**：在此处或 Workspace 下方右键一个 Agent，还可选择：
+  - **重命名**（Rename）：为 Agent 所在的 Pane 命名，名称会替代侧边栏、Pane 标题栏、搜索、通知与手机上的标题，直到 Pane 关闭。清空名称并保存即恢复自动标题。
+  - **标为未读**（Mark as Unread）：让已查看过的 Agent 重新显示为 Done，同步至所有客户端，直到再次打开其 Pane。Agent 完成一轮后可用；Codex 需要 0.164 或更高版本。
+  - **关闭**（Close）：关闭 Agent 所在的 Pane，Agent 正在运行时会先询问。
 - **行内容**：每行显示 Agent 的工作标题，处于 Blocked、Error、Done 或 Working 时右侧显示状态（按状态分组或位于置顶分组时显示所属 Workspace）。Agent 报告等待原因或错误说明时，下一行显示该说明；点击一行直达对应 Pane。
 - **尺寸与折叠**：拖动标题上方的分隔线可调整高度；点击标题折叠至仅剩标题栏，折叠后标题旁按状态显示 Agent 数量。
 - **逐个切换**：按分段顺序切换 Agent 的快捷键在 macOS 为 `Cmd + ]` 与 `Cmd + [`，Windows 与 Linux 为 `Alt + ]` 与 `Alt + [`。

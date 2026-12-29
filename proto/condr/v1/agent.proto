@@ -30,6 +30,8 @@ service AgentService {
   // Installs, removes or reports the Condr Skill on the Server's machine (ADR 0105). No
   // 0.3.3 peer has it.
   rpc AgentSkill(.condr.v1.AgentSkill) returns (SkillReport);
+  // Marks a finished Agent unread, or read again (ADR 0118). No 0.3.3 peer has it.
+  rpc SetAgentUnread(AgentUnread) returns (Empty);
 }
 
 // A 0.3.3 Client's flat `AgentService` Call, answered with AgentResult, which carries no
@@ -89,6 +91,13 @@ message AgentHooks {
 
 message AgentSkill {
   SkillAction action = 1;
+}
+
+// Marked `unread`, a `Done` waits to be seen again; the connection that marked it reads it
+// only by saying so, since it may have the Pane in front of it (ADR 0118).
+message AgentUnread {
+  uint64 pane_id = 1;
+  bool unread = 2;
 }
 
 // No fallback.

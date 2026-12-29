@@ -109,6 +109,23 @@ sidebar:
       zh-CN: 关闭 Workspace
       zh-TW: 關閉 Workspace
       ja: Workspaceを閉じる
+  # An Agent row's menu (ADR 0118).
+  agent_menu:
+    rename:
+      en: Rename
+      zh-CN: 重命名
+      zh-TW: 重新命名
+      ja: 名前を変更
+    mark_unread:
+      en: Mark as Unread
+      zh-CN: 标为未读
+      zh-TW: 標示為未讀
+      ja: 未読にする
+    close:
+      en: Close
+      zh-CN: 关闭
+      zh-TW: 關閉
+      ja: 閉じる
   open_in_new_window:
     en: Open in New Window
     zh-CN: 在新窗口中打开

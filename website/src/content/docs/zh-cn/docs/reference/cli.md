@@ -249,6 +249,9 @@ condr pane zoom [--on|--off] [id]
 # 输出当前 Tab 的分割树 JSON（包含各 Pane 边界与相邻关系）
 condr pane layout [id]
 
+# 为 Pane 命名；空名称（""）恢复自动标题
+condr pane rename <id> <名称>
+
 # 终止 Pane 内进程并关闭；关闭最后一个 Pane 时，所属 Tab 一并关闭
 condr pane close <id>
 ```

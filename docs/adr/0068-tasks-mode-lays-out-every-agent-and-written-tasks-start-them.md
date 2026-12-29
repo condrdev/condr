@@ -210,3 +210,5 @@ Delivery, each step merged on its own:
 > ADR 0107: moving the keyboard to the card area, or closing the area, no longer gives the sizing up; it goes when another Client reports focus. A preview still sizes nothing.
 
 > ADR 0115: Start offers a Terminal or a Chat, a terminal by default. A Chat gets the title and the description as its first message, with no task file, and the interaction area shows it. `server.sqlite` takes the Chats' tables: queued messages, who sent and who answered, each process's PID and start time, and Turns under way.
+
+> ADR 0118: an Agent the person named shows that name on its card, not the Task's title.

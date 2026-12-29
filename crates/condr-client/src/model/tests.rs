@@ -176,6 +176,12 @@ fn a_chats_title_comes_with_the_session() {
     assert_eq!(model.pane_title(pane_id).as_deref(), Some("Another"));
     model.apply_layout(chat(None), Vec::new()).unwrap();
     assert_eq!(model.pane_title(pane_id), None);
+
+    // What the person calls it comes before any title (ADR 0118).
+    let mut named = Session::restore(chat(Some("Another"))).unwrap();
+    assert!(named.rename_pane(pane_id, "review"));
+    model.apply_layout(named.snapshot(), Vec::new()).unwrap();
+    assert_eq!(model.pane_title(pane_id).as_deref(), Some("review"));
 }
 
 /// ADR 0044: an agent that cleared its record is the same process with nothing to

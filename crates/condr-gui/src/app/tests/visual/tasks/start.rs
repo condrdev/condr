@@ -574,7 +574,9 @@ fn agent_answers_land_where_they_were_asked() {
                     request: (),
                     outcome: Err(failure()),
                 },
-                AgentPurpose::Skill => unreachable!("Start asks nothing of the Skill"),
+                AgentPurpose::Skill | AgentPurpose::Unread(_) => {
+                    unreachable!("Start asks nothing of the Skill and marks nothing unread")
+                }
                 AgentPurpose::Hooks | AgentPurpose::InstallHooks => Answer::AgentHooks {
                     id: 900,
                     request: AgentHooks {

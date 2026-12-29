@@ -61,6 +61,7 @@ message LayoutCommand {
     RemoveWorktree remove_worktree_as = 32;
     PinWorkspace pin_workspace = 33;
     PinPane pin_pane = 34;
+    RenamePane rename_pane = 35;
   }
   // 0.2's `show_diff` and `show_file`, which `show_viewer` replaced (ADR 0078).
   reserved 24, 25;
@@ -212,6 +213,12 @@ message PinWorkspace {
 message PinPane {
   uint64 pane_id = 1;
   bool pinned = 2;
+}
+
+// An empty name gives the Pane its program's title back (ADR 0118).
+message RenamePane {
+  uint64 pane_id = 1;
+  string name = 2;
 }
 
 message MoveTab {

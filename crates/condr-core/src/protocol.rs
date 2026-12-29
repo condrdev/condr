@@ -30,10 +30,10 @@ pub use relative_path::{RelativePath, RelativePathBuf};
 pub use bootstrap::BootstrapAssembler;
 pub use calls::{
     AdminCall, AdminRequest, AdminResponse, AgentCall, AgentHooks, AgentInfos, AgentInstallations,
-    AgentPrompt, AgentRequest, AgentResponse, AgentSkill, AgentStart, AgentWait, Answer,
-    BranchNames, BrowseDirectory, Call, Caller, ChatActor, ChatAnswer, ChatCall, ChatChange,
-    ChatDraft, ChatFile, ChatFileQuery, ChatFiles, ChatFork, ChatMessageRef, ChatOpen, ChatOpened,
-    ChatPage, ChatPageRequest, ChatPlace, ChatRead, ChatRequest, ChatRequestPart,
+    AgentPrompt, AgentRequest, AgentResponse, AgentSkill, AgentStart, AgentUnread, AgentWait,
+    Answer, BranchNames, BrowseDirectory, Call, Caller, ChatActor, ChatAnswer, ChatCall,
+    ChatChange, ChatDraft, ChatFile, ChatFileQuery, ChatFiles, ChatFork, ChatMessageRef, ChatOpen,
+    ChatOpened, ChatPage, ChatPageRequest, ChatPlace, ChatRead, ChatRequest, ChatRequestPart,
     ChatRequestPartQuery, ChatRequestQuery, ChatRequests, ChatResponse, ChatSend, ChatSent,
     ChatTurns, ChatWait, ChatWaited, ChatWatch, ConversationOpen, ConversationQuery, Conversations,
     CopySelection, DeviceRevoked, DiskStatus, EncodedPayload, Failure, FileMutationDone,

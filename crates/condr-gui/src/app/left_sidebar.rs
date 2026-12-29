@@ -121,18 +121,40 @@ fn pin_menu_item(
         .on_click(move |_, _, cx| toggle(cx))
 }
 
-/// An Agent row's menu, in the tree and in the Agents section: Pin or Unpin its Pane.
+/// An Agent row's menu, in the tree and in the Agents section (ADR 0118).
 pub(super) fn agent_menu(
     owner: WeakEntity<Condr>,
-    key: ConnectionKey,
+    connection: &ServerConnection,
     pane_id: PaneId,
-    pinned: bool,
-    connected: bool,
-) -> impl Fn(PopupMenu, &mut Window, &mut App) -> PopupMenu + 'static {
+) -> impl Fn(PopupMenu, &mut Window, &mut App) -> PopupMenu + use<> {
+    let key = connection.key;
+    let connected = connection.can_mutate();
+    let model = &connection.model;
+    let pane = connection
+        .session()
+        .and_then(|session| session.pane(pane_id));
+    let pinned = pane.is_some_and(|pane| pane.pinned());
+    // Unread is a Done nobody has looked at (ADR 0052), so only a read Done can become it.
+    let read = !model.agent_unseen().contains(&pane_id)
+        && (model.agents().get(&pane_id))
+            .is_some_and(|agent| agent.state == condr_core::AgentState::Done);
     move |menu, _, _| {
-        let owner = owner.clone();
-        menu.item(pin_menu_item(pinned, connected, move |cx| {
-            let _ = owner.update(cx, |this, _| {
+        let rename_owner = owner.clone();
+        let pin_owner = owner.clone();
+        let unread_owner = owner.clone();
+        let close_owner = owner.clone();
+        menu.item(
+            PopupMenuItem::new(t!("sidebar.agent_menu.rename"))
+                .icon(menu_icon(Glyph::Pencil))
+                .disabled(!connected)
+                .on_click(move |_, window, cx| {
+                    let _ = rename_owner.update(cx, |this, cx| {
+                        this.prompt_rename_agent_on(key, pane_id, window, cx)
+                    });
+                }),
+        )
+        .item(pin_menu_item(pinned, connected, move |cx| {
+            let _ = pin_owner.update(cx, |this, _| {
                 this.send_layout_to(
                     key,
                     LayoutCommand::PinPane {
@@ -142,6 +164,24 @@ pub(super) fn agent_menu(
                 )
             });
         }))
+        .item(
+            PopupMenuItem::new(t!("sidebar.agent_menu.mark_unread"))
+                .icon(menu_icon(Glyph::CircleDot))
+                .disabled(!connected || !read)
+                .on_click(move |_, _, cx| {
+                    let _ = unread_owner.update(cx, |this, _| this.mark_agent_unread(key, pane_id));
+                }),
+        )
+        .separator()
+        .item(
+            PopupMenuItem::new(t!("sidebar.agent_menu.close"))
+                .icon(menu_icon(IconName::Close))
+                .disabled(!connected)
+                .on_click(move |_, window, cx| {
+                    let _ = close_owner
+                        .update(cx, |this, cx| this.close_agent_on(key, pane_id, window, cx));
+                }),
+        )
     }
 }
 
@@ -496,14 +536,12 @@ impl Condr {
                                             pane_sidebar_status(&connection.model, pane_id)?;
                                         statuses.push(status);
                                         let agent_label = agent.kind.label();
-                                        // The Pane's title is what the agent is doing; the
-                                        // mark already says which agent, so the name is only
-                                        // the fallback before a title arrives.
+                                        // The person's name for it, else what the agent is
+                                        // doing; the mark already says which agent, so its
+                                        // name is only the fallback before a title arrives.
                                         let row_label = connection
                                             .model
-                                            .terminal_titles()
-                                            .get(&pane_id)
-                                            .cloned()
+                                            .given_title(pane_id)
                                             .unwrap_or_else(|| agent_label.to_owned());
                                         let agent_owner = owner.clone();
                                         Some(
@@ -536,10 +574,8 @@ impl Condr {
                                             .disable(!connected)
                                             .context_menu(agent_menu(
                                                 owner.clone(),
-                                                key,
+                                                connection,
                                                 pane_id,
-                                                pane.pinned(),
-                                                connected,
                                             ))
                                             .on_click(
                                                 move |_, window, cx| {

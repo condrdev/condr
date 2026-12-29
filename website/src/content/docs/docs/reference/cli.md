@@ -251,6 +251,9 @@ condr pane zoom [--on|--off] [id]
 # Print the current Tab's split tree as JSON (including Pane bounds and neighbors)
 condr pane layout [id]
 
+# Name a Pane; an empty name ("") restores the automatic title
+condr pane rename <id> <name>
+
 # Terminate processes in the Pane and close it; closing the last Pane also closes its Tab
 condr pane close <id>
 ```

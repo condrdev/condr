@@ -204,6 +204,8 @@ pub struct Pane {
     content: PaneContent,
     /// Its Agent heads the Agents section's Pinned group while one runs here (ADR 0103).
     pinned: bool,
+    /// What the person calls it, in place of its program's title (ADR 0118).
+    name: Option<String>,
 }
 
 /// What a Pane holds (ADR 0078).
@@ -490,7 +492,12 @@ impl Pane {
             id,
             content,
             pinned: false,
+            name: None,
         }
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     pub fn pinned(&self) -> bool {

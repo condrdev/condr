@@ -46,3 +46,5 @@ The interface says Pin, Unpin and Pinned; 置顶, 取消置顶 and 置顶.
 ## Tests
 
 The Session's order through pins, unpins and moves with and without `pinned`, the pins round-tripping through the Snapshot, and a Snapshot with a pinned Workspace after others restoring it first. The new Layout commands round-trip on the wire, and the Server applies them and refuses an unknown Pane. The Agents section's order puts Pinned after the groups holding `Blocked` or `Error` under every grouping and order, ahead of them when it holds one, and keeps its own rows in the tree's order. A real GPUI drag across the edge pins and unpins against a Server, and a pinned Agent heads its group.
+
+> ADR 0118: an Agent row's menu is Rename, Pin or Unpin, Mark as Unread and Close.
