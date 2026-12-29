@@ -1647,6 +1647,22 @@ fn git_graph(
     in_chinese(cx, window, view, |cx| {
         shot(cx, window, directory, "05q-settings-appearance-zh")
     });
+    for (size, name) in [
+        (10., "05q-settings-appearance-smallest"),
+        (24., "05q-settings-appearance-largest"),
+        (FontSetting::DEFAULT_SIZE, ""),
+    ] {
+        let font = FontSetting {
+            size,
+            ..FontSetting::default()
+        };
+        update(cx, window, view, |this, _, cx| {
+            this.set_font(FontUse::Interface, font, cx)
+        });
+        if !name.is_empty() {
+            shot(cx, window, directory, name);
+        }
+    }
     // Settings > Terminal, how terminals behave.
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {

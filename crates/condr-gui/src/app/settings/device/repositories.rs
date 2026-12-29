@@ -642,8 +642,8 @@ fn repository_group(
                 .debug_selector(move || selector.into())
                 .child(
                     Textarea::new(&state)
-                        .text_sm()
-                        .font_family(cx.theme().mono_font_family.clone()),
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(cx.theme().mono_font_size),
                 )
         }
     };

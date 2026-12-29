@@ -392,10 +392,9 @@ fn code_after_key(code: &OtpState, key: &Keystroke, cx: &App) -> Option<String> 
 
 /// The pairing code's cells. Kit's take digits alone, so the code's letters, in either
 /// case, and Paste are taken here, ahead of it.
-fn code_cells(code: &Entity<OtpState>, cx: &App) -> AnyElement {
+fn code_cells(code: &Entity<OtpState>) -> AnyElement {
     let state = code.clone();
     h_flex()
-        .font_family(cx.theme().mono_font_family.clone())
         .capture_key_down(move |event, window, cx| {
             let Some(value) = code_after_key(state.read(cx), &event.keystroke, cx) else {
                 return;
@@ -574,7 +573,7 @@ fn render_pair_form(way: AddDeviceWay, pair: &PairForm, cx: &App) -> AnyElement 
     form.child(field(
         t!("devices.add.code"),
         "add-device-code",
-        code_cells(&pair.code, cx),
+        code_cells(&pair.code),
         &pair.code_error,
     ))
     .when(way == AddDeviceWay::Direct, |form| {

@@ -703,7 +703,6 @@ fn code_row(settings: &Entity<SettingsView>, code: &str, copied: bool, cx: &App)
             h_flex()
                 .gap_1()
                 .items_center()
-                .font_family(cx.theme().mono_font_family.clone())
                 .children(first.chars().map(cell))
                 .when(!second.is_empty(), |cells| {
                     cells
@@ -836,11 +835,7 @@ fn invite_host_field(
                 h_flex()
                     .gap_2()
                     .child(div().text_color(muted).child(t!("settings.pair.port")))
-                    .child(
-                        div()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .child(port.to_owned()),
-                    )
+                    .child(port.to_owned())
             }))
             .into_any_element(),
     )
@@ -922,7 +917,7 @@ fn devices_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App)
                                 .text_color(muted)
                                 .child(seen)
                                 .child("·")
-                                .child(div().font_family("monospace").child(short))
+                                .child(short)
                                 .when(is_this_device, |row| {
                                     row.child("·").child(t!("settings.devices.this_window"))
                                 }),

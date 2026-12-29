@@ -4,6 +4,7 @@
 
 use super::syntax::language_for;
 use super::*;
+use crate::widgets::code_diff::code_diff;
 use crate::widgets::format::age;
 use crate::widgets::git_marks::{diff_stat, short_id};
 use crate::widgets::icons::CondrIconName;
@@ -232,19 +233,21 @@ impl Condr {
                     .w_full()
                     .child(
                         // The Pane header already names the file, its status and its counts.
-                        Diff::new(&viewer.state)
-                            .header_visible(false)
-                            .on_line_click(move |position, _, _, cx| {
-                                let position = position.clone();
-                                let _ = owner.update(cx, |this, _| {
-                                    if let Some(viewer) =
-                                        this.diff_pane.viewers.get_mut(&(key, pane_id))
-                                    {
-                                        viewer.clicked = Some(position);
-                                    }
-                                });
-                            })
-                            .size_full(),
+                        code_diff(
+                            Diff::new(&viewer.state)
+                                .header_visible(false)
+                                .on_line_click(move |position, _, _, cx| {
+                                    let position = position.clone();
+                                    let _ = owner.update(cx, |this, _| {
+                                        if let Some(viewer) =
+                                            this.diff_pane.viewers.get_mut(&(key, pane_id))
+                                        {
+                                            viewer.clicked = Some(position);
+                                        }
+                                    });
+                                })
+                                .size_full(),
+                        ),
                     )
                     .into_any_element()
             }

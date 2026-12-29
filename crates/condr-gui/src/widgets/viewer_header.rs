@@ -43,7 +43,7 @@ pub(crate) fn pane_header_bar(selector: &'static str, cx: &App) -> Div {
     h_flex()
         .debug_selector(move || selector.into())
         .flex_none()
-        .h(px(28.))
+        .h(rems(1.75))
         .w_full()
         .px_2()
         .gap_2()

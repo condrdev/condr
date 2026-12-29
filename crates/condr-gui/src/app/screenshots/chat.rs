@@ -871,20 +871,26 @@ pub(super) fn chats(
     stage.show(cx, &done(true));
     in_chinese(cx, window, view, |cx| stage.shot(cx, "43c-chat-done-zh"));
 
-    // Larger text, and a menu that keeps the interface's size.
-    let font = |size| PaneFont {
+    // Each font larger (ADR 0116), and a menu in the interface's.
+    let font = |size| FontSetting {
         size,
-        ..PaneFont::default()
+        ..FontSetting::default()
     };
-    for (size, name) in [(18., "43h-chat-larger-zh"), (24., "43h-chat-largest-zh")] {
+    for (interface, code, name) in [
+        (18., 14., "43h-chat-larger-zh"),
+        (24., 14., "43h-chat-largest-zh"),
+        (14., 20., "43h-chat-larger-code-zh"),
+        (10., 14., "43h-chat-smallest-zh"),
+    ] {
         update(cx, window, view, |this, _, cx| {
-            this.set_pane_font(font(size), cx)
+            this.set_font(FontUse::Interface, font(interface), cx);
+            this.set_font(FontUse::Code, font(code), cx);
         });
         in_chinese(cx, window, view, |cx| stage.shot(cx, name));
     }
     stage.show(cx, &commands(true, false));
     update(cx, window, view, |this, _, cx| {
-        this.set_pane_font(font(18.), cx)
+        this.set_font(FontUse::Interface, font(18.), cx)
     });
     cx.simulate_input(window, "/effort");
     cx.simulate_keystrokes(window, "enter");
@@ -894,7 +900,7 @@ pub(super) fn chats(
     });
     cx.simulate_keystrokes(window, "escape");
     update(cx, window, view, |this, _, cx| {
-        this.set_pane_font(PaneFont::default(), cx)
+        this.set_font(FontUse::Interface, font(14.), cx)
     });
 
     // A message under the pointer, and written anew.

@@ -13,7 +13,7 @@ Get the installer for the target platform from the [download page](/download/), 
 
 **First-run setup** opens automatically once on the first launch when the local Device has no Workspaces. The dialog has five optional steps, each of which can be skipped:
 
-1. **Appearance**: select the interface language, theme, terminal Color Scheme, and font size. Changes apply immediately.
+1. **Appearance**: select the interface language, theme, terminal Color Scheme, and terminal and code font size. Changes apply immediately.
 2. **Agents**: lists the Agents detected on this computer. Click **Install hooks** to install Hooks for state reporting and conversation recovery after a restart. The last row sends a test notification, which triggers the notification permission prompt on macOS.
 3. **Workspaces**: add one or more Workspaces by opening a project, cloning a repository, or creating a directory.
 4. **Orchestration**: install the [Condr Skill](/docs/using/automation/) so Agents can orchestrate other Agents through the `condr` CLI.

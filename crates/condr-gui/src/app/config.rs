@@ -14,8 +14,10 @@ use condr_host::{SavedServer, load_saved_servers, save_saved_servers};
 use super::open_in::{CustomEditor, FileManager};
 use super::syntax::CodeTheme;
 use super::{
-    Appearance, Condr, Endpoint, OpensAs, OptionAsMeta, PaneFont, SidebarEntries, UpdateChannel,
+    Appearance, Condr, Endpoint, FontSetting, Fonts, OpensAs, OptionAsMeta, SidebarEntries,
+    UpdateChannel,
 };
+use crate::fonts::FontUse;
 use std::collections::BTreeMap;
 
 const APPEARANCE_KEY: &str = "appearance";
@@ -43,9 +45,11 @@ const FILE_MANAGER_KEY: &str = "file_manager";
 const FILE_MANAGER_TABLE: [&str; 2] = ["client", FILE_MANAGER_KEY];
 /// `[[client.workspace_editors]]`: each project's "Open in" choice, keyed by its root.
 const WORKSPACE_EDITORS_KEY: &str = "workspace_editors";
-/// `[client.terminal]` holds every Terminal preference, and the font that code and Chats
-/// take too (ADR 0115).
+/// `[client.terminal]` holds every Terminal preference, and the font that code takes too
+/// (ADR 0116).
 const TERMINAL_TABLE: [&str; 2] = ["client", "terminal"];
+/// `[client.interface]`: the interface's font (ADR 0116).
+const INTERFACE_TABLE: [&str; 2] = ["client", "interface"];
 const FONT_FAMILY_KEY: &str = "font_family";
 const FONT_SIZE_KEY: &str = "font_size";
 /// Which Option keys type Meta on macOS (ADR 0063).
@@ -83,7 +87,7 @@ pub(super) struct LoadedConfig {
     pub sidebar_entries: SidebarEntries,
     pub auto_check_updates: bool,
     pub update_channel: UpdateChannel,
-    pub pane_font: PaneFont,
+    pub fonts: Fonts,
     pub dark_color_scheme: SharedString,
     pub light_color_scheme: SharedString,
     pub code_theme: SharedString,
@@ -196,19 +200,25 @@ impl LoadedConfig {
         };
         let terminal = value("terminal");
         let code = value("code");
-        let mut pane_font = PaneFont::default();
-        if let Some(family) = nonempty_string(terminal.and_then(|v| v.get(FONT_FAMILY_KEY))) {
-            pane_font.family = family.to_owned().into();
-        }
-        if let Some(size) = terminal
-            .and_then(|v| v.get(FONT_SIZE_KEY))
-            .and_then(|size| {
-                size.as_float()
-                    .or_else(|| size.as_integer().map(|size| size as f64))
-            })
-        {
-            pane_font.size = PaneFont::clamp_size(size as f32);
-        }
+        let font = |font_use: FontUse, table: Option<&toml::Value>| FontSetting {
+            family: nonempty_string(table.and_then(|v| v.get(FONT_FAMILY_KEY)))
+                .unwrap_or_default()
+                .to_owned()
+                .into(),
+            size: table
+                .and_then(|v| v.get(FONT_SIZE_KEY))
+                .and_then(|size| {
+                    size.as_float()
+                        .or_else(|| size.as_integer().map(|size| size as f64))
+                })
+                .map_or(FontSetting::DEFAULT_SIZE, |size| {
+                    font_use.clamp_size(size as f32)
+                }),
+        };
+        let fonts = Fonts {
+            interface: font(FontUse::Interface, value("interface")),
+            code: font(FontUse::Code, terminal),
+        };
         let keybindings = match value("keybindings") {
             None => toml::Table::new(),
             Some(toml::Value::Table(table)) => table.clone(),
@@ -263,7 +273,7 @@ impl LoadedConfig {
                 .and_then(|v| v.get(CHANNEL_KEY))
                 .and_then(toml::Value::as_str)
                 .map_or_else(UpdateChannel::of_this_build, UpdateChannel::parse),
-            pane_font,
+            fonts,
             dark_color_scheme: nonempty_string(terminal.and_then(|v| v.get(DARK_COLOR_SCHEME_KEY)))
                 .unwrap_or_default()
                 .to_owned()
@@ -447,17 +457,20 @@ impl Condr {
 
     /// The default family is left out of the file, so a later default reaches whoever never
     /// chose one.
-    pub(super) fn save_pane_font(&mut self, cx: &mut Context<Self>) {
-        let font = self.pane_font.normalized();
-        let family = (font.family != PaneFont::default().family)
-            .then(|| toml_edit::value(font.family.as_ref()));
+    pub(super) fn save_font(&mut self, font_use: FontUse, cx: &mut Context<Self>) {
+        let table = match font_use {
+            FontUse::Interface => &INTERFACE_TABLE,
+            FontUse::Code => &TERMINAL_TABLE,
+        };
+        let FontSetting { family, size } = self.fonts[font_use].clone();
+        let family = (!family.is_empty()).then(|| toml_edit::value(family.as_ref()));
         self.save_config(cx, move |path| {
             condr_core::update_config_values(
                 path,
-                &TERMINAL_TABLE,
+                table,
                 [
                     (FONT_FAMILY_KEY, family),
-                    (FONT_SIZE_KEY, Some(toml_edit::value(f64::from(font.size)))),
+                    (FONT_SIZE_KEY, Some(toml_edit::value(f64::from(size)))),
                 ],
             )
         });
@@ -711,8 +724,8 @@ mod tests {
         let config =
             LoadedConfig::from_snapshot(Some(path), Ok(DeviceKey::from_seed([1; 32])), snapshot);
         assert_eq!(config.appearance, Appearance::Dark);
-        assert_eq!(config.pane_font.family, "Cascadia Mono");
-        assert_eq!(config.pane_font.size, 17.);
+        assert_eq!(config.fonts.code.family, "Cascadia Mono");
+        assert_eq!(config.fonts.code.size, 17.);
         assert!(config.error.is_none());
         assert!(config.servers_error.is_none());
         fs::remove_dir_all(directory).unwrap();
@@ -742,8 +755,8 @@ mod tests {
         assert!(config.fps_monitor);
         assert!(config.notifications);
         assert!(config.auto_check_updates);
-        assert_eq!(config.pane_font.family, "Cascadia Mono");
-        assert_eq!(config.pane_font.size, PaneFont::default().size);
+        assert_eq!(config.fonts.code.family, "Cascadia Mono");
+        assert_eq!(config.fonts.code.size, FontSetting::DEFAULT_SIZE);
         assert!(config.workspace_editors.is_empty());
         assert!(config.custom_editors.is_empty());
         assert_eq!(config.servers.len(), 1);
@@ -1031,45 +1044,49 @@ mod tests {
     }
 
     #[test]
-    fn pane_font_round_trips_and_tolerates_bad_values() {
+    fn the_fonts_round_trip_apart_and_tolerate_bad_values() {
         let directory = std::env::temp_dir().join(format!(
-            "condr-client-pane-font-{}-{:?}",
+            "condr-client-fonts-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
         let path = directory.join("config.toml");
         fs::create_dir_all(&directory).unwrap();
 
-        assert_eq!(read_config(&path).pane_font, PaneFont::default());
+        assert_eq!(read_config(&path).fonts, Fonts::default());
 
-        write_value(
-            &path,
-            &TERMINAL_TABLE,
-            FONT_FAMILY_KEY,
-            "Cascadia Mono".into(),
-        )
-        .unwrap();
-        write_value(&path, &TERMINAL_TABLE, FONT_SIZE_KEY, toml_edit::value(15)).unwrap();
-        let font = read_config(&path).pane_font;
-        assert_eq!(font.family.as_ref(), "Cascadia Mono");
-        assert_eq!(font.size, 15.);
+        let write = |table: &[&str], family: &str, size: i64| {
+            write_value(&path, table, FONT_FAMILY_KEY, family.into()).unwrap();
+            write_value(&path, table, FONT_SIZE_KEY, toml_edit::value(size)).unwrap();
+        };
+        let font = |family: &'static str, size| FontSetting {
+            family: family.into(),
+            size,
+        };
+        write(&INTERFACE_TABLE, "Inter", 16);
+        write(&TERMINAL_TABLE, "Cascadia Mono", 15);
+        assert_eq!(
+            read_config(&path).fonts,
+            Fonts {
+                interface: font("Inter", 16.),
+                code: font("Cascadia Mono", 15.),
+            }
+        );
         let saved = fs::read_to_string(&path).unwrap();
         assert!(
-            saved.contains("[client.terminal]"),
-            "terminal keys must live in their own table:\n{saved}"
+            saved.contains("[client.terminal]") && saved.contains("[client.interface]"),
+            "each font must live in its own table:\n{saved}"
         );
 
-        write_value(&path, &TERMINAL_TABLE, FONT_FAMILY_KEY, "   ".into()).unwrap();
-        write_value(
-            &path,
-            &TERMINAL_TABLE,
-            FONT_SIZE_KEY,
-            toml_edit::value(1000),
-        )
-        .unwrap();
-        let font = read_config(&path).pane_font;
-        assert_eq!(font.family, PaneFont::default().family);
-        assert_eq!(font.size, PaneFont::MAX_SIZE);
+        write(&INTERFACE_TABLE, "   ", 1);
+        write(&TERMINAL_TABLE, "   ", 1000);
+        assert_eq!(
+            read_config(&path).fonts,
+            Fonts {
+                interface: font("", 10.),
+                code: font("", 24.),
+            }
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 

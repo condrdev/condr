@@ -117,7 +117,7 @@ pub(in crate::app) fn settings_title_bar(
 ) -> TitleBar {
     let theme = cx.theme();
     TitleBar::new()
-        .h(WORKSPACE_TITLE_BAR_HEIGHT)
+        .h(workspace_title_bar_height(cx))
         .bg(theme.sidebar)
         .border_color(theme.border)
         .child(

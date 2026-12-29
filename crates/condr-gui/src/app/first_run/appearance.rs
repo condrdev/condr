@@ -2,8 +2,8 @@
 //! itself turns light or dark under the pointer.
 
 use super::super::settings::{
-    Appearance, SettingRow, SettingsGroup, SettingsView, color_scheme_row, language_row,
-    pane_font_size_row, select_appearance, selected_appearance,
+    Appearance, SettingRow, SettingsGroup, SettingsView, color_scheme_row, font_size_row,
+    language_row, select_appearance, selected_appearance,
 };
 use super::*;
 use crate::i18n::message;
@@ -49,7 +49,7 @@ pub(super) fn render(
         .child(
             SettingsGroup::new()
                 .item(color_scheme_row(owner, mode, &colors))
-                .item(pane_font_size_row(settings)),
+                .item(font_size_row(FontUse::Code, settings)),
         )
         .into_any_element()
 }

@@ -110,7 +110,6 @@ impl ChatView {
                 .children(detail.map(|detail| {
                     div()
                         .max_w_full()
-                        .font_family(theme.mono_font_family.clone())
                         .text_size(rems(0.8125))
                         .when(!trust, |this| this.text_color(theme.muted_foreground))
                         .child(detail)

@@ -1149,8 +1149,8 @@ fn render_setup_section(
                         .child(
                             div()
                                 .debug_selector(|| "new-worktree-setup-command".into())
-                                .text_xs()
                                 .font_family(theme.mono_font_family.clone())
+                                .text_size(theme.mono_font_size)
                                 .child(command.trim_end().to_owned()),
                         )
                         .when(!settings.setup_approved, |lines| {

@@ -211,14 +211,13 @@ impl Condr {
             let _ = handle.update(cx, |_, window, cx| {
                 window.open_alert(cx, move |alert, _, cx| {
                     let owner = owner.clone();
-                    let mono = cx.theme().mono_font_family.clone();
                     alert
                         .confirm()
                         .title(t!("dialogs.remove_worktree.teardown_failed"))
                         .description(
                             div()
-                                .font_family(mono)
-                                .text_sm()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .text_size(cx.theme().mono_font_size)
                                 .whitespace_normal()
                                 .child(reason.clone()),
                         )
@@ -259,12 +258,6 @@ fn render_removal(owner: &WeakEntity<Condr>, cx: &App) -> AnyElement {
             .text_color(theme.muted_foreground)
             .child(text)
     };
-    let mono = |text: String| {
-        div()
-            .text_sm()
-            .font_family(theme.mono_font_family.clone())
-            .child(text)
-    };
     let Some(dialog) = condr.worktree_removal.dialog.as_ref() else {
         return div().into_any_element();
     };
@@ -289,7 +282,12 @@ fn render_removal(owner: &WeakEntity<Condr>, cx: &App) -> AnyElement {
                         t!("dialogs.remove_worktree.changes.other", count = count)
                     }),
             )
-            .children(preview.changes.iter().map(|path| mono(path.clone())))
+            .children(
+                preview
+                    .changes
+                    .iter()
+                    .map(|path| div().text_sm().child(path.clone())),
+            )
             .when(more > 0, |list| {
                 list.child(muted(
                     t!("dialogs.remove_worktree.more", count = more).into_owned(),
@@ -305,7 +303,12 @@ fn render_removal(owner: &WeakEntity<Condr>, cx: &App) -> AnyElement {
                     .text_sm()
                     .child(t!("dialogs.remove_worktree.teardown")),
             )
-            .child(mono(command.clone()))
+            .child(
+                div()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_size(theme.mono_font_size)
+                    .child(command.clone()),
+            )
             .when(!preview.teardown_approved, |this| {
                 this.child(muted(
                     t!("dialogs.remove_worktree.teardown_new").into_owned(),

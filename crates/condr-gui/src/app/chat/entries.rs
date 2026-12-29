@@ -274,13 +274,7 @@ impl ChatView {
             .debug_selector(|| "chat-unknown".into())
             .child(Icon::new(Glyph::Puzzle).size_3p5().flex_none())
             .child(div().flex_none().child(t!("chat.unknown")))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .child(text.to_owned()),
-            )
+            .child(div().min_w_0().truncate().child(text.to_owned()))
             .into_any_element()
     }
 
@@ -532,7 +526,7 @@ impl ChatView {
                 .px_2p5()
                 .py_1p5()
                 .gap_2()
-                .child(path_text(&file.path, cx).flex_1())
+                .child(path_text(&file.path).flex_1())
                 .child(diff_stat(file.stat, cx))
                 .when_some(target, |this, target| {
                     this.role(Role::Button)
@@ -679,11 +673,10 @@ pub(super) fn chevron(open: bool) -> Icon {
     .opacity(0.6)
 }
 
-/// A path in the code font, its first directories giving way before its name.
-pub(super) fn path_text(path: &str, cx: &App) -> Div {
+/// A path, its first directories giving way before its name.
+pub(super) fn path_text(path: &str) -> Div {
     div()
         .min_w_0()
-        .font_family(cx.theme().mono_font_family.clone())
         .text_size(rems(0.875))
         .overflow_hidden()
         .whitespace_nowrap()

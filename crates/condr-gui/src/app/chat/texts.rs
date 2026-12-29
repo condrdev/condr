@@ -2,11 +2,11 @@
 //! Markdown of an answer, a thought or a plan, and the Kit's `Diff` of an edit. New text goes
 //! into the one it belongs to, so nothing else is parsed or highlighted again.
 
-use super::size::at_interface_size;
 use super::view::ChatView;
 use crate::app::diff_pane::patch_text;
 use crate::app::preview_pane::{LinkTarget, UnreachableImages, link_target, markdown_style};
 use crate::app::syntax::{self, DiffHighlighter, language_for};
+use crate::widgets::code_diff::{DIFF_REM, code_diff};
 use condr_core::chat::{EntryId, ToolDiff};
 use condr_core::is_absolute_path;
 use gpui_kit::base::text::{MarkdownExtensions, TextView, TextViewState};
@@ -168,10 +168,10 @@ impl Texts {
         }
         let state = self.diffs[&key].state.as_ref()?;
         // The Kit's own row height, since a `Diff` fills what it is given.
-        let rem = cx.theme().font_size;
-        let row = rem * (f32::from(cx.theme().mono_font_size) / 16.) * 1.6;
+        let row = cx.theme().mono_font_size * 1.6;
         let lines: usize = diff.hunks.iter().map(|hunk| hunk.lines.len()).sum();
-        let height = row * lines as f32 + rem * 0.25 * diff.hunks.len() as f32;
+        let height = row * lines as f32 + DIFF_REM * 0.25 * diff.hunks.len() as f32;
+        let most = cx.theme().font_size * DIFF_MAX_HEIGHT;
         let diff = Diff::new(state)
             .header_visible(false)
             .hunk_separator(DiffHunkSeparator::Simple)
@@ -179,8 +179,8 @@ impl Texts {
         Some(
             div()
                 .w_full()
-                .h(height.min(rem * DIFF_MAX_HEIGHT))
-                .child(at_interface_size(diff, cx))
+                .h(height.min(most))
+                .child(code_diff(diff))
                 .into_any_element(),
         )
     }

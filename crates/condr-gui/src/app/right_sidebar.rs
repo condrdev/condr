@@ -67,7 +67,7 @@ impl RightSidebarView {
 
 /// The strip of view buttons along the window's right edge (ADR 0076): a medium button and
 /// the gutter either side of it.
-pub(super) const RIGHT_SIDEBAR_STRIP_WIDTH: Pixels = px(40.);
+pub(super) const RIGHT_SIDEBAR_STRIP_WIDTH: Rems = rems(2.5);
 
 /// Dragging the right sidebar's left edge resizes it.
 pub(super) struct DraggedRightSidebar;
@@ -310,7 +310,7 @@ impl Condr {
             .gap_1()
             // The first button sits where a title bar centres its own: on macOS the strip
             // reaches the window's top, beside the title bar.
-            .pt((WORKSPACE_TITLE_BAR_HEIGHT - px(32.)) / 2.)
+            .pt((workspace_title_bar_height(cx) - theme.font_size * 2.) / 2.)
             .bg(theme.sidebar)
             .border_l_1()
             .border_color(theme.sidebar_border)

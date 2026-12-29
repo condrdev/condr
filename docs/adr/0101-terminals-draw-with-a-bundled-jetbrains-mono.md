@@ -39,4 +39,6 @@ The GUI binary grows by the font. At the same size, Windows shows about 9% fewer
 
 The Settings test saves a family, then the default, and finds `font_family` gone from the file while `font_size` stays. It picks JetBrains Mono NL by name, then a family no machine has, which stays chosen while the theme's monospace is the default and the reason is Not installed, and resets to Default with the row's button. Fonts built by hand with one EBLC/EBDT strike: a zero-width byte-aligned mask at 1, 2 and 4 bits is undrawable; a wider glyph, a packed one, an 8-bit one, the bundled font and bytes that are no font are not. swash 0.2.10 panics on exactly the first three. The offscreen screenshots show the font in the Panes and the Font dropdown. By hand on Windows: the list, localized family names included, and bold and italic in a Pane. On a Linux desktop: Anonymous Pro installed and saved, Condr starts, Settings opens without crashing, the terminal draws JetBrains Mono NL with the Linux line under the dropdown, and Anonymous Pro is not listed.
 
-> ADR 0115: the default size is 14 px, and it is the size of Chats too.
+> ADR 0115: the default size is 14 px.
+
+> ADR 0116: the interface has a font of its own, and the terminal's is no longer its monospace: hashes, pairing codes and paths take the interface's. Code blocks, diffs and commands still take the terminal's, now with its size.

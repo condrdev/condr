@@ -306,10 +306,10 @@ fn the_key_goes_back_to_the_pane_of_a_tab_without_a_chat() {
     assert!(has_keyboard(window));
 }
 
-/// Everything in a Chat keeps its proportion to the font size; a menu it opens and the
-/// window around it stay as they are.
+/// What a Chat says follows the interface's font size; a command's output and a diff, the
+/// code's.
 #[test]
-fn a_chat_follows_the_font_size() {
+fn a_chat_follows_the_font_sizes() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);
@@ -317,36 +317,35 @@ fn a_chat_follows_the_font_size() {
     let pane = workspace_with_a_pane(window, &view);
     window.simulate_resize(size(px(1000.), px(700.)));
     let mut sample = Sample::new();
-    sample.state.empty = true;
-    let chat = show(window, &view, pane, &sample);
+    sample.turn(TurnOutcome::Running, 5);
+    sample.tool(ToolCategory::Run, "ls", |tool| tool.output = "one".into());
+    let ran = show(window, &view, pane, &sample);
+    click(window, "chat-step");
     let measure = |window: &mut VisualTestContext| {
-        settle(window, &chat);
-        let height = |window: &mut VisualTestContext, selector| {
-            window.debug_bounds(selector).expect(selector).size.height
+        settle(window, &ran);
+        ["chat-model", "chat-output"].map(|selector| {
+            let bounds = window.debug_bounds(selector).expect(selector);
+            f32::from(bounds.size.height)
+        })
+    };
+    let resize = |window: &mut VisualTestContext, font_use, size| {
+        let font = FontSetting {
+            size,
+            ..FontSetting::default()
         };
-        let header: &'static str =
-            Box::leak(format!("viewer-pane-header-{}", pane.as_u64()).into_boxed_str());
-        let button = height(window, "chat-model");
-        let header = height(window, header);
-        click(window, "chat-model");
-        settle(window, &chat);
-        let menu = height(window, "chat-effort");
-        window.simulate_keystrokes("escape");
-        settle(window, &chat);
-        (button, header, menu)
+        window.update(|_, cx| view.update(cx, |this, cx| this.set_font(font_use, font, cx)));
     };
-    let (button, header, menu) = measure(window);
+    let [button, output] = measure(window);
 
-    let font = PaneFont {
-        size: 21.,
-        ..PaneFont::default()
-    };
-    window.update(|_, cx| view.update(cx, |this, cx| this.set_pane_font(font, cx)));
-    let larger = measure(window);
-    assert!(
-        (larger.0 - button * 1.5).abs() < px(1.),
-        "{:?} from {button:?}",
-        larger.0
-    );
-    assert_eq!((larger.1, larger.2), (header, menu));
+    resize(window, FontUse::Code, 21.);
+    let [same, larger] = measure(window);
+    assert_eq!(same, button);
+    assert!(larger > output + 7., "{larger} from {output}");
+
+    resize(window, FontUse::Code, 14.);
+    resize(window, FontUse::Interface, 21.);
+    let [larger, padded] = measure(window);
+    assert!((larger - button * 1.5).abs() < 1., "{larger} from {button}");
+    // Only the space around the output's one line grew, which is 8 px at either side.
+    assert!((padded - output - 8.).abs() < 1., "{padded} from {output}");
 }

@@ -17,3 +17,5 @@ The costs are accepted. The syntaxes are older than the tree-sitter grammars. ba
 Two changes would reopen this. If large files that agents keep editing make the full reparse visible, the highlighter can cache a syntect `ParseState` every few hundred lines and resume from the one before the change. If a VS Code-grammar engine such as ferriki matures, it fits behind the same seam. The theme settings would carry over, since it resolves TextMate scopes against TextMate themes too.
 
 > ADR 0115: code has no font size of its own any more. `[client.terminal] font_size` is the one size of terminals, code and Chats, and the Highlight theme stands with the terminal's color schemes under Settings > Appearance > Colors.
+
+> ADR 0116: that size is the terminals' and the code's alone, and Chats take the interface's.

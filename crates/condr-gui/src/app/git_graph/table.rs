@@ -7,17 +7,18 @@ use super::*;
 use crate::widgets::format::commit_date;
 use gpui_kit::component::table::{Column, TableDelegate, TableState};
 use rust_i18n::t;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// One lane's width in the graph, and its dot's radius.
 const LANE: Pixels = px(14.);
 const DOT: Pixels = px(3.5);
 /// The columns after the subject, which takes the rest of the table's width.
-const AUTHOR: Pixels = px(110.);
-const DATE: Pixels = px(140.);
-const HASH: Pixels = px(84.);
+const AUTHOR: Rems = rems(6.875);
+const DATE: Rems = rems(8.75);
+const HASH: Rems = rems(5.25);
 /// The narrowest the subject gets before the table scrolls sideways.
-const SUBJECT_MIN: Pixels = px(160.);
+const SUBJECT_MIN: Rems = rems(10.);
 
 /// The label a commit's refs show at the end of its subject, as IntelliJ's compact view
 /// merges them: a local branch with the remotes of the same name, `origin & main`.
@@ -174,6 +175,8 @@ pub(in crate::app) struct CommitTable {
     /// The table's width as last drawn, which the subject fills less the other columns:
     /// Kit's columns have fixed widths.
     pub(super) width: Pixels,
+    /// The rem the columns were last drawn at.
+    pub(super) rem: Pixels,
 }
 
 impl CommitTable {
@@ -235,20 +238,32 @@ impl TableDelegate for CommitTable {
     }
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
+        let [author, date, hash, subject_min] =
+            [AUTHOR, DATE, HASH, SUBJECT_MIN].map(|width| width.to_pixels(self.rem));
+        // Kit's small cell's, which it gives only its own row heights.
+        let paddings = Edges {
+            left: px(6.),
+            right: px(6.),
+            top: px(3.),
+            bottom: px(3.),
+        };
+        let column = |name, title: Cow<'static, str>, width| {
+            Column::new(name, title).width(width).paddings(paddings)
+        };
         match col_ix {
             // The graph touches the row's edges, so the subject has no padding of its own.
             // Less the vertical scrollbar's room.
             0 => Column::new("subject", t!("git_graph.column.subject"))
-                .width((self.width - AUTHOR - DATE - HASH - px(16.)).max(SUBJECT_MIN))
+                .width((self.width - author - date - hash - px(16.)).max(subject_min))
                 .paddings(Edges {
                     left: px(4.),
                     right: px(8.),
                     top: px(0.),
                     bottom: px(0.),
                 }),
-            1 => Column::new("author", t!("git_graph.column.author")).width(AUTHOR),
-            2 => Column::new("date", t!("git_graph.column.date")).width(DATE),
-            _ => Column::new("hash", t!("git_graph.column.hash")).width(HASH),
+            1 => column("author", t!("git_graph.column.author"), author),
+            2 => column("date", t!("git_graph.column.date"), date),
+            _ => column("hash", t!("git_graph.column.hash"), hash),
         }
     }
 
@@ -347,7 +362,6 @@ impl TableDelegate for CommitTable {
                 .into_any_element(),
             _ => div()
                 .truncate()
-                .font_family(cx.theme().mono_font_family.clone())
                 .child(commit.id.chars().take(8).collect::<String>())
                 .into_any_element(),
         }

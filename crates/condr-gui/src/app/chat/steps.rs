@@ -34,11 +34,9 @@ const OUTPUT_MAX_HEIGHT: f32 = 12.;
 struct StepLine {
     icon: Glyph,
     verb: Cow<'static, str>,
-    /// What it reads, runs or looks for, in the code font.
+    /// What it reads, runs or looks for.
     target: String,
     path: bool,
-    /// It is told in words, so not in the code font.
-    prose: bool,
     stat: Option<GitDiffStat>,
 }
 
@@ -151,15 +149,9 @@ impl ChatView {
             .child(div().flex_none().child(line.verb))
             .when(!line.target.is_empty(), |this| {
                 this.child(if line.path {
-                    path_text(&line.target, cx)
+                    path_text(&line.target)
                 } else {
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .when(!line.prose, |this| {
-                            this.font_family(theme.mono_font_family.clone())
-                        })
-                        .child(line.target)
+                    div().min_w_0().truncate().child(line.target)
                 })
             })
             .children(line.stat.map(|stat| diff_stat(stat, cx)))
@@ -397,16 +389,14 @@ fn detail_box(detail: Vec<AnyElement>) -> Div {
 
 /// What the present step works on, under the row's line.
 fn now_box(text: String, cx: &App) -> Div {
-    let theme = cx.theme();
     div()
         .debug_selector(|| "chat-step-now".into())
         .w_full()
         .min_w_0()
         .pt_0p5()
         .pl(rems(INDENT))
-        .font_family(theme.mono_font_family.clone())
         .text_size(rems(0.875))
-        .text_color(theme.muted_foreground)
+        .text_color(cx.theme().muted_foreground)
         .child(div().w_full().line_clamp(2).text_ellipsis().child(text))
 }
 
@@ -449,7 +439,7 @@ pub(super) fn diff_box(
                 .when(body.is_some(), |this| {
                     this.border_b_1().border_color(theme.border)
                 })
-                .child(path_text(&path, cx).flex_1())
+                .child(path_text(&path).flex_1())
                 .child(diff_stat(diff.stat, cx))
                 .when_some(target, |this, target| {
                     this.role(Role::Button)
@@ -464,7 +454,7 @@ pub(super) fn diff_box(
         .into_any_element()
 }
 
-/// Text a tool was given or gave back, in the code font and as it came. One that grows
+/// Text a tool was given or gave back, as code (ADR 0116) and as it came. One that grows
 /// stays on its end unless the person scrolled it.
 pub(super) fn output_box(
     id: String,
@@ -492,7 +482,7 @@ pub(super) fn output_box(
         .rounded(theme.radius)
         .bg(theme.muted.opacity(0.5))
         .font_family(theme.mono_font_family.clone())
-        .text_size(rems(0.875))
+        .text_size(theme.mono_font_size)
         .child(
             div()
                 .id(SharedString::from(format!("{id}-scroll")))
@@ -534,7 +524,6 @@ fn step_text(entry: &Entry) -> StepLine {
         verb,
         target: target.trim().lines().next().unwrap_or_default().to_owned(),
         path: false,
-        prose: false,
         stat: None,
     };
     match &entry.content {
@@ -573,10 +562,7 @@ fn step_text(entry: &Entry) -> StepLine {
             ToolCategory::Run => line(Glyph::Terminal, t!("chat.step.run"), command(tool)),
             ToolCategory::Search => line(Glyph::Search, t!("chat.step.search"), &tool.title),
             ToolCategory::Fetch => line(Glyph::Globe, t!("chat.step.fetch"), &tool.title),
-            ToolCategory::Subagent => StepLine {
-                prose: true,
-                ..line(Glyph::Bot, t!("chat.step.subagent"), &tool.title)
-            },
+            ToolCategory::Subagent => line(Glyph::Bot, t!("chat.step.subagent"), &tool.title),
             ToolCategory::Other => line(Glyph::Wrench, Cow::Owned(tool.name.clone()), &tool.title),
         },
         _ => line(Glyph::Puzzle, Cow::Owned(entry.summary.clone()), ""),

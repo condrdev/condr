@@ -906,7 +906,13 @@ impl Condr {
             .font_semibold()
             .map(|this| crate::widgets::list_row::row_highlight(this, active, cx))
             .child(Icon::new(CondrIconName::ArrowLeftRight).size_4())
-            .child(div().flex_1().child(t!("ports.title").into_owned()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(t!("ports.title").into_owned()),
+            )
             .when(count > 0, |this| {
                 this.child(
                     div()

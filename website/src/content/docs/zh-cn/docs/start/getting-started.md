@@ -13,7 +13,7 @@ Condr 用于在统一界面中管理本地与远程设备上的命令行 Agent�
 
 仅在本机尚无任何 Workspace 时，首次打开桌面应用会自动弹出 **首次设置**（First-run setup）一次。对话框包含五个步骤，每一步均可跳过：
 
-1. **外观**（Appearance）：选择界面语言、主题、终端配色方案与字号，修改立即生效。
+1. **外观**（Appearance）：选择界面语言、主题、终端配色方案，以及终端和代码的字号，修改立即生效。
 2. **Agent**（Agents）：列出本机检测到的 Agent，点击 **安装 Hook**（Install hooks）安装对应 Hook，用于监听状态并在重启后恢复会话；最后一行可发送测试通知，macOS 会在此询问通知权限。
 3. **Workspace**（Workspaces）：通过打开项目、克隆仓库或新建目录添加 Workspace，可连续添加多个。
 4. **编排**（Orchestration）：安装 [Condr Skill](/zh-cn/docs/using/automation/)，使 Agent 能够通过 `condr` CLI 调度其他 Agent。

@@ -466,22 +466,62 @@ settings:
       zh-CN: 字体
       zh-TW: 字型
       ja: フォント
-    font_description:
+    interface_font:
+      en: Interface font
+      zh-CN: 界面字体
+      zh-TW: 介面字型
+      ja: インターフェイスのフォント
+    interface_font_description:
+      en: For the interface and Chats.
+      zh-CN: 用于界面和对话。
+      zh-TW: 用於介面與聊天。
+      ja: インターフェイスとチャットで使用します。
+    interface_font_size_description:
+      en: For the interface and Chats, in pixels.
+      zh-CN: 用于界面和对话，单位为像素。
+      zh-TW: 用於介面與聊天，單位為像素。
+      ja: インターフェイスとチャットで使用します。ピクセル単位。
+    system_font:
+      en: Default (system font)
+      zh-CN: 默认（系统字体）
+      zh-TW: 預設（系統字型）
+      ja: デフォルト（システムフォント）
+    interface_font_not_installed:
+      en: "%{family} is not installed, so the interface uses the system font."
+      zh-CN: 未安装 %{family}，界面正在使用系统字体。
+      zh-TW: '尚未安裝 %{family}，介面將改用系統字型。'
+      ja: '%{family}がインストールされていないため、インターフェイスではシステムフォントを使用します。'
+    interface_font_undrawable:
+      en: "%{family} cannot be drawn on Linux, so the interface uses the system font."
+      zh-CN: "%{family} 在 Linux 上无法绘制，界面正在使用系统字体。"
+      zh-TW: '%{family} 無法在 Linux 上繪製，介面將改用系統字型。'
+      ja: '%{family}はLinuxで描画できないため、インターフェイスではシステムフォントを使用します。'
+    code_font:
+      en: Terminal and code font
+      zh-CN: 终端和代码字体
+      zh-TW: 終端機與程式碼字型
+      ja: ターミナルとコードのフォント
+    code_font_description:
       en: For terminals and code.
       zh-CN: 用于终端和代码。
       zh-TW: 用於終端機與程式碼。
       ja: ターミナルとコードで使用します。
+    code_font_size_description:
+      en: For terminals and code, in pixels.
+      zh-CN: 用于终端和代码，单位为像素。
+      zh-TW: 用於終端機與程式碼，單位為像素。
+      ja: ターミナルとコードで使用します。ピクセル単位。
     default_font:
       en: Default (%{family})
       zh-CN: 默认（%{family}）
       zh-TW: '預設（%{family}）'
       ja: 'デフォルト（%{family}）'
-    font_not_installed:
+    code_font_not_installed:
       en: "%{family} is not installed, so terminals use %{default}."
       zh-CN: 未安装 %{family}，终端正在使用 %{default}。
       zh-TW: '尚未安裝 %{family}，終端機將改用 %{default}。'
       ja: '%{family}がインストールされていないため、ターミナルでは%{default}を使用します。'
-    font_undrawable:
+    code_font_undrawable:
       en: "%{family} cannot be drawn on Linux, so terminals use %{default}."
       zh-CN: "%{family} 在 Linux 上无法绘制，终端正在使用 %{default}。"
       zh-TW: '%{family} 無法在 Linux 上繪製，終端機將改用 %{default}。'
@@ -491,11 +531,6 @@ settings:
       zh-CN: 字号
       zh-TW: 字型大小
       ja: フォントサイズ
-    font_size_description:
-      en: For terminals, code and Chats, in pixels.
-      zh-CN: 用于终端、代码和对话，单位为像素。
-      zh-TW: 用於終端機、程式碼與聊天，單位為像素。
-      ja: ターミナル、コード、チャットで使用します。ピクセル単位。
     decrease_font_size:
       en: Decrease font size
       zh-CN: 减小字号

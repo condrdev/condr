@@ -5,6 +5,7 @@
 pub(crate) mod avatar;
 pub(crate) mod choice;
 pub(crate) mod chooser;
+pub(crate) mod code_diff;
 pub(crate) mod device_menu;
 pub(crate) mod dialogs;
 pub(crate) mod drag_preview;

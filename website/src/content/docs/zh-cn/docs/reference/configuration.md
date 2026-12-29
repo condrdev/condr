@@ -20,7 +20,7 @@ Condr 的配置分为三个层级：
 
 | 页面 | 分区 | 内容 |
 | :--- | :--- | :--- |
-| **外观**（Appearance） | 应用 | 界面语言、主题（**跟随系统**、**浅色**、**深色**）、终端、代码与对话的字体和字号、深色与浅色模式各自的终端配色（界面颜色由此推导），以及 Preview Pane 与 Diff Pane 的语法高亮 |
+| **外观**（Appearance） | 应用 | 界面语言、主题（**跟随系统**、**浅色**、**深色**）、界面字体、终端和代码字体、深色与浅色模式各自的终端配色（界面颜色由此推导），以及 Preview Pane 与 Diff Pane 的语法高亮 |
 | **侧边栏**（Sidebar） | 应用 | 左侧边栏顶部入口（搜索、Tasks、Experts、Forward Ports）的显示开关 |
 | **通知**（Notifications） | 应用 | 系统通知总开关与发送测试通知按钮 |
 | **电源**（Power） | 应用 | **保持屏幕常亮**（Keep the screen awake），与侧边栏底部的图标联动 |
@@ -100,6 +100,19 @@ ports = true
 
 设为 `false` 时隐藏对应入口，功能本身不受影响。
 
+### `[client.interface]` 界面字体
+
+```toml
+[client.interface]
+font_family = "Microsoft YaHei UI"
+font_size = 14
+```
+
+| 键 | 类型或可选值 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `font_family` | string | 系统界面字体 | 界面与对话的字体，对应 **界面字体**（Interface font）下的 **字体**（Font）。留空使用默认字体；未安装的字体，以及在 Linux 上内嵌位图无法绘制的字体，改用默认字体渲染；配置值保持不变，并在下拉列表下方提示。 |
+| `font_size` | 10 ~ 24 | `14` | 界面与对话的字号，像素单位，界面其余尺寸随之缩放；浮点数四舍五入，超出范围截断至边界值 |
+
 ### `[client.terminal]` 终端显示
 
 ```toml
@@ -114,8 +127,8 @@ copy_on_select = true
 
 | 键 | 类型或可选值 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `font_family` | string | `JetBrains Mono NL`（Condr 内置） | 终端、代码与界面其他等宽文字的字体，对应 **字体**（Font）下拉列表。留空使用默认字体；未安装的字体，以及在 Linux 上内嵌位图无法绘制的字体，改用默认字体渲染；配置值保持不变，并在下拉列表下方提示。 |
-| `font_size` | 6 ~ 72 | `14` | 终端、Preview Pane、Diff Pane 与对话的字号，像素单位；浮点数四舍五入，超出范围截断至边界值 |
+| `font_family` | string | `JetBrains Mono NL`（Condr 内置） | 终端和代码的字体，对应 **终端和代码字体**（Terminal and code font）下的 **字体**（Font）。代码包括 Preview Pane、Diff Pane，以及对话中的代码块、diff、命令和输出。留空使用默认字体；未安装的字体，以及在 Linux 上内嵌位图无法绘制的字体，改用默认字体渲染；配置值保持不变，并在下拉列表下方提示。 |
+| `font_size` | 6 ~ 24 | `14` | 终端和代码的字号，像素单位；浮点数四舍五入，超出范围截断至边界值 |
 | `dark_color_scheme` | string | 空 | 深色模式下的终端配色，需与 **深色配色**（Dark colors）列表项一致。深色模式下整个界面的颜色由此推导；缺省、无法识别或为浅色配色时使用默认深色调色板。程序查询终端颜色（OSC 10/11 或深浅模式）时返回当前模式配色；多台桌面端连接同一设备时，以最后连接、修改配色或切换模式的一台为准。 |
 | `light_color_scheme` | string | 空 | 浅色模式下的终端配色，对应 **浅色配色**（Light colors）列表项；缺省、无法识别或为深色配色时使用 GitHub Light Default |
 | `macos_option_as_meta` | `off` / `left` / `right` / `both` | `off` | 仅 macOS：指定哪个 `Option` 键发送 Meta（`Esc` 加该键）而非输入字符；无效值按 `off` 处理，见 [Option 作为 Meta](/zh-cn/docs/reference/keybindings/#option-作为-meta) |

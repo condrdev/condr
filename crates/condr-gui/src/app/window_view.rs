@@ -151,7 +151,7 @@ impl WindowView {
             dock_surface: None,
             workspace_size: size(
                 (window.viewport_size().width - INITIAL_SIDEBAR_WIDTH).max(px(0.)),
-                (window.viewport_size().height - WORKSPACE_TITLE_BAR_HEIGHT).max(px(0.)),
+                (window.viewport_size().height - workspace_title_bar_height(cx)).max(px(0.)),
             ),
             workspace_right_width: px(0.),
             title_bar_end: None,

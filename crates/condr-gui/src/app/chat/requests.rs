@@ -474,11 +474,7 @@ fn always_row(button: Button, rule: Option<&AllowRule>, cx: &App) -> Div {
                 v_flex()
                     .min_w_0()
                     .text_xs()
-                    .child(
-                        div()
-                            .font_family(theme.mono_font_family.clone())
-                            .child(rule.text.clone()),
-                    )
+                    .child(rule.text.clone())
                     .child(div().text_color(theme.muted_foreground).child(kept)),
             )
         })

@@ -302,13 +302,13 @@ pub(super) struct SettingsView {
     pub(super) light_color_scheme: Entity<ColorSchemeSelect>,
     /// The Preview Pane's theme, the same kind of Select.
     pub(super) code_theme: Entity<ColorSchemeSelect>,
-    /// The font as last committed from this window. `Condr` only ever holds the
+    /// The fonts as last committed from this window. `Condr` only ever holds the
     /// normalized form, so a half-edited value never reaches the theme or the config
     /// file, and reopening Settings starts from what is actually in use.
-    pub(super) font_draft: PaneFont,
-    /// The Font dropdown, Default first, then every family this machine has once
+    pub(super) font_drafts: Fonts,
+    /// The Font dropdowns, Default first, then every family this machine has once
     /// they are listed (ADR 0101).
-    pub(super) font_family: Entity<FontSelect>,
+    pub(super) font_families: ByUse<Entity<FontSelect>>,
     /// The Device the Device section shows; this machine whenever Settings opens.
     pub(super) selected_device: ConnectionKey,
     /// The free-text fields; see `TextField` for how they commit.
@@ -452,9 +452,9 @@ impl SettingsView {
                 .folding(false)
                 .searchable(true)
         });
-        let font_draft = owner
+        let font_drafts = owner
             .upgrade()
-            .map(|owner| owner.read(cx).pane_font.clone())
+            .map(|owner| owner.read(cx).fonts.clone())
             .unwrap_or_default();
         // This machine, every time Settings opens (ADR 0089).
         let selected_device = owner
@@ -468,7 +468,7 @@ impl SettingsView {
                     .map_or(owner.active_connection, |c| c.key)
             })
             .unwrap_or_default();
-        let font_family = Self::font_select(&font_draft.family, window, cx);
+        let font_families = Self::font_selects(&font_drafts, window, cx);
         let shell = Self::text_field(
             TextFieldId::Shell,
             connection_shell(&owner, selected_device, cx),
@@ -531,9 +531,9 @@ impl SettingsView {
             dark_color_scheme,
             light_color_scheme,
             code_theme,
-            font_draft,
+            font_drafts,
             selected_device,
-            font_family,
+            font_families,
             shell,
             listen,
             proxy_url,
@@ -672,27 +672,35 @@ impl SettingsView {
         }
     }
 
-    /// The Font dropdown, showing `chosen` at once and every installed family once they are
-    /// listed off the UI thread: listing them all takes a tenth of a second.
-    fn font_select(
-        chosen: &SharedString,
+    /// The Font dropdowns, showing what is chosen at once and every installed family once
+    /// they are listed off the UI thread: listing them all takes a tenth of a second.
+    fn font_selects(
+        chosen: &Fonts,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<FontSelect> {
-        // Default, then `chosen` unless it is Default.
-        let shown = IndexPath::new(usize::from(!chosen.is_empty()));
-        let choices = font_choices(Vec::new(), chosen, cx);
-        let select =
-            cx.new(|cx| SelectState::new(choices, Some(shown), window, cx).searchable(true));
-        cx.subscribe(
-            &select,
-            |this, _, event: &SelectEvent<SearchableVec<FontChoice>>, cx| {
-                if let SelectEvent::Confirm(Some(family)) = event {
-                    this.choose_font(family.clone(), cx);
-                }
-            },
-        )
-        .detach();
+    ) -> ByUse<Entity<FontSelect>> {
+        let mut select = |font_use: FontUse| {
+            let chosen = &chosen[font_use].family;
+            // Default, then `chosen` unless it is Default.
+            let shown = IndexPath::new(usize::from(!chosen.is_empty()));
+            let choices = font_choices(font_use, Vec::new(), chosen, cx);
+            let select =
+                cx.new(|cx| SelectState::new(choices, Some(shown), window, cx).searchable(true));
+            cx.subscribe(
+                &select,
+                move |this, _, event: &SelectEvent<SearchableVec<FontChoice>>, cx| {
+                    if let SelectEvent::Confirm(Some(family)) = event {
+                        this.choose_font(font_use, family.clone(), cx);
+                    }
+                },
+            )
+            .detach();
+            select
+        };
+        let selects = ByUse {
+            interface: select(FontUse::Interface),
+            code: select(FontUse::Code),
+        };
         let text_system = cx.text_system().clone();
         cx.spawn_in(window, async move |this, cx| {
             let families = cx
@@ -700,29 +708,36 @@ impl SettingsView {
                 .spawn(async move { crate::fonts::families(&text_system) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let chosen = this.font_draft.family.clone();
-                let choices = font_choices(families, &chosen, cx);
-                this.font_family.update(cx, |select, cx| {
-                    select.set_items(choices, window, cx);
-                    select.set_selected_value(&chosen, window, cx);
-                });
+                for font_use in FontUse::ALL {
+                    let chosen = this.font_drafts[font_use].family.clone();
+                    let choices = font_choices(font_use, families.clone(), &chosen, cx);
+                    this.font_families[font_use].update(cx, |select, cx| {
+                        select.set_items(choices, window, cx);
+                        select.set_selected_value(&chosen, window, cx);
+                    });
+                }
             });
         })
         .detach();
-        select
+        selects
     }
 
-    /// Commits a family the Font dropdown picked, empty for Default.
-    pub(super) fn choose_font(&mut self, family: SharedString, cx: &mut Context<Self>) {
-        self.font_draft.family = family;
-        self.commit_font(cx);
+    /// Commits a family a Font dropdown picked, empty for Default.
+    pub(super) fn choose_font(
+        &mut self,
+        font_use: FontUse,
+        family: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        self.font_drafts[font_use].family = family;
+        self.commit_font(font_use, cx);
     }
 
     /// Pushes the draft to `Condr`, which normalizes and applies it.
-    fn commit_font(&self, cx: &mut Context<Self>) -> bool {
-        let font = self.font_draft.clone();
+    fn commit_font(&self, font_use: FontUse, cx: &mut Context<Self>) -> bool {
+        let font = self.font_drafts[font_use].clone();
         self.owner
-            .update(cx, move |owner, cx| owner.set_pane_font(font, cx))
+            .update(cx, move |owner, cx| owner.set_font(font_use, font, cx))
             .is_ok()
     }
 }
@@ -820,7 +835,7 @@ impl SettingsView {
             SettingsPageId::Appearance => appearance_page(
                 &self.owner,
                 settings,
-                &self.font_family,
+                &self.font_families,
                 &self.dark_color_scheme,
                 &self.light_color_scheme,
                 &self.code_theme,
@@ -1100,9 +1115,9 @@ mod tests {
     #[cfg(feature = "test-support")]
     use gpui_kit::component::ActiveTheme as _;
 
-    use super::{Appearance, PaneFont};
+    use super::{Appearance, FontSetting, FontUse};
     #[cfg(feature = "test-support")]
-    use super::{apply_appearance, apply_pane_font};
+    use super::{Fonts, apply_appearance, apply_fonts};
 
     #[test]
     fn appearance_round_trips_through_its_stored_name() {
@@ -1118,42 +1133,48 @@ mod tests {
     }
 
     #[test]
-    fn pane_font_size_stays_within_bounds() {
-        assert_eq!(PaneFont::clamp_size(1.), PaneFont::MIN_SIZE);
-        assert_eq!(PaneFont::clamp_size(500.), PaneFont::MAX_SIZE);
-        assert_eq!(PaneFont::clamp_size(14.), 14.);
-        assert_eq!(PaneFont::clamp_size(13.5), 14.);
-        assert_eq!(PaneFont::clamp_size(f32::NAN), PaneFont::default().size);
+    fn font_sizes_stay_within_bounds() {
+        for (font_use, least) in [(FontUse::Interface, 10.), (FontUse::Code, 6.)] {
+            assert_eq!(font_use.clamp_size(1.), least);
+            assert_eq!(font_use.clamp_size(500.), 24.);
+            assert_eq!(font_use.clamp_size(14.), 14.);
+            assert_eq!(font_use.clamp_size(13.5), 14.);
+            assert_eq!(font_use.clamp_size(f32::NAN), FontSetting::DEFAULT_SIZE);
 
-        // Typed values stay as typed; only the normalized copy is corrected.
-        let typed = PaneFont {
-            family: "  ".into(),
-            size: 1.,
-        };
-        let normalized = typed.normalized();
-        assert_eq!(normalized.family, PaneFont::default().family);
-        assert_eq!(normalized.size, PaneFont::MIN_SIZE);
-        assert_eq!(typed.family.as_ref(), "  ");
+            // Typed values stay as typed; only the normalized copy is corrected.
+            let typed = FontSetting {
+                family: "  ".into(),
+                size: 1.,
+            };
+            let normalized = typed.normalized(font_use);
+            assert_eq!(normalized.family, FontSetting::default().family);
+            assert_eq!(normalized.size, least);
+            assert_eq!(typed.family.as_ref(), "  ");
+        }
     }
 
     #[cfg(feature = "test-support")]
     #[gpui_kit::test]
-    fn the_pane_font_survives_an_appearance_change(cx: &mut gpui_kit::TestAppContext) {
+    fn the_fonts_survive_an_appearance_change(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
-            // The bundled family, not Kit's own default, which a mode change would restore.
-            let font = PaneFont {
+            // The bundled family, not Kit's own defaults, which a mode change would restore.
+            let font = |size| FontSetting {
                 family: crate::fonts::DEFAULT_FAMILY.into(),
-                size: 17.,
+                size,
             };
-            apply_pane_font(&font, cx);
+            let fonts = Fonts {
+                interface: font(21.),
+                code: font(17.),
+            };
+            apply_fonts(&fonts, cx);
             apply_appearance(Appearance::Dark, None, cx);
             apply_appearance(Appearance::Light, None, cx);
-            assert_eq!(
-                cx.theme().mono_font_family.as_ref(),
-                crate::fonts::DEFAULT_FAMILY
-            );
-            assert_eq!(cx.theme().mono_font_size, gpui_kit::px(17.));
+            let theme = cx.theme();
+            assert_eq!(theme.font_family, crate::fonts::DEFAULT_FAMILY);
+            assert_eq!(theme.font_size, gpui_kit::px(24.), "the rem of 21 px text");
+            assert_eq!(theme.mono_font_family, crate::fonts::DEFAULT_FAMILY);
+            assert_eq!(theme.mono_font_size, gpui_kit::px(17.));
         });
     }
 

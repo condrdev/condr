@@ -816,7 +816,7 @@ pub(super) const TITLE_BAR_LEFT_PADDING: Pixels = px(12.);
 /// content on the same line and the buttons down the right edge line up.
 pub(super) const SIDEBAR_CONTENT_GUTTER: Pixels = px(12.);
 /// A small icon-only Kit button: the least the title segment must hold for its toggle.
-const TITLE_TOGGLE_SLOT: Pixels = px(24.);
+const TITLE_TOGGLE_SLOT: Rems = rems(1.5);
 
 /// The main window's title bar continues the sidebars and the Workspace: its left segment
 /// is the sidebar's width and color, its middle segment hosts the Tab strip, and the open
@@ -857,9 +857,10 @@ fn workspace_title_bar(
     // segment cannot match it: it sizes to its toggle instead and drops the border that
     // could no longer line up with the sidebar below.
     let segment_width = title_sidebar_width - TITLE_BAR_LEFT_PADDING;
-    let segment_fits = segment_width >= TITLE_TOGGLE_SLOT + SIDEBAR_CONTENT_GUTTER;
+    let segment_fits =
+        segment_width >= TITLE_TOGGLE_SLOT.to_pixels(theme.font_size) + SIDEBAR_CONTENT_GUTTER;
     TitleBar::new()
-        .h(WORKSPACE_TITLE_BAR_HEIGHT)
+        .h(workspace_title_bar_height(cx))
         // The sidebar's color reaches the window edge, traffic-light inset included.
         .bg(theme.sidebar)
         // The Kit draws the bottom edge, so it runs under its window controls too.
@@ -1038,12 +1039,9 @@ impl Render for Condr {
         // settle together. Its shut end is short of the column's by the window controls.
         let tabs_width = drawn_sidebar.map(|_| {
             let viewport = window.viewport_size().width;
-            let shut = view
-                .title_bar_end
-                .unwrap_or(viewport - RIGHT_SIDEBAR_STRIP_WIDTH)
-                - left_width;
-            let open =
-                viewport - view.sidebars.right_width - RIGHT_SIDEBAR_STRIP_WIDTH - left_width;
+            let strip = RIGHT_SIDEBAR_STRIP_WIDTH.to_pixels(window.rem_size());
+            let shut = view.title_bar_end.unwrap_or(viewport - strip) - left_width;
+            let open = viewport - view.sidebars.right_width - strip - left_width;
             (shut + (open - shut) * right_open).max(px(0.))
         });
         // The Tasks window draws Tasks alone, as a Tab window draws its Tab (ADR 0069).
@@ -1384,7 +1382,7 @@ fn bring_back_button(owner: WeakEntity<Condr>) -> AnyElement {
 /// A Tab window's title bar: its name and Bring Back, with neither Tab strip nor sidebar.
 fn tab_window_title_bar(title: String, bring_back: Option<AnyElement>, cx: &App) -> TitleBar {
     TitleBar::new()
-        .h(WORKSPACE_TITLE_BAR_HEIGHT)
+        .h(workspace_title_bar_height(cx))
         .bg(cx.theme().title_bar)
         .border_color(cx.theme().border)
         .child(

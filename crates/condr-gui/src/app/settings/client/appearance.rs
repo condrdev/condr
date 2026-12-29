@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::syntax::{self, CodeTheme};
-use crate::fonts::{DEFAULT_FAMILY, Substitution};
+use crate::fonts::{DEFAULT_FAMILY, SYSTEM_FAMILY, Substitution};
 use crate::interface_colors;
 use gpui_kit::component::select::SelectItem;
 use rust_i18n::t;
@@ -49,47 +49,37 @@ impl Appearance {
     }
 }
 
-/// The font of every Pane: its family in terminals and code, its size in Chats too (ADR 0115).
-/// Lives on the Appearance page.
+/// The interface's font and the one of terminals and code, as the Appearance page sets
+/// them (ADR 0116).
+pub(in crate::app) type Fonts = ByUse<FontSetting>;
+
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::app) struct PaneFont {
-    /// As chosen, empty for the bundled default; `crate::fonts::drawn` says what it draws
-    /// as (ADR 0101).
+pub(in crate::app) struct FontSetting {
+    /// As chosen, empty for the default; `crate::fonts::drawn` says what it draws as
+    /// (ADR 0101).
     pub family: SharedString,
     pub size: f32,
 }
 
-impl PaneFont {
-    pub(in crate::app) const MIN_SIZE: f32 = 6.;
-    pub(in crate::app) const MAX_SIZE: f32 = 72.;
-    /// What a Chat's own proportions are drawn for.
+impl FontSetting {
+    pub(in crate::app) const MAX_SIZE: f32 = 24.;
     pub(in crate::app) const DEFAULT_SIZE: f32 = 14.;
 
-    /// Whole pixels within bounds: the stepper moves by one and shows integers, so a
-    /// hand-edited `13.5` becomes 14 rather than a value the UI cannot display.
-    pub(in crate::app) fn clamp_size(size: f32) -> f32 {
-        if size.is_finite() {
-            size.round().clamp(Self::MIN_SIZE, Self::MAX_SIZE)
-        } else {
-            Self::DEFAULT_SIZE
-        }
-    }
-
-    /// What the theme and the config file get: an empty family falls back to the
-    /// default and the size is clamped. The typed value itself stays as is.
-    pub(in crate::app) fn normalized(&self) -> Self {
+    /// What the theme and the config file get: a blank family is the default and the size
+    /// is clamped. The typed value itself stays as is.
+    pub(in crate::app) fn normalized(&self, font_use: FontUse) -> Self {
         Self {
             family: if self.family.trim().is_empty() {
-                Self::default().family
+                SharedString::default()
             } else {
                 self.family.clone()
             },
-            size: Self::clamp_size(self.size),
+            size: font_use.clamp_size(self.size),
         }
     }
 }
 
-impl Default for PaneFont {
+impl Default for FontSetting {
     fn default() -> Self {
         Self {
             family: SharedString::default(),
@@ -98,13 +88,53 @@ impl Default for PaneFont {
     }
 }
 
-/// Everything reads it from the theme's mono font, which a mode change keeps. A
-/// family that cannot be drawn gives the default its place (ADR 0101).
-pub(in crate::app) fn apply_pane_font(font: &PaneFont, cx: &mut App) {
-    let (family, _) = crate::fonts::drawn(&font.family, cx);
+impl FontUse {
+    /// The interface stays large enough to find the way back to this page.
+    pub(in crate::app) fn min_size(self) -> f32 {
+        match self {
+            Self::Interface => 10.,
+            Self::Code => 6.,
+        }
+    }
+
+    /// Whole pixels within bounds: the stepper moves by one and shows integers, so a
+    /// hand-edited `13.5` becomes 14 rather than a value the UI cannot display.
+    pub(in crate::app) fn clamp_size(self, size: f32) -> f32 {
+        if size.is_finite() {
+            size.round().clamp(self.min_size(), FontSetting::MAX_SIZE)
+        } else {
+            FontSetting::DEFAULT_SIZE
+        }
+    }
+
+    /// What its family's row and field are known by.
+    fn family_id(self) -> &'static str {
+        match self {
+            Self::Interface => "interface-font-family",
+            Self::Code => "code-font-family",
+        }
+    }
+
+    /// What its size's row and stepper are known by.
+    fn size_id(self) -> &'static str {
+        match self {
+            Self::Interface => "interface-font-size",
+            Self::Code => "code-font-size",
+        }
+    }
+}
+
+/// Everything reads the fonts from the theme, which a mode change leaves them in. A family
+/// that cannot be drawn gives the default its place (ADR 0101).
+pub(in crate::app) fn apply_fonts(fonts: &Fonts, cx: &mut App) {
+    let (interface, _) = crate::fonts::drawn(FontUse::Interface, &fonts.interface.family, cx);
+    let (code, _) = crate::fonts::drawn(FontUse::Code, &fonts.code.family, cx);
     let theme = Theme::global_mut(cx);
-    theme.mono_font_family = family;
-    theme.mono_font_size = px(font.size);
+    theme.font_family = interface;
+    // The theme's is the rem. The size chosen is the one most text has, `text_sm`'s.
+    theme.font_size = px(fonts.interface.size / 0.875);
+    theme.mono_font_family = code;
+    theme.mono_font_size = px(fonts.code.size);
     // The Base layer keeps its own projection of the typography tokens.
     Theme::sync_base(cx);
     cx.refresh_windows();
@@ -248,65 +278,73 @@ pub(in crate::app) fn select_appearance(owner: &WeakEntity<Condr>, value: &str, 
     let _ = owner.update(cx, |this, cx| this.set_appearance(appearance, cx));
 }
 
-/// What the Font dropdown shows, empty for Default; tests read it without the widget.
+/// What `font_use`'s Font dropdown shows, empty for Default; tests read it without the
+/// widget.
 #[cfg(all(test, feature = "test-support"))]
-pub(in crate::app) fn pane_font_family(
+pub(in crate::app) fn font_family(
     settings: &Entity<SettingsView>,
+    font_use: FontUse,
     cx: &App,
 ) -> Option<SharedString> {
-    settings
-        .read(cx)
-        .font_family
+    settings.read(cx).font_families[font_use]
         .read(cx)
         .selected_value()
         .cloned()
 }
 
-/// What picking a family in the Font dropdown does; tests call it without the widget.
+/// What picking a family in `font_use`'s Font dropdown does; tests call it without the
+/// widget.
 #[cfg(all(test, feature = "test-support"))]
-pub(in crate::app) fn select_pane_font_family(
+pub(in crate::app) fn select_font_family(
     settings: &Entity<SettingsView>,
+    font_use: FontUse,
     family: SharedString,
     cx: &mut App,
 ) {
-    settings.update(cx, |this, cx| this.choose_font(family, cx));
+    settings.update(cx, |this, cx| this.choose_font(font_use, family, cx));
 }
 
-/// Whether the font family is not the default, so its reset button shows.
-pub(in crate::app) fn pane_font_family_is_dirty(owner: &WeakEntity<Condr>, cx: &App) -> bool {
+/// Whether `font_use`'s family is not the default, so its reset button shows.
+pub(in crate::app) fn font_family_is_dirty(
+    owner: &WeakEntity<Condr>,
+    font_use: FontUse,
+    cx: &App,
+) -> bool {
     owner
         .upgrade()
-        .is_some_and(|owner| !owner.read(cx).pane_font.family.is_empty())
+        .is_some_and(|owner| !owner.read(cx).fonts[font_use].family.is_empty())
 }
 
-/// What the Font reset button does: back to Default, in the preference and the dropdown.
-pub(in crate::app) fn reset_pane_font_family(
+/// What a Font reset button does: back to Default, in the preference and the dropdown.
+pub(in crate::app) fn reset_font_family(
     settings: &Entity<SettingsView>,
+    font_use: FontUse,
     window: &mut Window,
     cx: &mut App,
 ) {
     settings.update(cx, |this, cx| {
-        this.choose_font(SharedString::default(), cx);
-        this.font_family.update(cx, |select, cx| {
+        this.choose_font(font_use, SharedString::default(), cx);
+        this.font_families[font_use].update(cx, |select, cx| {
             select.set_selected_value(&SharedString::default(), window, cx)
         });
     });
 }
 
-/// One entry of the Font dropdown: a family, or the default as an empty one. Each shows in
+/// One entry of a Font dropdown: a family, or the default as an empty one. Each shows in
 /// its own font, as herdr's does, unless it would not draw as itself.
 #[derive(Clone)]
 pub(in crate::app) struct FontChoice {
+    font_use: FontUse,
     family: SharedString,
     preview: bool,
 }
 
 impl FontChoice {
     fn shown(&self) -> AnyElement {
-        let family = if self.family.is_empty() {
-            SharedString::new_static(DEFAULT_FAMILY)
-        } else {
-            self.family.clone()
+        let family = match self.font_use {
+            _ if !self.family.is_empty() => self.family.clone(),
+            FontUse::Interface => SharedString::new_static(SYSTEM_FAMILY),
+            FontUse::Code => SharedString::new_static(DEFAULT_FAMILY),
         };
         div()
             .when(self.preview, |this| this.font_family(family))
@@ -319,10 +357,10 @@ impl SelectItem for FontChoice {
     type Value = SharedString;
 
     fn title(&self) -> SharedString {
-        if self.family.is_empty() {
-            t!("settings.appearance.default_font", family = DEFAULT_FAMILY).into()
-        } else {
-            self.family.clone()
+        match self.font_use {
+            _ if !self.family.is_empty() => self.family.clone(),
+            FontUse::Interface => t!("settings.appearance.system_font").into(),
+            FontUse::Code => t!("settings.appearance.default_font", family = DEFAULT_FAMILY).into(),
         }
     }
 
@@ -341,9 +379,10 @@ impl SelectItem for FontChoice {
 
 pub(in crate::app) type FontSelect = SelectState<SearchableVec<FontChoice>>;
 
-/// The Font dropdown's entries: Default, then `families`, then `chosen` where they lack it,
+/// `font_use`'s Font dropdown's entries: Default, then `families`, then `chosen` where they lack it,
 /// as they do a family that is not installed.
 pub(in crate::app) fn font_choices(
+    font_use: FontUse,
     families: Vec<SharedString>,
     chosen: &SharedString,
     cx: &App,
@@ -351,22 +390,43 @@ pub(in crate::app) fn font_choices(
     let mut choices: Vec<FontChoice> = std::iter::once(SharedString::default())
         .chain(families)
         .map(|family| FontChoice {
+            font_use,
             family,
             preview: true,
         })
         .collect();
     if !choices.iter().any(|choice| choice.family == *chosen) {
         choices.push(FontChoice {
+            font_use,
             family: chosen.clone(),
-            preview: crate::fonts::drawn(chosen, cx).0 == *chosen,
+            preview: crate::fonts::drawn(font_use, chosen, cx).0 == *chosen,
         });
     }
     SearchableVec::new(choices)
 }
 
-/// The Font row: the dropdown, its reset, and under it why the terminal draws with another
-/// font than the one chosen, when it does (ADR 0101).
+/// One font's group: its family and its size.
+fn font_group(
+    font_use: FontUse,
+    owner: &WeakEntity<Condr>,
+    settings: &Entity<SettingsView>,
+    select: &Entity<FontSelect>,
+    cx: &App,
+) -> SettingsGroup {
+    let title = match font_use {
+        FontUse::Interface => message!("settings.appearance.interface_font"),
+        FontUse::Code => message!("settings.appearance.code_font"),
+    };
+    SettingsGroup::new()
+        .title(title)
+        .item(font_family_item(font_use, owner, settings, select, cx))
+        .item(font_size_row(font_use, settings))
+}
+
+/// A Font row: the dropdown, its reset, and under it why another font is drawn than the one
+/// chosen, when it is (ADR 0101).
 fn font_family_item(
+    font_use: FontUse,
     owner: &WeakEntity<Condr>,
     settings: &Entity<SettingsView>,
     select: &Entity<FontSelect>,
@@ -374,61 +434,78 @@ fn font_family_item(
 ) -> SettingRow {
     let chosen = owner
         .upgrade()
-        .map(|owner| owner.read(cx).pane_font.family.clone())
+        .map(|owner| owner.read(cx).fonts[font_use].family.clone())
         .unwrap_or_default();
-    let description = match crate::fonts::drawn(&chosen, cx).1 {
-        None => message!("settings.appearance.font_description"),
-        Some(Substitution::NotInstalled) => message!(
-            "settings.appearance.font_not_installed",
+    let substitution = crate::fonts::drawn(font_use, &chosen, cx).1;
+    let description = match (font_use, substitution) {
+        (FontUse::Interface, None) => message!("settings.appearance.interface_font_description"),
+        (FontUse::Interface, Some(Substitution::NotInstalled)) => message!(
+            "settings.appearance.interface_font_not_installed",
+            family = chosen
+        ),
+        (FontUse::Interface, Some(Substitution::Undrawable)) => message!(
+            "settings.appearance.interface_font_undrawable",
+            family = chosen
+        ),
+        (FontUse::Code, None) => message!("settings.appearance.code_font_description"),
+        (FontUse::Code, Some(Substitution::NotInstalled)) => message!(
+            "settings.appearance.code_font_not_installed",
             family = chosen,
             default = DEFAULT_FAMILY
         ),
-        Some(Substitution::Undrawable) => message!(
-            "settings.appearance.font_undrawable",
+        (FontUse::Code, Some(Substitution::Undrawable)) => message!(
+            "settings.appearance.code_font_undrawable",
             family = chosen,
             default = DEFAULT_FAMILY
         ),
     };
-    let shown = select.clone();
+    let select = select.clone();
     let dirty_owner = owner.clone();
     let reset_settings = settings.clone();
     SettingRow::new(message!("settings.appearance.font"), move |_, _| {
-        scheme_select_field("pane-font-family", &shown)
+        scheme_select_field(font_use.family_id(), &select)
     })
     .reset(
-        "pane-font-family",
-        move |cx| pane_font_family_is_dirty(&dirty_owner, cx),
-        move |window, cx| reset_pane_font_family(&reset_settings, window, cx),
+        font_use.family_id(),
+        move |cx| font_family_is_dirty(&dirty_owner, font_use, cx),
+        move |window, cx| reset_font_family(&reset_settings, font_use, window, cx),
     )
     .description(description)
 }
 
-/// What the Font size field shows.
-pub(in crate::app) fn pane_font_size(settings: &Entity<SettingsView>, cx: &App) -> f64 {
-    f64::from(settings.read(cx).font_draft.size)
+/// What `font_use`'s Font size field shows.
+pub(in crate::app) fn font_size(
+    settings: &Entity<SettingsView>,
+    font_use: FontUse,
+    cx: &App,
+) -> f64 {
+    f64::from(settings.read(cx).font_drafts[font_use].size)
 }
 
-/// What the Font size field does on every change.
-pub(in crate::app) fn select_pane_font_size(
+/// What `font_use`'s Font size field does on every change.
+pub(in crate::app) fn select_font_size(
     settings: &Entity<SettingsView>,
+    font_use: FontUse,
     size: f64,
     cx: &mut App,
 ) {
     settings.update(cx, |this, cx| {
-        this.font_draft.size = size as f32;
-        this.commit_font(cx);
+        this.font_drafts[font_use].size = size as f32;
+        this.commit_font(font_use, cx);
     });
 }
 
 /// What the Font size stepper buttons do: one pixel at a time, within bounds.
-pub(in crate::app) fn step_pane_font_size(
+pub(in crate::app) fn step_font_size(
     settings: &Entity<SettingsView>,
+    font_use: FontUse,
     delta: f32,
     cx: &mut App,
 ) {
     settings.update(cx, |this, cx| {
-        this.font_draft.size = PaneFont::clamp_size(this.font_draft.size + delta);
-        this.commit_font(cx);
+        let draft = &mut this.font_drafts[font_use];
+        draft.size = font_use.clamp_size(draft.size + delta);
+        this.commit_font(font_use, cx);
     });
 }
 
@@ -464,7 +541,7 @@ pub(in crate::app) fn reset_color_scheme(
 pub(in crate::app) fn appearance_page(
     owner: &WeakEntity<Condr>,
     settings: &Entity<SettingsView>,
-    font_family: &Entity<FontSelect>,
+    font_families: &ByUse<Entity<FontSelect>>,
     dark_color_scheme: &Entity<ColorSchemeSelect>,
     light_color_scheme: &Entity<ColorSchemeSelect>,
     code_theme: &Entity<ColorSchemeSelect>,
@@ -492,15 +569,20 @@ pub(in crate::app) fn appearance_page(
                 .description(message!("settings.appearance.theme_description")),
             ),
         )
-        .group(
-            SettingsGroup::new()
-                .title(message!("settings.appearance.font"))
-                .item(font_family_item(owner, settings, font_family, cx))
-                .item(
-                    pane_font_size_row(settings)
-                        .description(message!("settings.appearance.font_size_description")),
-                ),
-        )
+        .group(font_group(
+            FontUse::Interface,
+            owner,
+            settings,
+            &font_families[FontUse::Interface],
+            cx,
+        ))
+        .group(font_group(
+            FontUse::Code,
+            owner,
+            settings,
+            &font_families[FontUse::Code],
+            cx,
+        ))
         .group(
             SettingsGroup::new()
                 .title(message!("settings.appearance.colors"))
@@ -533,24 +615,32 @@ pub(in crate::app) fn language_row(owner: &WeakEntity<Condr>) -> SettingRow {
     )
 }
 
-/// The font size, as Appearance and First-run setup show it.
-pub(in crate::app) fn pane_font_size_row(settings: &Entity<SettingsView>) -> SettingRow {
+/// `font_use`'s size, as Appearance and First-run setup show it.
+pub(in crate::app) fn font_size_row(
+    font_use: FontUse,
+    settings: &Entity<SettingsView>,
+) -> SettingRow {
     let (size_get, size_set, size_dirty) = (settings.clone(), settings.clone(), settings.clone());
-    let default_size = PaneFont::default().size;
+    let default_size = f64::from(FontSetting::DEFAULT_SIZE);
     SettingRow::new(message!("settings.appearance.font_size"), move |_, cx| {
-        font_size_stepper(&size_get, cx)
+        font_size_stepper(font_use, &size_get, cx)
     })
     .reset(
-        "pane-font-size",
-        move |cx| pane_font_size(&size_dirty, cx) != f64::from(default_size),
-        move |_, cx| select_pane_font_size(&size_set, f64::from(default_size), cx),
+        font_use.size_id(),
+        move |cx| font_size(&size_dirty, font_use, cx) != default_size,
+        move |_, cx| select_font_size(&size_set, font_use, default_size, cx),
     )
+    .description(match font_use {
+        FontUse::Interface => message!("settings.appearance.interface_font_size_description"),
+        FontUse::Code => message!("settings.appearance.code_font_size_description"),
+    })
 }
 
 /// A stepper rather than a text field: the number widget rewrites half-typed values that
 /// leave its range, and one pixel at a time is how a font size gets tuned anyway.
-fn font_size_stepper(settings: &Entity<SettingsView>, cx: &App) -> Div {
-    let size = settings.read(cx).font_draft.size;
+fn font_size_stepper(font_use: FontUse, settings: &Entity<SettingsView>, cx: &App) -> Div {
+    let size = settings.read(cx).font_drafts[font_use].size;
+    let id = font_use.size_id();
     let button = |direction: &'static str, icon, delta: f32, enabled: bool| {
         let settings = settings.clone();
         let label = if delta < 0. {
@@ -559,16 +649,16 @@ fn font_size_stepper(settings: &Entity<SettingsView>, cx: &App) -> Div {
             t!("settings.appearance.increase_font_size")
         };
         div()
-            .debug_selector(move || format!("pane-font-size-{direction}"))
+            .debug_selector(move || format!("{id}-{direction}"))
             .child(
-                Button::new(format!("pane-font-size-{direction}"))
+                Button::new(format!("{id}-{direction}"))
                     .icon(icon)
                     .small()
                     .outline()
                     .tooltip(label.clone())
                     .accessibility_label(label)
                     .disabled(!enabled)
-                    .on_click(move |_, _, cx| step_pane_font_size(&settings, delta, cx)),
+                    .on_click(move |_, _, cx| step_font_size(&settings, font_use, delta, cx)),
             )
     };
     h_flex()
@@ -578,7 +668,7 @@ fn font_size_stepper(settings: &Entity<SettingsView>, cx: &App) -> Div {
             "decrease",
             IconName::Minus,
             -1.,
-            size > PaneFont::MIN_SIZE,
+            size > font_use.min_size(),
         ))
         .child(
             div()
@@ -590,7 +680,7 @@ fn font_size_stepper(settings: &Entity<SettingsView>, cx: &App) -> Div {
             "increase",
             IconName::Plus,
             1.,
-            size < PaneFont::MAX_SIZE,
+            size < FontSetting::MAX_SIZE,
         ))
 }
 
@@ -657,20 +747,25 @@ impl Condr {
     /// Stores the normalized font, so this value, the theme and the config file
     /// never disagree; the half-typed state lives in Settings. Saving is
     /// debounced so a burst of keystrokes rewrites the file once.
-    pub(in crate::app) fn set_pane_font(&mut self, font: PaneFont, cx: &mut Context<Self>) {
-        let font = font.normalized();
-        if self.pane_font == font {
+    pub(in crate::app) fn set_font(
+        &mut self,
+        font_use: FontUse,
+        font: FontSetting,
+        cx: &mut Context<Self>,
+    ) {
+        let font = font.normalized(font_use);
+        if self.fonts[font_use] == font {
             return;
         }
-        self.pane_font = font;
-        apply_pane_font(&self.pane_font, cx);
-        // The Chats take their size from here.
+        self.fonts[font_use] = font;
+        apply_fonts(&self.fonts, cx);
+        // The Chats measure their rows again.
         cx.notify();
-        self._font_save = Some(cx.spawn(async move |this, cx| {
+        self._font_saves[font_use] = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FONT_SAVE_DEBOUNCE).await;
             // Notify so a save error reaches the UI without waiting for another event.
             let _ = this.update(cx, |this, cx| {
-                this.save_pane_font(cx);
+                this.save_font(font_use, cx);
                 cx.notify();
             });
         }));

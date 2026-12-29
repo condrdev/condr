@@ -781,10 +781,11 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     let select = window
         .debug_bounds("dark-color-scheme")
         .expect("the Dark colors select should render");
-    // Both Selects stay inside the page, ending where the Font size stepper does.
-    let stepper = window.debug_bounds("pane-font-size-increase").unwrap();
+    // The Selects stay inside the page, ending where the Font size stepper does.
+    let stepper = window.debug_bounds("code-font-size-increase").unwrap();
     for selector in [
-        "pane-font-family",
+        "interface-font-family",
+        "code-font-family",
         "dark-color-scheme",
         "light-color-scheme",
     ] {
@@ -874,44 +875,76 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
         "the code theme Select must show Default after a reset"
     );
 
-    // Font (ADR 0101): Default shows first; the bundled family named is a choice of its own.
-    let font_family = |app: &gpui_kit::App| view.read(app).pane_font.family.clone();
-    assert_eq!(
-        window.read(|app| pane_font_family(&settings_view, app)),
-        Some("".into())
-    );
-    window.update(|_, cx| {
-        select_pane_font_family(&settings_view, crate::fonts::DEFAULT_FAMILY.into(), cx)
-    });
-    assert_eq!(window.read(font_family), crate::fonts::DEFAULT_FAMILY);
-    assert!(window.read(|app| pane_font_family_is_dirty(&owner, app)));
-    // A family this machine lacks stays chosen, says so, and draws with the default.
-    let missing = gpui_kit::SharedString::from("Condr Missing Font");
-    window.update(|_, cx| select_pane_font_family(&settings_view, missing.clone(), cx));
-    assert_eq!(window.read(font_family), missing);
-    assert_eq!(
-        window.read(|app| app.theme().mono_font_family.clone()),
-        crate::fonts::DEFAULT_FAMILY,
-        "a missing family must not leave the grid to a proportional fallback"
-    );
-    assert_eq!(
-        window.read(|app| crate::fonts::drawn(&missing, app).1),
-        Some(crate::fonts::Substitution::NotInstalled)
-    );
-    // Its reset button puts the preference and the dropdown back to Default.
-    window.update(|window, cx| _ = window.draw(cx));
-    let reset = window
-        .debug_bounds("setting-reset-pane-font-family")
-        .expect("a chosen font shows its reset button");
-    window.simulate_click(reset.center(), Modifiers::default());
-    window.run_until_parked();
-    assert_eq!(window.read(font_family), "");
-    assert!(!window.read(|app| pane_font_family_is_dirty(&owner, app)));
-    assert_eq!(
-        window.read(|app| pane_font_family(&settings_view, app)),
-        Some("".into()),
-        "the dropdown must show Default after a reset"
-    );
+    // The two fonts (ADR 0116): Default shows first; the bundled family named is a choice of
+    // its own (ADR 0101). Neither touches the other. The tests' text system gives every
+    // family one font, so what the system font is called there says nothing.
+    let drawn_family = |font_use| {
+        move |app: &gpui_kit::App| match font_use {
+            FontUse::Interface => app.theme().font_family.clone(),
+            FontUse::Code => app.theme().mono_font_family.clone(),
+        }
+    };
+    for (font_use, other, reset) in [
+        (
+            FontUse::Interface,
+            FontUse::Code,
+            "setting-reset-interface-font-family",
+        ),
+        (
+            FontUse::Code,
+            FontUse::Interface,
+            "setting-reset-code-font-family",
+        ),
+    ] {
+        let chosen = |app: &gpui_kit::App| view.read(app).fonts[font_use].family.clone();
+        let dirty = |app: &gpui_kit::App| font_family_is_dirty(&owner, font_use, app);
+        let shown = |app: &gpui_kit::App| font_family(&settings_view, font_use, app);
+        let others = window.read(|app| view.read(app).fonts[other].clone());
+        assert_eq!(window.read(shown), Some("".into()));
+        window.update(|_, cx| {
+            let bundled = crate::fonts::DEFAULT_FAMILY.into();
+            select_font_family(&settings_view, font_use, bundled, cx)
+        });
+        assert_eq!(window.read(chosen), crate::fonts::DEFAULT_FAMILY);
+        assert_eq!(
+            window.read(drawn_family(font_use)),
+            crate::fonts::DEFAULT_FAMILY
+        );
+        assert!(window.read(dirty));
+        // A family this machine lacks stays chosen, says so, and draws with the default.
+        let missing = gpui_kit::SharedString::from("Condr Missing Font");
+        window.update(|_, cx| select_font_family(&settings_view, font_use, missing.clone(), cx));
+        assert_eq!(window.read(chosen), missing);
+        if font_use == FontUse::Code {
+            assert_eq!(
+                window.read(drawn_family(font_use)),
+                crate::fonts::DEFAULT_FAMILY,
+                "a missing family must not leave a terminal's grid to a proportional fallback"
+            );
+        }
+        assert_eq!(
+            window.read(|app| crate::fonts::drawn(font_use, &missing, app).1),
+            Some(crate::fonts::Substitution::NotInstalled)
+        );
+        // Its reset button puts the preference and the dropdown back to Default.
+        window.update(|window, cx| _ = window.draw(cx));
+        let reset = window
+            .debug_bounds(reset)
+            .expect("a chosen font shows its reset button");
+        window.simulate_click(reset.center(), Modifiers::default());
+        window.run_until_parked();
+        assert_eq!(window.read(chosen), "");
+        assert!(!window.read(dirty));
+        assert_eq!(
+            window.read(shown),
+            Some("".into()),
+            "the dropdown must show Default after a reset"
+        );
+        assert_eq!(
+            window.read(|app| view.read(app).fonts[other].clone()),
+            others
+        );
+    }
 
     // Shell: the General page edits the selected Device; the Server stores the value and
     // reports it back, so the connection's settings follow the field.
@@ -948,42 +981,54 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
         })
     }));
 
-    // Font size: the real stepper buttons, one pixel per click, clamped to the bounds.
-    let default_size = f64::from(PaneFont::default().size);
+    // Font size: the real stepper buttons, one pixel per click, clamped to the bounds. The
+    // interface's is the size of `text_sm`, 14 px of the theme's 16.
+    for (font_use, decrease, increase) in [
+        (
+            FontUse::Code,
+            "code-font-size-decrease",
+            "code-font-size-increase",
+        ),
+        (
+            FontUse::Interface,
+            "interface-font-size-decrease",
+            "interface-font-size-increase",
+        ),
+    ] {
+        let default_size = FontSetting::DEFAULT_SIZE;
+        let drawn = |window: &mut VisualTestContext| {
+            window.read(|app| match font_use {
+                FontUse::Interface => app.theme().font_size * 0.875,
+                FontUse::Code => app.theme().mono_font_size,
+            })
+        };
+        let click = |window: &mut VisualTestContext, button| {
+            window.update(|window, cx| _ = window.draw(cx));
+            let button = window.debug_bounds(button).expect("the stepper renders");
+            window.simulate_click(button.center(), Modifiers::default());
+            window.run_until_parked();
+        };
+        click(window, decrease);
+        assert_eq!(
+            window.read(|app| font_size(&settings_view, font_use, app)),
+            f64::from(default_size - 1.)
+        );
+        assert_eq!(drawn(window), px(default_size - 1.));
+        click(window, increase);
+        click(window, increase);
+        assert_eq!(drawn(window), px(default_size + 1.));
+        window.update(|_, cx| step_font_size(&settings_view, font_use, -100., cx));
+        assert_eq!(
+            drawn(window),
+            px(font_use.min_size()),
+            "stepping never leaves the allowed range"
+        );
+        window.update(|_, cx| {
+            select_font_size(&settings_view, font_use, f64::from(default_size), cx)
+        });
+        assert_eq!(drawn(window), px(default_size));
+    }
     window.update(|window, cx| _ = window.draw(cx));
-    let decrease = window
-        .debug_bounds("pane-font-size-decrease")
-        .expect("the Font size stepper should render");
-    window.simulate_click(decrease.center(), Modifiers::default());
-    window.run_until_parked();
-    assert_eq!(
-        window.read(|app| pane_font_size(&settings_view, app)),
-        default_size - 1.
-    );
-    assert_eq!(
-        window.read(|app| app.theme().mono_font_size),
-        px(PaneFont::default().size - 1.)
-    );
-    window.update(|window, cx| _ = window.draw(cx));
-    let increase = window.debug_bounds("pane-font-size-increase").unwrap();
-    window.simulate_click(increase.center(), Modifiers::default());
-    window.simulate_click(increase.center(), Modifiers::default());
-    window.run_until_parked();
-    assert_eq!(
-        window.read(|app| app.theme().mono_font_size),
-        px(PaneFont::default().size + 1.)
-    );
-    window.update(|_, cx| step_pane_font_size(&settings_view, -100., cx));
-    assert_eq!(
-        window.read(|app| app.theme().mono_font_size),
-        px(PaneFont::MIN_SIZE),
-        "stepping never leaves the allowed range"
-    );
-    window.update(|_, cx| select_pane_font_size(&settings_view, default_size, cx));
-    assert_eq!(
-        window.read(|app| app.theme().mono_font_size),
-        px(PaneFont::default().size)
-    );
 
     // Agents: opening Settings asked the Server for every agent's hooks state, and the
     // Agent integrations page renders those rows without reading the window entity
@@ -1052,8 +1097,9 @@ fn chosen_appearance_persists_and_survives_gui_restart() {
         }
         window.update(|_, cx| {
             view.update(cx, |this, cx| {
-                this.set_pane_font(
-                    PaneFont {
+                this.set_font(
+                    FontUse::Code,
+                    FontSetting {
                         family: "Cascadia Mono".into(),
                         size: 18.,
                     },
@@ -1151,8 +1197,9 @@ fn font_changes_reach_the_config_once_the_debounce_elapses() {
     for family in ["Cascadia", "Cascadia Mono"] {
         window.update(|_, cx| {
             view.update(cx, |this, cx| {
-                this.set_pane_font(
-                    PaneFont {
+                this.set_font(
+                    FontUse::Code,
+                    FontSetting {
                         family: family.into(),
                         size: 1.,
                     },
@@ -1178,13 +1225,23 @@ fn font_changes_reach_the_config_once_the_debounce_elapses() {
         "the intermediate value must never reach the file:\n{saved}"
     );
     assert!(
-        saved.contains(&format!("font_size = {:.1}", PaneFont::MIN_SIZE)),
+        saved.contains(&format!("font_size = {:.1}", FontUse::Code.min_size())),
         "the saved size is the normalized one:\n{saved}"
     );
 
     // Back to the default family: it leaves the file, so a later default reaches it.
     window.update(|_, cx| {
-        view.update(cx, |this, cx| this.set_pane_font(PaneFont::default(), cx));
+        view.update(cx, |this, cx| {
+            this.set_font(FontUse::Code, FontSetting::default(), cx);
+            this.set_font(
+                FontUse::Interface,
+                FontSetting {
+                    size: 16.,
+                    ..FontSetting::default()
+                },
+                cx,
+            );
+        });
     });
     window.executor().advance_clock(Duration::from_secs(1));
     window.run_until_parked();
@@ -1192,6 +1249,10 @@ fn font_changes_reach_the_config_once_the_debounce_elapses() {
     assert!(
         !saved.contains("font_family") && saved.contains("font_size"),
         "the default family must not be saved, the size still is:\n{saved}"
+    );
+    assert!(
+        saved.contains("[client.interface]\nfont_size = 16.0"),
+        "each font waits for its own save:\n{saved}"
     );
     drop(server);
 }
@@ -2612,7 +2673,7 @@ fn the_settings_search_goes_to_a_setting_and_marks_it() {
     draw(window);
     let mark = window.debug_bounds("settings-mark").expect("marked");
     let stepper = window
-        .debug_bounds("pane-font-size-decrease")
+        .debug_bounds("code-font-size-decrease")
         .expect("on its page");
     assert!(mark.contains(&stepper.center()));
     assert!(in_field(window), "the next result is a key away");

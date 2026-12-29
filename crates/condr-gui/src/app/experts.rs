@@ -442,13 +442,20 @@ impl Condr {
                     crate::widgets::list_row::row_highlight(this, page == ContentPage::Experts, cx)
                 })
                 .child(Icon::new(Glyph::UserRoundGroup).size_4())
-                .child(div().flex_1().child(t!("experts.title").into_owned()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(t!("experts.title").into_owned()),
+                )
                 .on_click(move |_, window, cx| {
                     let _ = owner.update(cx, |this, cx| this.toggle_experts(window, cx));
                 })
         });
         let entries = v_flex()
             .flex_1()
+            .min_w_0()
             .gap_2()
             .child(
                 v_flex()

@@ -246,7 +246,6 @@ impl ChatView {
                         .child(
                             div()
                                 .flex_none()
-                                .font_family(theme.mono_font_family.clone())
                                 .text_size(rems(0.8125))
                                 .child(format!("/{}", command.name)),
                         )

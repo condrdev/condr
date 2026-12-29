@@ -2,7 +2,6 @@
 //! (ADR 0078) or a Chat (ADR 0115) in a Pane's card, its header taking the Pane's click, drag
 //! and menu as a terminal's does.
 
-use super::chat::ChatView;
 use super::dock::{DraggedPane, PANE_RADIUS};
 use super::switch::switch_button;
 use super::terminal_panel::{INNER_RADIUS, pane_menu, split_button, zoom_button};
@@ -206,7 +205,10 @@ impl Condr {
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .children(view.map(|view| ChatView::sized(view, cx)))
+                        // It says itself when it changed (ADR 0115).
+                        .children(view.map(|view| {
+                            AnyView::from(view).cached(StyleRefinement::default().size_full())
+                        }))
                         .into_any_element(),
                     title,
                 )

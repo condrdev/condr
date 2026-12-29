@@ -42,7 +42,6 @@ pub(crate) fn problem_box(
                 .child(div().font_medium().child(title.into()))
                 .children(detail.map(|detail| {
                     div()
-                        .font_family(theme.mono_font_family.clone())
                         .text_size(rems(0.75))
                         .text_color(theme.muted_foreground)
                         .child(SelectableText::new(

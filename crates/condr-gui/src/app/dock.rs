@@ -443,7 +443,7 @@ impl Condr {
             size(
                 (window.viewport_size().width - self.window_view(window).sidebar_layout_width())
                     .max(px(1.)),
-                (window.viewport_size().height - WORKSPACE_TITLE_BAR_HEIGHT).max(px(1.)),
+                (window.viewport_size().height - workspace_title_bar_height(cx)).max(px(1.)),
             )
         });
 

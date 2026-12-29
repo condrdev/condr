@@ -545,7 +545,7 @@ impl Render for TerminalPanel {
                 h_flex()
                     .id(format!("terminal-pane-header-{key}-{}", pane_id.as_u64()))
                     .debug_selector(move || format!("terminal-pane-header-{}", pane_id.as_u64()))
-                    .h(px(28.))
+                    .h(rems(1.75))
                     .w_full()
                     .flex_shrink_0()
                     .justify_between()

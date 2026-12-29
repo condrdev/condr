@@ -485,8 +485,8 @@ impl Render for RunEditor {
                                     .debug_selector(|| "run-configuration-command".into())
                                     .child(
                                         Textarea::new(&draft.command)
-                                            .text_sm()
-                                            .font_family(theme.mono_font_family.clone()),
+                                            .font_family(theme.mono_font_family.clone())
+                                            .text_size(theme.mono_font_size),
                                     ),
                             ),
                     )

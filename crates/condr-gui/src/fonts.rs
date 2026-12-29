@@ -1,13 +1,71 @@
-//! The fonts a Terminal draws with (ADR 0101): the bundled default, and the families
-//! installed on this machine, short of those GPUI's Linux rasterizer cannot draw.
+//! The interface's font and the one of terminals and code (ADR 0116): their defaults, the
+//! system's and a bundled one (ADR 0101), and the families installed on this machine, short
+//! of those GPUI's Linux rasterizer cannot draw.
 
 use gpui_kit::{App, Global, SharedString, TextSystem, font};
 use std::borrow::Cow;
 
-/// The terminal's default font, bundled so a Pane's columns do not depend on what the
-/// machine has installed. Its four faces are what the terminal draws: bold and italic
+/// The default font of terminals and code, bundled so a Pane's columns do not depend on what
+/// the machine has installed. Its four faces are what the terminal draws: bold and italic
 /// each, and both.
 pub(crate) const DEFAULT_FAMILY: &str = "JetBrains Mono NL";
+/// GPUI's name for the system's own font, the interface's default.
+pub(crate) const SYSTEM_FAMILY: &str = ".SystemUIFont";
+
+/// What a font is for (ADR 0116).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FontUse {
+    /// Words: the interface, what a Chat says and rendered Markdown.
+    Interface,
+    /// Terminals, and code and commands in a block of their own.
+    Code,
+}
+
+impl FontUse {
+    pub(crate) const ALL: [Self; 2] = [Self::Interface, Self::Code];
+
+    /// The family it draws with unless another is chosen. The system's is named as Kit's
+    /// theme names it, by the family it resolves to: on Linux the virtual name is looked up
+    /// anew for every run of text.
+    fn default_family(self, cx: &App) -> SharedString {
+        match self {
+            Self::Code => SharedString::new_static(DEFAULT_FAMILY),
+            Self::Interface => {
+                let text_system = cx.text_system();
+                text_system
+                    .get_font_for_id(text_system.resolve_font(&font(SYSTEM_FAMILY)))
+                    .map_or(SharedString::new_static(SYSTEM_FAMILY), |font| font.family)
+            }
+        }
+    }
+}
+
+/// One `T` for each [`FontUse`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ByUse<T> {
+    pub(crate) interface: T,
+    pub(crate) code: T,
+}
+
+impl<T> std::ops::Index<FontUse> for ByUse<T> {
+    type Output = T;
+
+    fn index(&self, font_use: FontUse) -> &T {
+        match font_use {
+            FontUse::Interface => &self.interface,
+            FontUse::Code => &self.code,
+        }
+    }
+}
+
+impl<T> std::ops::IndexMut<FontUse> for ByUse<T> {
+    fn index_mut(&mut self, font_use: FontUse) -> &mut T {
+        match font_use {
+            FontUse::Interface => &mut self.interface,
+            FontUse::Code => &mut self.code,
+        }
+    }
+}
 
 /// Marks an App whose text system has the bundled fonts.
 struct BundledFonts;
@@ -43,12 +101,19 @@ pub(crate) enum Substitution {
     Undrawable,
 }
 
-/// The family a Terminal draws `chosen` with, an empty name being the default, and why
-/// that is not `chosen` when it is not. A missing family would otherwise draw in GPUI's
-/// fallback, a proportional font that breaks the grid.
-pub(crate) fn drawn(chosen: &SharedString, cx: &App) -> (SharedString, Option<Substitution>) {
-    let default = SharedString::new_static(DEFAULT_FAMILY);
-    if chosen.is_empty() || chosen == DEFAULT_FAMILY {
+/// The family `chosen` for `font_use` is drawn with, an empty name being the default, and
+/// why that is not `chosen` when it is not. A missing family would otherwise draw in GPUI's
+/// fallback, a proportional font that breaks a terminal's grid.
+pub(crate) fn drawn(
+    font_use: FontUse,
+    chosen: &SharedString,
+    cx: &App,
+) -> (SharedString, Option<Substitution>) {
+    if chosen == DEFAULT_FAMILY {
+        return (chosen.clone(), None);
+    }
+    let default = font_use.default_family(cx);
+    if chosen.is_empty() {
         return (default, None);
     }
     if !is_installed(chosen, cx) {
@@ -76,7 +141,7 @@ fn is_installed(family: &str, cx: &App) -> bool {
         != text_system.resolve_font(&font("condr-font-that-is-not-installed"))
 }
 
-/// The families the Font dropdown offers: every installed one but macOS's hidden ones,
+/// The families the Font dropdowns offer: every installed one but macOS's hidden ones,
 /// alphabetically, short of those Linux cannot draw. Slow, so it runs off the UI thread.
 pub(crate) fn families(text_system: &TextSystem) -> Vec<SharedString> {
     let mut names = text_system.all_font_names();
@@ -117,8 +182,7 @@ pub(crate) mod linux {
             for family in &undrawable {
                 tracing::warn!(
                     "the font {family:?} has bitmap glyphs Linux cannot draw (dfrg/swash#139), \
-                     so terminals use {} in its place",
-                    super::DEFAULT_FAMILY
+                     so the default font is used in its place"
                 );
             }
             undrawable

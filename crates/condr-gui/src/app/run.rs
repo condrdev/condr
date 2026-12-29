@@ -362,14 +362,17 @@ impl Condr {
         window.defer(cx, move |window, cx| {
             window.open_alert(cx, move |alert, _, cx| {
                 let (owner, entry) = (owner.clone(), entry.clone());
-                let mono = cx.theme().mono_font_family.clone();
+                let command = div()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(cx.theme().mono_font_size)
+                    .child(entry.runs.clone());
                 alert
                     .confirm()
                     .title(t!("run.approve_title", name = entry.name.clone()))
                     .description(
                         v_flex()
                             .gap_2()
-                            .child(div().font_family(mono).child(entry.runs.clone()))
+                            .child(command)
                             .child(t!("dialogs.worktree.run_remembered")),
                     )
                     .ok_text(t!("dialogs.worktree.run"))

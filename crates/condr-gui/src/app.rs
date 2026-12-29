@@ -114,6 +114,7 @@ fn viewer_is(session: Option<&Session>, pane_id: PaneId, kind: ViewerKind) -> bo
         .and_then(condr_core::Pane::viewer)
         .is_some_and(|viewer| viewer.kind() == kind)
 }
+use crate::fonts::{ByUse, FontUse};
 use crate::widgets::dialogs::ModalDialogs as _;
 use condr_client::{DeviceKey, TcpEndpoint};
 use condr_host::{ClientConnection, ConnectionCancellation, Endpoint};
@@ -163,16 +164,16 @@ use server_admin::{ServerHealth, ServerInvite};
 use server_connection::*;
 use server_management::AddDeviceDialog;
 use settings::{
-    Appearance, PaneFont, SettingsView, apply_appearance, apply_color_schemes, apply_pane_font,
-    sync_theme_with_system,
+    Appearance, FontSetting, Fonts, SettingsView, apply_appearance, apply_color_schemes,
+    apply_fonts, sync_theme_with_system,
 };
 #[cfg(all(test, feature = "test-support"))]
 use settings::{
-    code_theme_is_dirty, color_scheme_is_dirty, pane_font_family, pane_font_family_is_dirty,
-    pane_font_size, reset_code_theme, select_appearance, select_code_theme,
-    select_pane_font_family, select_pane_font_size, select_server_shell, select_settings_device,
-    select_settings_page, selected_appearance, selected_code_theme, server_listen, server_shell,
-    set_proxy_mode, set_proxy_url, set_server_listen, step_pane_font_size,
+    code_theme_is_dirty, color_scheme_is_dirty, font_family, font_family_is_dirty, font_size,
+    reset_code_theme, select_appearance, select_code_theme, select_font_family, select_font_size,
+    select_server_shell, select_settings_device, select_settings_page, selected_appearance,
+    selected_code_theme, server_listen, server_shell, set_proxy_mode, set_proxy_url,
+    set_server_listen, step_font_size,
 };
 use startup::connect_to_server;
 #[cfg(test)]
@@ -290,8 +291,11 @@ const COLLAPSED_SIDEBAR_WIDTH: Pixels = px(48.);
 /// The Agents section's heading and one row, the least its handle leaves it (ADR 0067).
 const MIN_AGENTS_HEIGHT: Pixels = px(80.);
 /// The main window's title bar hosts the Tab strip, so it takes the strip's old height
-/// rather than the Kit's default; the Tabs keep the same room above and below.
-const WORKSPACE_TITLE_BAR_HEIGHT: Pixels = px(36.);
+/// rather than the Kit's default; the Tabs keep the same room above and below. It grows with
+/// the interface's text, and never gets too low for the window's own controls.
+fn workspace_title_bar_height(cx: &App) -> Pixels {
+    (cx.theme().font_size * 2.25).max(px(36.))
+}
 
 /// A menu item's icon. The Kit centres it on the label's cap height, which leaves it a
 /// pixel above the lowercase most labels are made of; it moves down to meet them.
@@ -407,7 +411,7 @@ pub(crate) struct Condr {
     drop_batches: HashMap<u64, transfers::DropBatch>,
     /// Whether the transfer strip lists each file.
     transfer_strip_open: bool,
-    pane_font: PaneFont,
+    fonts: Fonts,
     /// `[client.keybindings]` as last read or written; `keymap` is what it comes to.
     keybindings: toml::Table,
     keymap: keymap::Keymap,
@@ -444,7 +448,7 @@ pub(crate) struct Condr {
     /// Where Settings goes once the repository saves its leave prompt sent come back saved.
     settings_leave: Option<settings::SettingsLeave>,
     /// The pending debounced font save; replacing it cancels the previous one.
-    _font_save: Option<Task<()>>,
+    _font_saves: ByUse<Option<Task<()>>>,
     /// Where the Tab, Workspace or Server being dragged would land; drawn as a line.
     drop_target: Option<left_sidebar::DropTarget>,
     /// What the drag in flight would open in a window of its own if released outside its
@@ -530,7 +534,7 @@ impl Condr {
             sidebar_entries,
             auto_check_updates,
             update_channel,
-            pane_font,
+            fonts,
             dark_color_scheme,
             light_color_scheme,
             code_theme,
@@ -565,7 +569,7 @@ impl Condr {
             });
         apply_appearance(appearance, Some(window), cx);
         crate::fonts::load(cx);
-        apply_pane_font(&pane_font, cx);
+        apply_fonts(&fonts, cx);
         // On Linux a chosen font draws once the scan finds swash can draw it (ADR 0101).
         #[cfg(target_os = "linux")]
         cx.spawn(async move |this, cx| {
@@ -574,7 +578,7 @@ impl Condr {
                     crate::fonts::linux::undrawable();
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| apply_pane_font(&this.pane_font, cx));
+            let _ = this.update(cx, |this, cx| apply_fonts(&this.fonts, cx));
         })
         .detach();
         apply_color_schemes(&dark_color_scheme, &light_color_scheme, cx);
@@ -591,8 +595,10 @@ impl Condr {
             this.cancel_transfers_before_quit();
             this.stop_server_before_quit();
             // A change made less than a debounce before quitting is still saved.
-            if this._font_save.is_some() {
-                this.save_pane_font(cx);
+            for font_use in FontUse::ALL {
+                if this._font_saves[font_use].is_some() {
+                    this.save_font(font_use, cx);
+                }
             }
             let pending = this.config_save.take();
             this.save_state_now(cx);
@@ -675,7 +681,7 @@ impl Condr {
             next_transfer_id: 0,
             drop_batches: HashMap::new(),
             transfer_strip_open: false,
-            pane_font,
+            fonts,
             keybindings,
             keymap: keymap::Keymap::default(),
             recent_actions: Vec::new(),
@@ -696,7 +702,7 @@ impl Condr {
             settings: None,
             settings_return: ContentPage::Workspace,
             settings_leave: None,
-            _font_save: None,
+            _font_saves: ByUse::default(),
             drop_target: None,
             drag_out: None,
             _quit_subscription: quit_subscription,

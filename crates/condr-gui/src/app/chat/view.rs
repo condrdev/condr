@@ -11,6 +11,7 @@ use super::questions::Questions;
 use super::reveal::Reveal;
 use super::rows::{Row, difference, rows};
 use super::texts::{Places, Texts};
+use crate::app::settings::{FontSetting, Fonts};
 use crate::app::{Condr, ConnectionKey};
 use condr_client::chat::{ChatChanges, ChatModel, Received};
 use condr_core::chat::{
@@ -56,8 +57,8 @@ pub(in crate::app) struct ChatFacts {
     /// It has a conversation, so an empty view of it is one still on its way.
     pub(in crate::app) started: bool,
     pub(in crate::app) connected: bool,
-    /// What the text of an answer takes; the rest of the Chat keeps its proportion to it.
-    pub(in crate::app) font_size: f32,
+    /// What its rows' heights go by.
+    pub(in crate::app) fonts: Fonts,
 }
 
 /// A message on its way.
@@ -166,7 +167,7 @@ impl ChatView {
                     if this.facts.connected && !facts.connected {
                         this.disconnected();
                     }
-                    if this.facts.font_size != facts.font_size {
+                    if this.facts.fonts != facts.fonts {
                         this.list.remeasure();
                     }
                     this.facts = facts;
@@ -645,6 +646,11 @@ impl ChatView {
             // Where it is; the list follows on from here if that is the end.
             self.list.scroll_to(top);
         }
+    }
+
+    /// How much larger the text is than by default.
+    pub(super) fn scale(&self) -> f32 {
+        self.facts.fonts.interface.size / FontSetting::DEFAULT_SIZE
     }
 
     pub(super) fn is_narrow(&self) -> bool {

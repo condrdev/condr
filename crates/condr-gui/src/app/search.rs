@@ -236,8 +236,14 @@ impl Condr {
             .font_semibold()
             .map(|this| crate::widgets::list_row::row_highlight(this, false, cx))
             .child(Icon::new(IconName::Search).size_4())
-            .child(div().flex_1().child(t!("sidebar.search").into_owned()))
-            .child(double_shift(cx))
+            // Where both do not fit, the keys give way.
+            .child(
+                div()
+                    .flex_grow(1.)
+                    .flex_shrink_0()
+                    .child(t!("sidebar.search").into_owned()),
+            )
+            .child(div().min_w_0().overflow_hidden().child(double_shift(cx)))
             .on_click(move |_, window, cx| open_all(&owner, window, cx))
             .into_any_element()
     }
