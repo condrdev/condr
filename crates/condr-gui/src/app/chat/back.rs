@@ -4,6 +4,7 @@
 
 use super::composer::Written;
 use super::device::BY;
+use super::entries::dimmed;
 use super::rows::Row;
 use super::view::ChatView;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
@@ -195,6 +196,8 @@ impl ChatView {
                 .ghost()
                 .xsmall()
                 .icon(Glyph::Pencil)
+                // Disabled it has a dimmer color of its own.
+                .when(!compacted, |it| it.text_color(cx.theme().muted_foreground))
                 .disabled(compacted)
                 .tooltip(if compacted {
                     t!("chat.edit.compacted")
@@ -218,16 +221,15 @@ impl ChatView {
                         .text_color(cx.theme().muted_foreground)
                         .child(time)
                 }))
+                .children(edit)
                 .when(!text.trim().is_empty(), |this| {
-                    this.child(
-                        Clipboard::new(SharedString::from(format!("chat-copy-{id}")))
-                            .xsmall()
-                            .tooltip(t!("chat.copy"))
-                            .accessibility_label(t!("chat.copy"))
-                            .value(text),
-                    )
-                })
-                .children(edit),
+                    let copy = Clipboard::new(SharedString::from(format!("chat-copy-{id}")))
+                        .xsmall()
+                        .tooltip(t!("chat.copy"))
+                        .accessibility_label(t!("chat.copy"))
+                        .value(text);
+                    this.child(dimmed(copy).debug_selector(|| "chat-copy-message".into()))
+                }),
         )
     }
 
@@ -240,6 +242,7 @@ impl ChatView {
                 .debug_selector(|| "chat-fork".into())
                 .ghost()
                 .xsmall()
+                .text_color(cx.theme().muted_foreground)
                 .icon(Glyph::GitFork)
                 .tooltip(t!("chat.fork"))
                 .accessibility_label(t!("chat.fork"))

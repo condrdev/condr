@@ -79,6 +79,13 @@ fn an_edit_puts_aside_what_was_written_and_gives_it_back() {
     window.simulate_input("later");
     point_at_message(window);
     assert!(shows(window, "chat-message-time"));
+    // Copy ends the row, under the message's own right edge.
+    let edit = window.debug_bounds("chat-edit").unwrap();
+    let copy = window.debug_bounds("chat-copy-message").unwrap();
+    assert!(edit.right() <= copy.left(), "{edit:?} before {copy:?}");
+    window.simulate_click(copy.center(), Modifiers::default());
+    let copied = window.read(|app| app.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("Fix the lexer"));
     click(window, "chat-edit");
     assert!(shows(window, "chat-editing"));
     assert_eq!(in_composer(window, &chat), "Fix the lexer");

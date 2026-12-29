@@ -36,6 +36,15 @@ pub(super) const INDENT: f32 = 1.5;
 /// The most files a Turn's card shows before it scrolls, in rems.
 const FILES_MAX_HEIGHT: f32 = 14.;
 
+/// Kit's copy button takes no color, so its opacity brings it to the secondary one of the
+/// line it is on.
+pub(super) fn dimmed(copy: Clipboard) -> Div {
+    div()
+        .opacity(0.6)
+        .hover(|style| style.opacity(1.))
+        .child(copy)
+}
+
 pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -462,6 +471,7 @@ impl ChatView {
                     text.unwrap_or_default().into()
                 }
             });
+        let copy = dimmed(copy);
         let group = SharedString::from(format!("chat-answer-{id}"));
         div()
             .debug_selector(|| "chat-answer".into())
