@@ -77,6 +77,7 @@ const ACP: AcpSpec = AcpSpec {
     ended: Some("session_end"),
     keeps_folder: false,
     terminal_flags: [Some("--permission-mode"), Some("--model"), Some("--effort")],
+    model_ends: None,
     refused: &[],
     extensions: None,
 };

@@ -97,9 +97,18 @@ impl Protocol for AcpSpec {
     }
 
     fn in_terminal(&self, settings: &Settings) -> Vec<String> {
-        let values = [&settings.mode, &settings.model, &settings.effort];
+        let Settings {
+            mode,
+            model,
+            effort,
+        } = settings;
+        let model = model.as_deref().map(|id| {
+            let name = self.model_ends.and_then(|end| id.rsplit_once(end));
+            name.map_or(id, |(name, _)| name)
+        });
+        let values = [mode.as_deref(), model, effort.as_deref()];
         let set = self.terminal_flags.iter().zip(values);
-        let set = set.filter_map(|(flag, value)| Some([(*flag)?, value.as_deref()?]));
+        let set = set.filter_map(|(flag, value)| Some([(*flag)?, value?]));
         set.flatten().map(str::to_owned).collect()
     }
 }

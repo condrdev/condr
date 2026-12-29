@@ -688,6 +688,14 @@ class MiMo(Acp):
         signed_in = {"model": "fake/fake-model", "provider": {"fake": provider}}
         self.write_home(".config/mimocode/mimocode.json", json.dumps({"autoupdate": False, "share": "disabled", "permission": {"bash": "ask"}, **(signed_in if self.signed_in else {})}))
 
+    def in_terminal(self, beside):
+        """What it asks at its first start there is answered."""
+        path = self.home / ".config/mimocode/mimocode.json"
+        server = {"type": "local", "command": [beside["command"], *beside["args"]]}
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"mcp": {"beside": server}}))
+        self.write_home(".local/share/mimocode/trusted-workspaces.json", json.dumps({"trustedPaths": [str(self.work)]}))
+        self.write_home(".local/state/mimocode/kv.json", '{"agreement_accepted": true}')
+
 
 class MiniMax(Acp):
     name, flags = "mcode", ("acp",)

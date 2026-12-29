@@ -89,7 +89,9 @@ const ACP: AcpSpec = AcpSpec {
     }),
     ended: None,
     keeps_folder: true,
+    // It has `--model` and `--agent`, and with `--session` goes by its record all the same.
     terminal_flags: [None; 3],
+    model_ends: None,
     // After an edit that was allowed it wants the Client to write it as well, and does it itself.
     refused: &["fs/write_text_file"],
     extensions: None,

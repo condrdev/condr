@@ -14,10 +14,10 @@
 | Grok Build | ACP v1 | 1.0.116、1.0.120 | 1.0.116 | 通过 | macOS、Linux、Windows 通过 |
 | Oh My Pi | ACP v1 | 19.8.14 | 19.8.14 | 通过 | 不通过：终端退出后 MCP 服务器还在 |
 | Antigravity CLI | ACP v1 | 1.6.4 | 1.6.4 | 通过 | macOS、Linux、Windows 通过 |
-| Qwen Code | ACP v1 | 0.34.0 | 0.34.0 | 通过（macOS） | 还没测 |
-| Kimi Code | ACP v1 | 2.11.1 | 2.11.1 | 通过（macOS） | 还没测 |
+| Qwen Code | ACP v1 | 0.34.0 | 0.34.0 | 通过（macOS） | macOS 通过，等 Linux 和 Windows |
+| Kimi Code | ACP v1 | 2.11.1 | 2.11.1 | 通过（macOS） | macOS 通过，等 Linux 和 Windows |
 | CodeBuddy Code | ACP v1 | 2.192.0 | 2.192.0 | 通过（macOS） | 不做 |
-| MiMo Code | ACP v1 | 0.1.18 | 0.1.18 | 通过（macOS） | 还没测 |
+| MiMo Code | ACP v1 | 0.1.18 | 0.1.18 | 通过（macOS） | 不通过：换了没用过的模型带不到终端 |
 | MiniMax Code | ACP v1 | 0.9.3 | 0.9.3 | 通过（macOS） | 不做 |
 
 Copilot、Goose、Vibe、Kilo、Qoder 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
@@ -100,6 +100,9 @@ Copilot、Goose、Vibe、Kilo、Qoder 在这一阶段之后逐个开。Cursor �
 - **Grok Build、Antigravity**：全部通过，在 Chat 里选的模型也带到了终端。2026-12-26 起 `hands_over` 是 `true`；Linux 和 Windows 上 2026-12-27 在 CI 里通过。
 - **OpenCode**：有两处不通过。Condr 的插件写在 `tui.json` 里，2.x 的终端改用 `cli.json`，不加载它，所以不报会话 ID，从终端切不过来。另外 2.x 的终端都连到一个后台服务（`opencode serve --service`），对话和 MCP 服务器都在那里跑，终端退出后它还在；加 `--standalone` 启动就没有。对话本身两边都看得到，也记得住。
 - **Oh My Pi**：终端把 MCP 服务器放在一个后台进程（`__omp_worker_daemon`）里跑，终端退出后还要留一分钟左右。其余都通过。
+- **Qwen Code、Kimi Code**：macOS 上全部通过，2026-12-30。Linux 和 Windows 还没跑，所以 `hands_over` 还是 `false`；打开时把它们加进 `chat.yml` 的 `handover`。Qwen Code 的模型在 ACP 里叫 `名字(openai)`，终端的 `--model` 只认名字。
+- **MiMo Code**：`--session` 恢复会话时不理会 `--model`，只看记录里最后用的是哪个。在 Chat 里换了模型、还没发消息就回终端，换的就丢了。其余都通过。
+- **Qwen Code、Kimi Code 的“空闲”报早了**：启动后先报 `state=idle`，过 0.1 到 0.2 秒才开始收输入，这之间打进去的字会丢。人碰不到，`condr agent start` 之后马上 `condr agent prompt` 会碰到。
 
 ## Windows
 

@@ -76,6 +76,7 @@ const ACP: AcpSpec = AcpSpec {
     ended: None,
     keeps_folder: false,
     terminal_flags: [None, Some("--model"), Some("--reasoning-effort")],
+    model_ends: None,
     refused: &[],
     extensions: Some(&AcpExtensions {
         question: "_x.ai/ask_user_question",

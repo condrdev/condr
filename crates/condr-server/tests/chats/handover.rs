@@ -681,11 +681,12 @@ fn a_real_cli_passes_the_list() {
     // This one writes by itself, so it must be told of the private home as well.
     let mut install = server.condr(None, &["agent", "hooks", "install", agent_kind.id()]);
     printed(install.envs(environment).output().unwrap()).unwrap();
-    // What one asks at its first start: Codex whether it may run the hooks, Grok Build about
-    // the folder.
+    // What one asks at its first start: Codex whether it may run the hooks, Grok Build and Kimi
+    // Code about the folder.
     let asks = match agent_kind {
         AgentKind::Codex => Some(("codex --no-daemon", "hooks", &["down", "enter"][..])),
         AgentKind::Grok => Some(("grok", "Do you trust", &["y"][..])),
+        AgentKind::Kimi => Some(("kimi", "Trust this project?", &["enter"][..])),
         _ => None,
     };
     if let Some((command, asks, answer)) = asks {
@@ -702,7 +703,14 @@ fn a_real_cli_passes_the_list() {
     let start = ["agent", "start", "worker", "--kind", agent_kind.id()];
     server.run(&[&start[..], &["--pane", &shown]].concat());
     idle(&mut client);
-    server.prompt(pane, "turn 1 scenario short");
+    let prompt = |text: &str| {
+        // These say that they are idle a moment before they take what is typed.
+        if matches!(agent_kind, AgentKind::Qwen | AgentKind::Kimi) {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        server.prompt(pane, text);
+    };
+    prompt("turn 1 scenario short");
     let session = agent(&mut client, pane).agent.session_id;
 
     // All that the Pane ran is gone once it is on the other side, what the CLI started too.
@@ -750,10 +758,10 @@ fn a_real_cli_passes_the_list() {
     call!(client, SetChat(change)).unwrap();
 
     goes_over(false);
-    server.prompt(pane, "turn 3 scenario short");
+    prompt("turn 3 scenario short");
     does_not_start(true);
     hand_over(&server, pane, false);
-    server.prompt(pane, "turn 4 scenario short");
+    prompt("turn 4 scenario short");
 
     goes_over(true);
     let answered = ask(&mut client, pane, "turn 5 scenario short");

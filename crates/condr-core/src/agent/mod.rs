@@ -221,6 +221,8 @@ pub struct AcpSpec {
     /// The flags that set the mode, the model and the effort in a terminal. What has none, the
     /// CLI's own record carries there.
     pub terminal_flags: [Option<&'static str>; 3],
+    /// What a model's name ends at in its id, for one whose flag takes the name alone.
+    pub model_ends: Option<&'static str>,
     /// The requests that ask the Client and not the person, which the Chat does not show: Condr
     /// never said that it takes them, and has nothing to answer.
     pub refused: &'static [&'static str],

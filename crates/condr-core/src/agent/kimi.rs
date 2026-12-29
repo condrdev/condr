@@ -83,6 +83,7 @@ const ACP: AcpSpec = AcpSpec {
     ended: None,
     keeps_folder: true,
     terminal_flags: [None, Some("--model"), None],
+    model_ends: None,
     refused: &[],
     extensions: None,
 };

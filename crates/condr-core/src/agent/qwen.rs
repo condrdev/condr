@@ -75,6 +75,7 @@ const ACP: AcpSpec = AcpSpec {
     ended: None,
     keeps_folder: false,
     terminal_flags: [Some("--approval-mode"), Some("--model"), None],
+    model_ends: Some("("),
     // Whether there are more messages for the Turn, and that one begins by itself.
     refused: &["craft/drainMidTurnQueue", "_qwencode/start_turn"],
     extensions: None,

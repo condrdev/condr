@@ -1157,13 +1157,17 @@ fn a_terminal_is_told_what_was_set_in_the_chat_where_it_has_a_flag() {
     let args = |agent: AgentKind| {
         let settings = Settings {
             mode: Some("plan".into()),
-            model: None,
+            model: Some("a(b)".into()),
             effort: Some("low".into()),
         };
         spec(agent).in_terminal(&settings).join(" ")
     };
-    assert_eq!(args(AgentKind::Antigravity), "--mode plan --effort low");
-    assert_eq!(args(AgentKind::Grok), "--reasoning-effort low");
+    assert_eq!(
+        args(AgentKind::Antigravity),
+        "--mode plan --model a(b) --effort low"
+    );
+    assert_eq!(args(AgentKind::Grok), "--model a(b) --reasoning-effort low");
+    assert_eq!(args(AgentKind::Qwen), "--approval-mode plan --model a");
     assert_eq!(args(AgentKind::OpenCode), "");
 }
 
