@@ -135,6 +135,8 @@ class ChatRowsTest {
         mode = null,
         model = null,
         effort = null,
+        fast = false,
+        ultracode = false,
         context = null,
         working = queue != null,
         steers = queue != null,

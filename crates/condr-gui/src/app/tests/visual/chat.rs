@@ -497,15 +497,72 @@ fn the_effort_is_a_slider_under_the_model() {
     window.simulate_keystrokes("down enter");
     assert_eq!(changes(&received), ["haiku"]);
 
-    // One level leaves nothing to slide.
+    // One level leaves nothing to slide, and here nothing to switch either.
+    sample.offer.abilities.ultracode = false;
     for model in &mut sample.offer.models {
         model.efforts.truncate(1);
+        model.speeds.clear();
     }
     show(window, &view, pane, &sample);
     click(window, "chat-model");
     assert!(!shows(window, "chat-effort"));
     window.simulate_keystrokes("down enter");
     assert_eq!(changes(&received), ["haiku"]);
+}
+
+/// ADR 0115, "The composer": Fast mode and Ultracode are switches in the model's menu, for the
+/// pointer and the keys, which leave it open; what is on shows on its button.
+#[test]
+fn fast_and_ultracode_are_switches_in_the_models_menu() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    let chat = show(window, &view, pane, &sample);
+    let changes = || {
+        let asked = asked(&received).into_iter();
+        let changes = asked.filter_map(|request| match request {
+            ChatRequest::SetChat(change) => Some((change.speed, change.ultracode)),
+            _ => None,
+        });
+        changes.collect::<Vec<_>>()
+    };
+    let fast = |speed: &str| (Some(speed.to_owned()), None);
+    let ultracode = |on| (None, Some(on));
+    click(window, "chat-model");
+    click(window, "chat-fast");
+    assert_eq!(changes(), [fast("fast")]);
+    assert!(shows(window, "chat-fast"), "the menu stays");
+    // The row keeps its place for the keys.
+    window.simulate_keystrokes("enter");
+    assert_eq!(changes(), [fast("fast")]);
+    window.simulate_keystrokes("down enter enter up enter");
+    let asked = [ultracode(true), ultracode(true), fast("fast")];
+    assert_eq!(changes(), asked);
+    assert!(!shows(window, "chat-fast-on") && !shows(window, "chat-ultracode-on"));
+
+    sample.state.speed = Some("fast".into());
+    sample.state.ultracode = true;
+    deliver(window, &chat, sample.update());
+    settle(window, &chat);
+    assert!(shows(window, "chat-fast-on") && shows(window, "chat-ultracode-on"));
+    window.simulate_keystrokes("enter escape");
+    assert_eq!(changes(), [fast("standard")]);
+    assert!(!shows(window, "chat-fast"));
+    window.simulate_input("/fast");
+    window.simulate_keystrokes("enter");
+    assert!(shows(window, "chat-fast"));
+    window.simulate_keystrokes("escape");
+
+    // It stays chosen while a model without it is in use, and shows nowhere.
+    sample.state.model = Some("haiku".into());
+    show(window, &view, pane, &sample);
+    assert!(!shows(window, "chat-fast-on") && shows(window, "chat-ultracode-on"));
+    click(window, "chat-model");
+    assert!(!shows(window, "chat-fast") && shows(window, "chat-ultracode"));
 }
 
 /// ADR 0115, "Nothing unknown passes silently": a shared row does not pass a step that failed for one that

@@ -92,6 +92,8 @@ pub(super) fn run(
             mode: None,
             model: None,
             effort: None,
+            speed: None,
+            ultracode: None,
             fork_of: None,
         };
         assert!(session.set_pane_content(pane_id, PaneContent::Chat(chat)));

@@ -1495,6 +1495,8 @@ fn a_viewer_pane_of_a_newer_kind_is_unsupported_and_never_a_terminal() {
         mode: Some("plan".into()),
         model: Some("opus".into()),
         effort: Some("high".into()),
+        speed: Some("fast".into()),
+        ultracode: Some(true),
         fork_of: Some(crate::ForkPoint {
             session_id: "0198f0c0-0".into(),
             until: crate::chat::Until {

@@ -12,8 +12,8 @@ use crate::widgets::problem_box::{Tone, problem_box};
 use crate::widgets::spinner::spinner;
 use condr_client::chat::ChangedFile;
 use condr_core::chat::{
-    self, ChatChoice, ChatHistory, ChatImage, Entry, EntryContent, EntryId, MarkerKind, MessageId,
-    MessagePart, Origin, Sender, SenderKind, Turn, TurnId, TurnOutcome,
+    self, ChatChoice, ChatHistory, ChatImage, Entry, EntryContent, EntryId, FAST_SPEED, MarkerKind,
+    MessageId, MessagePart, Origin, STANDARD_SPEED, Sender, SenderKind, Turn, TurnId, TurnOutcome,
 };
 use condr_core::protocol::{ChatMessageRef, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
@@ -243,6 +243,27 @@ impl ChatView {
                     None => t!("chat.marker.model", model = model),
                 }
             }
+            (MarkerKind::SpeedChanged, by) => match (text, by) {
+                (FAST_SPEED, Some(name)) => t!("chat.marker.fast_on_by", name = name),
+                (FAST_SPEED, None) => t!("chat.marker.fast_on"),
+                (STANDARD_SPEED, Some(name)) => t!("chat.marker.fast_off_by", name = name),
+                (STANDARD_SPEED, None) => t!("chat.marker.fast_off"),
+                _ => return text.to_owned(),
+            },
+            (MarkerKind::UltracodeChanged, by) => match (text == "on", by) {
+                (true, Some(name)) => t!("chat.marker.ultracode_on_by", name = name),
+                (true, None) => t!("chat.marker.ultracode_on"),
+                (false, Some(name)) => t!("chat.marker.ultracode_off_by", name = name),
+                (false, None) => t!("chat.marker.ultracode_off"),
+            },
+            // What Claude Code names; the rest is shown as it came.
+            (MarkerKind::FastUnavailable, _) if text == "free" => t!("chat.marker.fast_free"),
+            (MarkerKind::FastUnavailable, _) if text == "extra_usage_disabled" => {
+                t!("chat.marker.fast_no_credits")
+            }
+            (MarkerKind::FastUnavailable, _) if text == "preference" => {
+                t!("chat.marker.fast_not_allowed")
+            }
             (MarkerKind::FolderTrusted, Some(name)) => t!("chat.marker.trusted_by", name = name),
             (MarkerKind::FolderTrusted, None) => t!("chat.marker.trusted"),
             (MarkerKind::Interrupted, Some(name)) => t!("chat.marker.interrupted_by", name = name),
@@ -251,6 +272,7 @@ impl ChatView {
                 let line = match kind {
                     MarkerKind::Compacted => t!("chat.marker.compacted"),
                     MarkerKind::Interrupted => t!("chat.marker.interrupted"),
+                    MarkerKind::FastUnavailable => t!("chat.marker.fast_unavailable"),
                     MarkerKind::ProcessLost => {
                         t!("chat.marker.process_lost", agent = self.facts.agent.label())
                     }

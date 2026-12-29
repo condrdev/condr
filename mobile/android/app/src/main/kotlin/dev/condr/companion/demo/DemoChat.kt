@@ -308,6 +308,10 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
 
   override fun setEffort(effort: String) = change { now = now.copy(effort = effort) }
 
+  override fun setFast(on: Boolean) = change { now = now.copy(fast = on) }
+
+  override fun setUltracode(on: Boolean) = change { now = now.copy(ultracode = on) }
+
   override fun loadEarlier() {}
 
   override fun leave() {}
@@ -464,6 +468,8 @@ internal object DemoTalk {
       mode = "edits",
       model = "large",
       effort = "high",
+      fast = false,
+      ultracode = false,
       context = if (empty) null else ChatContext(44_000u, 200_000u),
       working = false,
       steers = false,
@@ -487,6 +493,7 @@ internal object DemoTalk {
             name,
             about,
             listOf("Low", "Medium", "High").map { ChatChoice(it.lowercase(), it, null) },
+            fast = ChatChoice("fast", "Fast", null).takeIf { name == "Large" },
             takesImages = true,
           )
         },
@@ -497,8 +504,10 @@ internal object DemoTalk {
           ChatCommand("clear", null, null, true),
           ChatCommand("model", null, null, true),
           ChatCommand("effort", null, null, true),
+          ChatCommand("fast", null, null, true),
         ),
       compacts = true,
+      ultracode = true,
     )
 
   private val todo =

@@ -1,5 +1,6 @@
 //! The menus in the composer's row of buttons (ADR 0115): what can be added, the Agent of an
-//! empty Chat, the model with its effort, a slider, the mode, and how much of the context is
+//! empty Chat, the model with its effort, a slider, and what it can be asked for beside that,
+//! switches, the mode, and how much of the context is
 //! used.
 
 use super::device::BY;
@@ -7,16 +8,23 @@ use super::view::ChatView;
 use crate::widgets::dropdown::capped_dropdown;
 use crate::widgets::icons::agent_mark;
 use condr_core::AgentKind;
-use condr_core::chat::{ChatChoice, ChatModel, ContextUse, MessagePart};
+use condr_core::chat::{
+    ChatChoice, ChatCommand, ChatModel, ContextUse, FAST_COMMAND, FAST_SPEED, MessagePart,
+    STANDARD_SPEED,
+};
 use condr_core::protocol::{ChatChange, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
-use gpui_kit::base::actions::{SelectLeft, SelectRight};
+use gpui_kit::base::actions::{SelectLast, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
@@ -30,6 +38,9 @@ pub(super) struct Menu {
     popup: Entity<PopupMenu>,
     /// Stands on the effort's place among those of the model.
     effort: Option<Entity<SliderState>>,
+    /// The switch just pressed, by how many rows are under it: Kit closes a menu with the row
+    /// that was chosen, and this one stays.
+    pressed: Option<usize>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -40,6 +51,37 @@ enum Change {
     Mode(String),
     Model(String),
     Effort(String),
+    Switch(Switched, bool),
+}
+
+/// What the model's menu has a switch for.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Switched {
+    Fast,
+    Ultracode,
+}
+
+impl Switched {
+    fn glyph(self) -> Glyph {
+        match self {
+            Self::Fast => Glyph::Zap,
+            Self::Ultracode => Glyph::Split,
+        }
+    }
+
+    fn name(self) -> SharedString {
+        match self {
+            Self::Fast => t!("chat.picker.fast").into(),
+            Self::Ultracode => "Ultracode".into(),
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Fast => "chat-fast",
+            Self::Ultracode => "chat-ultracode",
+        }
+    }
 }
 
 impl ChatView {
@@ -50,6 +92,8 @@ impl ChatView {
             mode: None,
             model: None,
             effort: None,
+            speed: None,
+            ultracode: None,
             by: BY,
         };
         match change {
@@ -57,6 +101,11 @@ impl ChatView {
             Change::Mode(id) => request.mode = Some(id),
             Change::Model(id) => request.model = Some(id),
             Change::Effort(id) => request.effort = Some(id),
+            Change::Switch(Switched::Fast, on) => {
+                let speed = if on { FAST_SPEED } else { STANDARD_SPEED };
+                request.speed = Some(speed.to_owned());
+            }
+            Change::Switch(Switched::Ultracode, on) => request.ultracode = Some(on),
         }
         self.ask(ChatRequest::SetChat(request), cx);
     }
@@ -71,6 +120,37 @@ impl ChatView {
             .find(|model| model.id == *id)
     }
 
+    /// The switches that the Agent has with the model in use, and what each does.
+    fn switches(&self) -> Vec<(Switched, SharedString)> {
+        let fast = self.current_model().and_then(ChatModel::fast);
+        // The Agent's own words, where it has any.
+        let fast = fast.map(|speed| match &speed.description {
+            Some(description) => description.clone().into(),
+            None => t!("chat.picker.fast_hint").into(),
+        });
+        let ultracode = self.model.offer().abilities.ultracode;
+        let ultracode = ultracode.then(|| t!("chat.picker.ultracode_hint").into());
+        let fast = fast.map(|hint| (Switched::Fast, hint));
+        let ultracode = ultracode.map(|hint| (Switched::Ultracode, hint));
+        fast.into_iter().chain(ultracode).collect()
+    }
+
+    pub(super) fn is_on(&self, switched: Switched) -> bool {
+        let state = self.model.state();
+        match switched {
+            Switched::Fast => state.speed.as_deref() == Some(FAST_SPEED),
+            Switched::Ultracode => state.ultracode,
+        }
+    }
+
+    /// The menu's switch was chosen, `under` it so many rows.
+    fn press(&mut self, switched: Switched, under: usize, cx: &mut Context<Self>) {
+        if let Some(menu) = &mut self.composer.menu {
+            menu.pressed = Some(under);
+        }
+        self.change(Change::Switch(switched, !self.is_on(switched)), cx);
+    }
+
     /// Opens the menu that `text` alone names; whether it does.
     pub(super) fn open_menu_for(
         &mut self,
@@ -78,16 +158,29 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !matches!(text, "/model" | "/effort") || self.model.offer().models.is_empty() {
-            return false;
+        let opens = match text {
+            "/model" | "/effort" => !self.model.offer().models.is_empty(),
+            "/fast" => self.takes_fast(),
+            _ => false,
+        };
+        if opens {
+            self.open_model_menu(text != "/model", window, cx);
         }
-        self.open_model_menu(text == "/effort", window, cx);
-        true
+        opens
     }
 
-    /// The effort `with_effort` as a slider, where there is any to choose, and the models one
-    /// step further in; else the models themselves.
-    fn open_model_menu(&mut self, with_effort: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Whether `/fast` is Condr's here: the model has Fast mode, and the Agent no command of
+    /// that name.
+    pub(super) fn takes_fast(&self) -> bool {
+        let own = |command: &ChatCommand| command.name == FAST_COMMAND;
+        self.current_model().and_then(ChatModel::fast).is_some()
+            && !self.model.offer().commands.iter().any(own)
+    }
+
+    /// `whole`, the effort as a slider and the switches, where there are any, and the models
+    /// one step further in; else the models themselves.
+    fn open_model_menu(&mut self, whole: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let switches = if whole { self.switches() } else { Vec::new() };
         let offer = self.model.offer();
         let state = self.model.state();
         let models: Vec<ChatChoice> = offer
@@ -106,7 +199,7 @@ impl ChatView {
         let current = state.model.clone();
         let name = self.current_model().map(|model| model.label.clone());
         let name = name.unwrap_or_else(|| t!("chat.picker.model").into());
-        let effort = (with_effort && efforts.len() > 1).then(|| {
+        let effort = (whole && efforts.len() > 1).then(|| {
             let chosen = |choice: &ChatChoice| Some(&choice.id) == state.effort.as_ref();
             let at = efforts.iter().position(chosen).unwrap_or(0);
             let last = efforts.len() - 1;
@@ -115,12 +208,13 @@ impl ChatView {
         let view = cx.weak_entity();
         let (slider, stops) = (effort.clone(), efforts.clone());
         let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let switch_view = view.clone();
             let list = move |menu: PopupMenu| {
                 choices(menu, &models, current.as_deref(), &view, Change::Model)
             };
-            let Some(slider) = slider else {
+            if slider.is_none() && switches.is_empty() {
                 return list(menu.label(t!("chat.picker.model")));
-            };
+            }
             let menu = menu
                 .min_w(rems(16.).to_pixels(window.rem_size()))
                 .submenu_with_icon(
@@ -130,17 +224,36 @@ impl ChatView {
                     cx,
                     move |menu, _, _| list(menu),
                 );
-            // They are no items to choose, though they stand among them.
-            let (names, at) = (stops.clone(), slider.clone());
-            let effort = PopupMenuItem::element(move |_, cx| effort_name(&names, &at, cx));
-            let slider = PopupMenuItem::element(move |_, cx| effort_slider(&stops, &slider, cx));
-            menu.separator()
-                .item(effort.icon(Glyph::Brain).disabled(true))
-                .item(slider.disabled(true))
-                .item(PopupMenuItem::element(|_, _| effort_ends()).disabled(true))
+            let menu = menu.when_some(slider, |menu, slider| {
+                // They are no items to choose, though they stand among them.
+                let (names, at) = (stops.clone(), slider.clone());
+                let effort = PopupMenuItem::element(move |_, cx| effort_name(&names, &at, cx));
+                let slider =
+                    PopupMenuItem::element(move |_, cx| effort_slider(&stops, &slider, cx));
+                menu.separator()
+                    .item(effort.icon(Glyph::Brain).disabled(true))
+                    .item(slider.disabled(true))
+                    .item(PopupMenuItem::element(|_, _| effort_ends()).disabled(true))
+            });
+            let last = switches.len();
+            let rows = switches.into_iter().enumerate();
+            let rows = rows
+                .map(|(at, (switched, hint))| switch(switched, hint, last - at - 1, &switch_view));
+            let menu = menu.when(last > 0, PopupMenu::separator);
+            rows.fold(menu, PopupMenu::item)
         });
         popup.focus_handle(cx).focus(window, cx);
         let dismissed = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| {
+            if let Some(menu) = &mut this.composer.menu
+                && let Some(under) = menu.pressed.take()
+            {
+                menu.popup.focus_handle(cx).focus(window, cx);
+                window.dispatch_action(Box::new(SelectLast), cx);
+                for _ in 0..under {
+                    window.dispatch_action(Box::new(SelectUp), cx);
+                }
+                return;
+            }
             this.composer.menu = None;
             this.composer.input.focus_handle(cx).focus(window, cx);
             cx.notify();
@@ -160,6 +273,7 @@ impl ChatView {
         self.composer.menu = Some(Menu {
             popup,
             effort,
+            pressed: None,
             _subscriptions: [dismissed].into_iter().chain(rested).collect(),
         });
         cx.notify();
@@ -296,6 +410,15 @@ impl ChatView {
                 .small()
                 .text_color(muted)
                 .label(text)
+                .children(self.switches().into_iter().filter_map(|(switched, _)| {
+                    let mark = Icon::new(switched.glyph()).size_3p5();
+                    let id = match switched {
+                        Switched::Fast => "chat-fast-on",
+                        Switched::Ultracode => "chat-ultracode-on",
+                    };
+                    let mark = div().flex_none().debug_selector(|| id.into()).child(mark);
+                    self.is_on(switched).then_some(mark)
+                }))
                 .tooltip(t!("chat.picker.model"))
                 .disabled(offer.models.is_empty());
             self.model_popover(button, cx)
@@ -465,6 +588,43 @@ fn choices(
                     let _ = view.update(cx, |this, cx| this.change(change(id.clone()), cx));
                 }),
         )
+    })
+}
+
+/// A row that switches `switched` and says on hover what that does, `under` it so many others.
+fn switch(
+    switched: Switched,
+    hint: SharedString,
+    under: usize,
+    view: &WeakEntity<ChatView>,
+) -> PopupMenuItem {
+    let (shown, pressed) = (view.clone(), view.clone());
+    PopupMenuItem::element(move |_, cx| {
+        let on = shown
+            .upgrade()
+            .is_some_and(|view| view.read(cx).is_on(switched));
+        let hint = hint.clone();
+        h_flex()
+            .id(switched.id())
+            .debug_selector(move || switched.id().into())
+            .w_full()
+            .justify_between()
+            .gap_2()
+            .child(switched.name())
+            // The row is what is pressed.
+            .child(
+                Switch::new((switched.id(), 0_usize))
+                    .checked(on)
+                    .small()
+                    .tab_stop(false)
+                    .accessibility_label(switched.name()),
+            )
+            .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+    })
+    .icon(switched.glyph())
+    .accessibility_label(switched.name())
+    .on_click(move |_, _, cx| {
+        let _ = pressed.update(cx, |this, cx| this.press(switched, under, cx));
     })
 }
 

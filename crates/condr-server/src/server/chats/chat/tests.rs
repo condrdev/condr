@@ -3,7 +3,10 @@ mod back;
 use super::super::adapter::StartFrom as Which;
 use super::super::fake::FakeAdapter;
 use super::*;
-use condr_core::chat::{MAX_QUEUED_MESSAGES, QueuedMessage, RequestOutcome, TurnOutcome};
+use condr_core::chat::{
+    ChatChoice, ChatCommand, ChatModel, ChatOffer, MAX_QUEUED_MESSAGES, QueuedMessage,
+    RequestOutcome, TurnOutcome,
+};
 use serde_json::{Value, json};
 
 /// A Chat with a process of the tests' own, which does what the Server does with the effects
@@ -34,6 +37,8 @@ fn content(agent: AgentKind, session: Option<&str>) -> ChatContent {
         mode: None,
         model: None,
         effort: None,
+        speed: None,
+        ultracode: None,
         fork_of: None,
     }
 }
@@ -598,7 +603,132 @@ fn condrs_own_commands_never_reach_the_agent() {
     assert!(
         matches!(waited, ChatWaited::Ended { turn, .. } if turn.outcome == TurnOutcome::Completed)
     );
-    assert_eq!(kind_of(rig.send(3, "/model ")), kind::INVALID_MESSAGE);
+    for (id, wrong) in [
+        "/model ",
+        "/fast",
+        "/fast maybe",
+        "/effort",
+        "/effort ultracode maybe",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let refused = rig.send(10 + id as u128, wrong);
+        assert_eq!(kind_of(refused), kind::INVALID_MESSAGE, "{wrong}");
+    }
+}
+
+fn fast_model(id: &str, fast: bool) -> ChatModel {
+    let speed = ChatChoice {
+        id: FAST_SPEED.into(),
+        label: "Fast".into(),
+        description: None,
+    };
+    ChatModel {
+        id: id.into(),
+        label: id.into(),
+        description: None,
+        efforts: Vec::new(),
+        speeds: Vec::from_iter(fast.then_some(speed)),
+        takes_images: true,
+    }
+}
+
+#[test]
+fn fast_and_ultracode_are_kept_beside_the_effort() {
+    let mut rig = Rig::running();
+    let kept = |rig: &Rig| {
+        let content = rig.chat.content();
+        (content.effort, content.speed, content.ultracode)
+    };
+    rig.send(1, "/effort high").unwrap();
+    rig.send(2, "/effort ultracode").unwrap();
+    assert_eq!(rig.told.last().unwrap()["ultracode"], true);
+    assert_eq!(rig.told.last().unwrap()["effort"], Value::Null);
+    rig.send(3, "/fast on").unwrap();
+    assert_eq!(rig.told.last().unwrap()["speed"], "fast");
+    let high = || Some("high".to_owned());
+    assert_eq!(kept(&rig), (high(), Some("fast".into()), Some(true)));
+    // Once the CLI has taken them, it may say otherwise.
+    let reports = |speed: &str| json!({"type": "settings", "speed": speed, "ultracode": true});
+    rig.say(reports("standard"));
+    assert_eq!(kept(&rig).1.as_deref(), Some("fast"));
+    rig.say(reports("fast"));
+    rig.say(reports("standard"));
+    assert_eq!(kept(&rig).1.as_deref(), Some("standard"));
+    rig.send(4, "/effort ultracode off").unwrap();
+    assert_eq!(kept(&rig).2, Some(false));
+    assert!(rig.given().is_empty());
+}
+
+#[test]
+fn what_the_model_has_not_is_refused_and_a_command_says_so() {
+    let mut rig = Rig::running();
+    let mut offer = ChatOffer {
+        models: vec![fast_model("quick", true), fast_model("slow", false)],
+        ..ChatOffer::default()
+    };
+    rig.chat.event(Event::Offer(offer.clone()));
+    rig.say(json!({"type": "settings", "model": "slow"}));
+    let fast = || Settings {
+        speed: Some(FAST_SPEED.into()),
+        ..Settings::default()
+    };
+    let ultracode = || Settings {
+        ultracode: Some(true),
+        ..Settings::default()
+    };
+    assert_eq!(kind_of(rig.chat.set(fast(), user())), kind::INVALID);
+    assert_eq!(kind_of(rig.chat.set(ultracode(), user())), kind::INVALID);
+    rig.send(1, "/fast on").unwrap();
+    assert_eq!(rig.said(), ["Notice slow has no speed fast -"]);
+    let quick = Settings {
+        model: Some("quick".into()),
+        ..Settings::default()
+    };
+    rig.chat.set(quick, agent("dev-1")).unwrap();
+    // Before the CLI has reported the model.
+    rig.chat.set(fast(), agent("dev-1")).unwrap();
+    offer.abilities.ultracode = true;
+    rig.chat.event(Event::Offer(offer.clone()));
+    rig.chat.set(ultracode(), agent("dev-1")).unwrap();
+    let said = rig.said();
+    assert_eq!(
+        said[1..],
+        [
+            "ModelChanged quick dev-1",
+            "SpeedChanged fast dev-1",
+            "UltracodeChanged on dev-1"
+        ]
+    );
+    // An Agent's own `/fast` is the Agent's.
+    offer.commands = vec![ChatCommand {
+        name: "fast".into(),
+        description: None,
+        hint: None,
+    }];
+    rig.chat.event(Event::Offer(offer));
+    rig.send(2, "/fast on").unwrap();
+    assert_eq!(rig.given(), ["/fast on"]);
+}
+
+/// Claude Code starts another model for Fast mode where its default has none.
+#[test]
+fn fast_goes_to_a_terminal_only_with_a_model_that_has_it_or_one_named() {
+    let mut rig = Rig::running();
+    rig.chat.event(Event::Offer(ChatOffer {
+        models: vec![fast_model("quick", true), fast_model("slow", false)],
+        ..ChatOffer::default()
+    }));
+    let speed = |rig: &Rig| rig.chat.settings_in_terminal().speed;
+    rig.say(json!({"type": "settings", "model": "quick"}));
+    rig.send(1, "/fast on").unwrap();
+    assert_eq!(speed(&rig).as_deref(), Some("fast"));
+    // The CLI's default is another one now.
+    rig.say(json!({"type": "settings", "model": "slow"}));
+    assert_eq!(speed(&rig), None);
+    rig.send(2, "/model slow").unwrap();
+    assert_eq!(speed(&rig).as_deref(), Some("fast"));
 }
 
 #[test]
@@ -1717,7 +1847,7 @@ fn what_anyone_but_the_user_in_an_app_does_is_said_in_the_conversation() {
     let set = |mode: &str, model: &str| Settings {
         mode: Some(mode.into()),
         model: Some(model.into()),
-        effort: None,
+        ..Settings::default()
     };
     rig.chat.set(set("plan", "opus"), user()).unwrap();
     assert!(rig.said().is_empty(), "who did it knows");
@@ -2044,7 +2174,7 @@ fn a_chat_leaves_for_a_terminal_only_with_nothing_left_behind() {
     let set = Settings {
         mode: Some("plan".into()),
         model: Some("opus".into()),
-        effort: None,
+        ..Settings::default()
     };
     rig.chat.set(set, user()).unwrap();
     rig.chat.come_back("/work/web".into());

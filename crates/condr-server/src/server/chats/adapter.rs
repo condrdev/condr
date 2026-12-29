@@ -130,6 +130,9 @@ pub(in crate::server) struct Settings {
     pub mode: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// `STANDARD_SPEED` or one of the model's speeds.
+    pub speed: Option<String>,
+    pub ultracode: Option<bool>,
 }
 
 /// A message as an adapter writes it, its images read and its paths made what the CLI's

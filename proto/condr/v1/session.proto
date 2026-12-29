@@ -90,6 +90,8 @@ message ChatContent {
   optional string effort = 7;
   // The conversation it branches off from, until its CLI has the new one.
   ChatForkPoint fork_of = 8;
+  optional string speed = 9;
+  optional bool ultracode = 10;
 }
 
 // A conversation up to the end of its Turn `last`.

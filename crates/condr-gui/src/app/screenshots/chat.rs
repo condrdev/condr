@@ -7,7 +7,7 @@ use crate::app::chat::sample::{Sample, permission};
 use condr_client::chat::Received;
 use condr_core::chat::{
     AllowRule, ChatHistory, ChatImage, ChatModel, ChatPhase, ChatProblem, ChatProblemKind,
-    ChatQueue, EntryContent, EntryStatus, Marker, MarkerKind, MessageId, MessagePart,
+    ChatQueue, EntryContent, EntryStatus, FAST_SPEED, Marker, MarkerKind, MessageId, MessagePart,
     OptionMeaning, Origin, PauseReason, Question, QuestionFormat, QuestionOption, QueuedMessage,
     RequestContent, RequestKind, RequestOption, RequestOutcome, RequestState, RuleReach,
     RunningSubagent, Sender, SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff, Turn,
@@ -1121,6 +1121,16 @@ pub(super) fn chats(
     stage.shot(cx, "50d-chat-model-menu");
     stage.light(cx, "50d-chat-model-menu-light");
     cx.simulate_keystrokes(window, "escape");
+    let mut fast = begun(false);
+    fast.state.speed = Some(FAST_SPEED.into());
+    fast.state.ultracode = true;
+    stage.show(cx, &fast);
+    cx.simulate_input(window, "/fast");
+    cx.simulate_keystrokes(window, "enter");
+    settle(cx, window);
+    stage.shot(cx, "50d-chat-model-menu-on");
+    stage.light(cx, "50d-chat-model-menu-on-light");
+    cx.simulate_keystrokes(window, "escape");
     let mut many = begun(false);
     let first = many.offer.models[0].clone();
     many.offer.models.extend((1..=40).map(|at| ChatModel {
@@ -1134,7 +1144,7 @@ pub(super) fn chats(
     settle(cx, window);
     cx.simulate_mouse_move(
         window,
-        point(px(563.), px(650.)),
+        point(px(563.), px(571.)),
         None,
         Modifiers::default(),
     );

@@ -16,10 +16,10 @@ use super::talk::{Actors, Talk, merge, message_entry};
 pub(super) use back::fork_title;
 use condr_core::chat::{
     CLEAR_COMMAND, ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatState,
-    EFFORT_COMMAND, Entry, EntryContent, EntryId, EntryStatus, MODEL_COMMAND, Marker, MarkerKind,
-    MessageId, MessagePart, Origin, PauseReason, RequestAnswer, RequestContent, RequestState,
-    Sender, SenderKind, Turn, TurnId, TurnOutcome, UserMessage, cut_text, goes_on, plain_text,
-    summary_line,
+    EFFORT_COMMAND, Entry, EntryContent, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED,
+    MODEL_COMMAND, Marker, MarkerKind, MessageId, MessagePart, Origin, PauseReason, RequestAnswer,
+    RequestContent, RequestState, STANDARD_SPEED, Sender, SenderKind, Turn, TurnId, TurnOutcome,
+    ULTRACODE, UserMessage, cut_text, goes_on, plain_text, summary_line,
 };
 use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, kind};
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent, ForkPoint};
@@ -162,8 +162,7 @@ struct Caught {
 enum Command {
     /// Condr's own, the same for every Agent.
     Clear,
-    Model(String),
-    Effort(String),
+    Set(Settings),
     /// The Agent's.
     Agent,
 }
@@ -171,13 +170,13 @@ enum Command {
 /// A setting changed in this Chat. The CLI's later reports change it too, a mode an
 /// approved plan leaves for one, but only once it has said it took this one.
 #[derive(Default)]
-struct Changed {
-    value: Option<String>,
+struct Changed<T = String> {
+    value: Option<T>,
     taken: bool,
 }
 
-impl Changed {
-    fn set(&mut self, value: Option<String>) {
+impl<T: Clone + PartialEq> Changed<T> {
+    fn set(&mut self, value: Option<T>) {
         if value.is_some() {
             *self = Self {
                 value,
@@ -186,7 +185,7 @@ impl Changed {
         }
     }
 
-    fn follow(&mut self, reported: Option<&String>) {
+    fn follow(&mut self, reported: Option<&T>) {
         if let (Some(value), Some(reported)) = (&mut self.value, reported) {
             if value == reported {
                 self.taken = true;
@@ -217,6 +216,8 @@ pub(super) struct Chat {
     mode: Changed,
     model: Changed,
     effort: Changed,
+    speed: Changed,
+    ultracode: Changed<bool>,
     /// Changed while no process could be told.
     unsent_settings: Settings,
     /// `talk` holds the conversation, or there is none.
@@ -293,6 +294,11 @@ impl Chat {
             mode: changed(&content.mode),
             model: changed(&content.model),
             effort: changed(&content.effort),
+            speed: changed(&content.speed),
+            ultracode: Changed {
+                value: content.ultracode,
+                taken: false,
+            },
             unsent_settings: Settings::default(),
             loaded: content.session_id.is_none() && content.fork_of.is_none(),
             loading: None,
@@ -514,7 +520,32 @@ impl Chat {
             mode: self.mode.value.clone(),
             model: self.model.value.clone(),
             effort: self.effort.value.clone(),
+            speed: self.speed.value.clone(),
+            ultracode: self.ultracode.value,
         }
+    }
+
+    /// What goes with the conversation to a terminal. Claude Code would start another model
+    /// for Fast mode where its default has none.
+    pub(super) fn settings_in_terminal(&self) -> Settings {
+        let mut settings = self.settings();
+        if settings.model.is_none() {
+            let model = self.talk.reported.model.as_ref();
+            settings.speed = settings.speed.filter(|speed| self.has_speed(model, speed));
+        }
+        settings
+    }
+
+    /// Whether `model`, or any while none is known, has the speed.
+    fn has_speed(&self, model: Option<&String>, speed: &str) -> bool {
+        let models = &self.talk.conversation.offer().models;
+        let mut these = models
+            .iter()
+            .filter(|known| model.is_none_or(|id| known.id == *id));
+        // Before the Agent has said which it has.
+        speed == STANDARD_SPEED
+            || models.is_empty()
+            || these.any(|known| known.speeds.iter().any(|has| has.id == speed))
     }
 
     /// What the Session Snapshot keeps.
@@ -523,6 +554,8 @@ impl Chat {
             mode,
             model,
             effort,
+            speed,
+            ultracode,
         } = self.settings();
         ChatContent {
             agent: self.agent,
@@ -532,6 +565,8 @@ impl Chat {
             mode,
             model,
             effort,
+            speed,
+            ultracode,
             fork_of: self.fork_of.clone(),
         }
     }
@@ -647,9 +682,15 @@ impl Chat {
                 (StartFrom::Fork { from, id, title }, Some(until))
             }
         };
-        for changed in [&mut self.mode, &mut self.model, &mut self.effort] {
+        for changed in [
+            &mut self.mode,
+            &mut self.model,
+            &mut self.effort,
+            &mut self.speed,
+        ] {
             changed.taken = false;
         }
+        self.ultracode.taken = false;
         let epoch = self.next_epoch();
         self.effects.push(Effect::Start(Box::new(Job {
             generation: self.generation,
@@ -976,6 +1017,8 @@ impl Chat {
         self.mode.follow(settings.mode.as_ref());
         self.model.follow(settings.model.as_ref());
         self.effort.follow(settings.effort.as_ref());
+        self.speed.follow(settings.speed.as_ref());
+        self.ultracode.follow(settings.ultracode.as_ref());
         merge(&mut self.talk.reported, settings);
     }
 
@@ -1404,12 +1447,14 @@ impl Chat {
 
     /// The conversation comes back from a terminal: what was said there, and with which model,
     /// is the CLI's to tell, and what was cut off here is past. It tells no mode, and its own
-    /// might allow more than the one chosen here.
+    /// might allow more than the one chosen here; nor a speed or Ultracode.
     pub(super) fn come_back(&mut self, directory: PathBuf) {
         self.directory = directory;
         self.at_work();
         self.queue.run();
         self.mode.taken = false;
+        self.speed.taken = false;
+        self.ultracode.taken = false;
         self.model = Changed::default();
         self.effort = Changed::default();
         self.release();
@@ -1788,12 +1833,9 @@ impl Chat {
             return Err(Failure::new(kind::INVALID_MESSAGE, "the message is empty"));
         }
         let command = self.command(&parts, &sender);
-        if matches!(&command, Some(Command::Model(value) | Command::Effort(value)) if value.is_empty())
-        {
-            return Err(Failure::new(
-                kind::INVALID_MESSAGE,
-                format!("{} needs a value", text.trim()),
-            ));
+        if command == Some(Command::Set(Settings::default())) {
+            let why = "/model and /effort take a value, /fast and /effort ultracode on or off";
+            return Err(Failure::new(kind::INVALID_MESSAGE, why));
         }
         if replaces.is_some() && !matches!(command, None | Some(Command::Agent)) {
             let why = "a command of Condr's cannot take a message's place";
@@ -1859,13 +1901,15 @@ impl Chat {
             .strip_prefix('/')?
             .split_once(char::is_whitespace)
             .unwrap_or((&text[1..], ""));
-        let value = value.trim().to_owned();
+        let value = value.trim();
+        let commands = &self.talk.conversation.offer().commands;
         match name {
             CLEAR_COMMAND => Some(Command::Clear),
-            MODEL_COMMAND => Some(Command::Model(value)),
-            EFFORT_COMMAND => Some(Command::Effort(value)),
+            MODEL_COMMAND | EFFORT_COMMAND => Some(Command::Set(chosen(name, value))),
+            FAST_COMMAND if !commands.iter().any(|command| command.name == name) => {
+                Some(Command::Set(chosen(name, value)))
+            }
             _ => {
-                let commands = &self.talk.conversation.offer().commands;
                 let known = if commands.is_empty() {
                     // Before the Agent has said which it has.
                     !name.is_empty() && !name.contains('/')
@@ -2110,22 +2154,59 @@ impl Chat {
                 format!("no mode {mode}; it has {}", modes.join(", ")),
             ));
         }
+        let offer = self.talk.conversation.offer();
+        let reported = self.talk.reported.model.as_ref();
+        // One just chosen, which the CLI has yet to report.
+        let listed = |id: &&String| offer.models.iter().any(|known| known.id == **id);
+        let chosen = self.model.value.as_ref().filter(listed);
+        let model = settings.model.as_ref().or(chosen).or(reported);
+        if let Some(speed) = &settings.speed
+            && !self.has_speed(model, speed)
+        {
+            let model = model.map_or("the model", String::as_str);
+            let why = format!("{model} has no speed {speed}");
+            return Err(Failure::new(kind::INVALID, why));
+        }
+        // Whether another model has it is known once that is in use.
+        let may = offer.abilities.ultracode || offer.models.is_empty() || model != reported;
+        if settings.ultracode == Some(true) && !(self.abilities().ultracode && may) {
+            let why = "there is no Ultracode with this Agent and model";
+            return Err(Failure::new(kind::INVALID, why));
+        }
         let mut had = self.talk.reported.clone();
         merge(&mut had, self.settings());
+        let switch = |on: bool| if on { "on" } else { "off" }.to_owned();
+        let standard = || Some(STANDARD_SPEED.to_owned());
         for (kind, had, to) in [
-            (MarkerKind::ModeChanged, had.mode, &settings.mode),
-            (MarkerKind::ModelChanged, had.model, &settings.model),
-            (MarkerKind::EffortChanged, had.effort, &settings.effort),
+            (MarkerKind::ModeChanged, had.mode, settings.mode.clone()),
+            (MarkerKind::ModelChanged, had.model, settings.model.clone()),
+            (
+                MarkerKind::EffortChanged,
+                had.effort,
+                settings.effort.clone(),
+            ),
+            (
+                MarkerKind::SpeedChanged,
+                had.speed.or_else(standard),
+                settings.speed.clone(),
+            ),
+            (
+                MarkerKind::UltracodeChanged,
+                had.ultracode.or(Some(false)).map(switch),
+                settings.ultracode.map(switch),
+            ),
         ] {
             if let Some(to) = to
-                && had.as_ref() != Some(to)
+                && had.as_ref() != Some(&to)
             {
-                self.say(kind, to, by.clone());
+                self.say(kind, &to, by.clone());
             }
         }
         self.mode.set(settings.mode.clone());
         self.model.set(settings.model.clone());
         self.effort.set(settings.effort.clone());
+        self.speed.set(settings.speed.clone());
+        self.ultracode.set(settings.ultracode);
         self.loud = true;
         if matches!(&self.process, Process::Running(running) if running.ready) {
             self.drive(|adapter, out| adapter.change(&settings, out));
@@ -2151,6 +2232,8 @@ impl Chat {
         self.mode = Changed::default();
         self.model = Changed::default();
         self.effort = Changed::default();
+        self.speed = Changed::default();
+        self.ultracode = Changed::default();
         self.start_over(false);
         Ok(())
     }
@@ -2466,18 +2549,14 @@ impl Chat {
                 self.clear();
                 Settings::default()
             }
-            Command::Model(model) => Settings {
-                model: Some(model),
-                ..Settings::default()
-            },
-            Command::Effort(effort) => Settings {
-                effort: Some(effort),
-                ..Settings::default()
-            },
+            Command::Set(settings) => settings,
             Command::Agent => unreachable!("the Agent's own go to it"),
         };
-        if settings != Settings::default() {
-            let _ = self.set(settings, message.sender.clone());
+        if settings != Settings::default()
+            && let Err(failure) = self.set(settings, message.sender.clone())
+        {
+            let why = failure.message;
+            self.put_marker(MarkerKind::Notice, &why, &summary_line(&why), None);
         }
         if self.done.len() >= KEPT_DONE {
             self.done.pop_front();
@@ -2587,6 +2666,8 @@ impl Chat {
             mode,
             model,
             effort,
+            speed,
+            ultracode,
         } = self.talk.reported.clone();
         ChatState {
             phase: self.phase(),
@@ -2597,12 +2678,38 @@ impl Chat {
             mode,
             model,
             effort,
+            speed,
+            ultracode: ultracode.unwrap_or(false),
             context: self.talk.context,
             todo: self.talk.todo.clone(),
             subagents: self.talk.subagents.clone(),
             working: self.is_working(),
         }
     }
+}
+
+/// What `/model`, `/effort` or `/fast` with `value` sets; nothing where it takes no such value.
+fn chosen(name: &str, value: &str) -> Settings {
+    let switch = |value: &str| match value.trim() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
+    let given = || Some(value.to_owned()).filter(|value| !value.is_empty());
+    let mut settings = Settings::default();
+    match (name, value.strip_prefix(ULTRACODE)) {
+        (FAST_COMMAND, _) => {
+            let speed = switch(value).map(|on| if on { FAST_SPEED } else { STANDARD_SPEED });
+            settings.speed = speed.map(str::to_owned);
+        }
+        (EFFORT_COMMAND, Some("")) => settings.ultracode = Some(true),
+        (EFFORT_COMMAND, Some(rest)) if rest.starts_with(char::is_whitespace) => {
+            settings.ultracode = switch(rest);
+        }
+        (EFFORT_COMMAND, _) => settings.effort = given(),
+        _ => settings.model = given(),
+    }
+    settings
 }
 
 /// Who did what since anything else was said, which no CLI records.

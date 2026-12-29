@@ -342,8 +342,8 @@ condr agent continue <目标>
 # 信任对话所询问的文件夹，Agent 会记住该选择
 condr agent trust <目标>
 
-# 更改模式、模型或思考强度，仅对该对话生效
-condr agent set <目标> [--mode <模式>] [--model <模型>] [--effort <思考强度>]
+# 更改模式、模型、思考强度、快速模式或 Ultracode，仅对该对话生效
+condr agent set <目标> [--mode <模式>] [--model <模型>] [--effort <思考强度>] [--fast on|off] [--ultracode on|off]
 
 # 列出以前的会话，最新的在前；默认为当前 Workspace
 condr agent sessions [--workspace <id> | --all] [--kind <种类>] [--search <文字>]

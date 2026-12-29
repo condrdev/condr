@@ -63,11 +63,16 @@ Press `Cmd + L` on macOS or `Ctrl + L` on Windows and Linux to go to the text fi
 - **Queuing**: while the Agent works, `Enter` queues the message for the next turn, and `Cmd + Enter` on macOS or `Ctrl + Enter` on Windows and Linux sends it into the current one. Only Claude Code and Codex take a message in the middle of a turn; with the others it waits in the queue. Queued messages are listed above the text field, each with **Send now** and **Take back**. `↑` in an empty field takes back the last queued message, or recalls earlier ones.
 - **Interrupting**: while the Agent works, press `Esc` in the text field, as in the CLI's own terminal, or click **Interrupt**, which replaces the send button.
 - **Paused queue**: an interrupt, a failed turn or a Server restart pauses the queue without losing messages. **Continue** or a new message resumes it.
-- **Commands**: type `/` to list the Agent's commands and Skills. `/clear` starts a new conversation in the same Pane, and `/model` and `/effort` open the list of models and the effort's slider.
+- **Commands**: type `/` to list the Agent's commands and Skills. `/clear` starts a new conversation in the same Pane, `/model` opens the list of models, and `/effort` and `/fast` the menu with the effort's slider and the switches. `/fast on` and `/effort ultracode` switch without the menu; `off` after them switches back.
 - **Files**: type `@` to refer to a file or folder of the Workspace. Files that Git ignores are not listed.
 - **Images and attachments**: paste, drop or add them with **+**. An image can be up to 16 MiB. Any other file is passed to the Agent as a path; on a remote Device it is first uploaded to `.condr/drops/`, as in a [file drop](/docs/using/terminal/#file-drop).
 
-Model, effort and mode are at the bottom of the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. Whether MiniMax Code asks before it acts is not among them: it is `permissionMode` in `~/.minimax/config.yaml`, where `default` asks. The ring shows how much of the context is used; click it for the numbers and **Compact**.
+Model, effort and mode are at the bottom of the text field; the model's menu has a slider for the effort, which `←` and `→` move too. Under it are switches, where the Agent and the model have them; hover over one for what it does and costs:
+
+- **Fast mode** answers sooner at a higher price, in Claude Code and Codex. Claude Code tells only at the end of a turn whether it was in effect. If it was not, the Chat says why, and switches it off unless the reason passes by itself, as a rate limit does. Condr never changes the model for it, and does not follow `fastMode` in Claude Code's settings file, which works only in a terminal.
+- **Ultracode**, Claude Code's own, divides larger tasks among several Agents and uses more. It goes with any effort.
+
+A new Chat otherwise follows the CLI's own settings, and a change applies to that Chat alone. It goes along when the Chat is forked or continues in a terminal. Whether MiniMax Code asks before it acts is not among them: it is `permissionMode` in `~/.minimax/config.yaml`, where `default` asks. The ring shows how much of the context is used; click it for the numbers and **Compact**.
 
 ### Editing a message
 

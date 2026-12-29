@@ -30,6 +30,26 @@ struct AgentSheet: View {
                         }
                         .accessibilityIdentifier("effort")
                     }
+                    if let fast = room.model?.fast {
+                        toggle(
+                            Text("Fast mode"),
+                            // The Agent's own words, where it has any.
+                            fast.description?.nonEmpty
+                                ?? localized(
+                                    "Answers sooner at a higher price, which subscriptions pay from usage credits"
+                                ),
+                            on: room.now?.fast == true
+                        ) { on in room.act { try $0.setFast(on: on) } }
+                        .accessibilityIdentifier("fast")
+                    }
+                    if room.offer?.ultracode == true {
+                        toggle(
+                            Text(verbatim: "Ultracode"),
+                            localized("Divides larger tasks among several Agents, which uses more"),
+                            on: room.now?.ultracode == true
+                        ) { on in room.act { try $0.setUltracode(on: on) } }
+                        .accessibilityIdentifier("ultracode")
+                    }
                     if let modes = room.offer?.modes, !modes.isEmpty {
                         choice("Mode", modes, chosen: room.now?.mode) { chosen in
                             room.act { try $0.setMode(mode: chosen) }
@@ -86,7 +106,18 @@ struct AgentSheet: View {
 
     /// Those of the model it runs with.
     private var efforts: [ChatChoice] {
-        room.offer?.models.first { $0.id == room.now?.model }?.efforts ?? []
+        room.model?.efforts ?? []
+    }
+
+    private func toggle(
+        _ title: Text, _ words: String, on: Bool, set: @escaping (Bool) -> Void
+    ) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: set)) {
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                Text(verbatim: words).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
     }
 
     /// A menu, or a page of its own where the choices need words.
@@ -125,6 +156,18 @@ struct AgentSheet: View {
             }
         } else {
             picker
+        }
+    }
+}
+
+extension ChatRoom {
+    /// The one it runs with, as it is offered.
+    var model: ChatModelChoice? { offer?.models.first { $0.id == now?.model } }
+
+    /// What `/` lists: `/fast` only with a model that has it.
+    var commands: [ChatCommand] {
+        (offer?.commands ?? []).filter {
+            !($0.fromCondr && $0.name == "fast" && model?.fast == nil)
         }
     }
 }

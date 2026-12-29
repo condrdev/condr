@@ -7,7 +7,7 @@ use super::views::*;
 use condr_client::chat::{self, ChatModel};
 use condr_core::PaneId;
 use condr_core::chat::{
-    ChatUpdate, Entry, EntryChange, EntryContent, EntryId, EntryStatus, QueuedMessage,
+    ChatUpdate, Entry, EntryChange, EntryContent, EntryId, EntryStatus, FAST_SPEED, QueuedMessage,
     RequestContent,
 };
 use condr_core::protocol::Failure;
@@ -342,6 +342,8 @@ impl Content {
             mode: state.mode.clone(),
             model: state.model.clone(),
             effort: state.effort.clone(),
+            fast: state.speed.as_deref() == Some(FAST_SPEED),
+            ultracode: state.ultracode,
             context: state.context.map(|context| ChatContext {
                 used: context.used,
                 total: context.total,

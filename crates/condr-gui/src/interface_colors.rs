@@ -98,6 +98,8 @@ pub(crate) fn theme_config(name: &str, palette: &TerminalPalette) -> ThemeConfig
             "primary.foreground": hex(on_accent),
             "secondary.background": hex(raised),
             "secondary.foreground": hex(foreground),
+            // Kit's own is the secondary surface pressed: on a dark menu, the menu itself.
+            "switch.background": hex(mix(background, text, if light { 0.14 } else { 0.25 })),
             "accent.background": selected,
             "accent.foreground": hex(foreground),
             "list.hover.background": hover,
@@ -322,6 +324,13 @@ mod tests {
         );
         assert!(lum(light.secondary) < lum(light.popover));
         assert!(dark.overlay.a > 0.5 && light.overlay.a > 0.25);
+        for colors in [dark, light] {
+            let switch = contrast(rgb_value(colors.switch), rgb_value(colors.popover));
+            assert!(
+                switch > 1.3,
+                "one that is off shows in a menu: {switch:.2}:1"
+            );
+        }
     }
 
     #[test]

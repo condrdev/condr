@@ -346,8 +346,8 @@ condr agent continue <target>
 # Trust the folder a Chat asks about, which the Agent remembers
 condr agent trust <target>
 
-# Change the mode, model or effort of this Chat only
-condr agent set <target> [--mode <mode>] [--model <model>] [--effort <effort>]
+# Change the mode, model, effort, Fast mode or Ultracode of this Chat only
+condr agent set <target> [--mode <mode>] [--model <model>] [--effort <effort>] [--fast on|off] [--ultracode on|off]
 
 # List past conversations, newest first; defaults to the current Workspace
 condr agent sessions [--workspace <id> | --all] [--kind <kind>] [--search <text>]

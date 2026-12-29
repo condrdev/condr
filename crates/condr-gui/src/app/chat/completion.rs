@@ -1,9 +1,9 @@
 //! What `/` and `@` list over the composer (ADR 0115): the commands that work in a Chat, the
-//! Agent's own and Condr's three, and the Workspace's files as the Server finds them.
+//! Agent's own and Condr's, and the Workspace's files as the Server finds them.
 
 use super::composer::reference_token;
 use super::view::ChatView;
-use condr_core::chat::{CLEAR_COMMAND, ChatCommand, EFFORT_COMMAND, MODEL_COMMAND};
+use condr_core::chat::{CLEAR_COMMAND, ChatCommand, EFFORT_COMMAND, FAST_COMMAND, MODEL_COMMAND};
 use condr_core::protocol::{ChatFile, ChatFileQuery, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -62,9 +62,11 @@ impl ChatView {
             (MODEL_COMMAND, t!("chat.command.model")),
             (EFFORT_COMMAND, t!("chat.command.effort")),
         ];
+        let fast = (self.takes_fast()).then(|| (FAST_COMMAND, t!("chat.command.fast")));
         let offered = &self.model.offer().commands;
         let own = own
             .into_iter()
+            .chain(fast)
             .filter(|(name, _)| !offered.iter().any(|command| command.name == *name))
             .map(|(name, description)| ChatCommand {
                 name: name.into(),

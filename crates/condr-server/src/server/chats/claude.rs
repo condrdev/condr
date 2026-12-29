@@ -100,6 +100,12 @@ impl Protocol for Claude {
         let set = flags
             .iter()
             .filter_map(|(flag, value)| Some([flag, value.as_deref()?]));
-        set.flatten().map(str::to_owned).collect()
+        let mut arguments: Vec<_> = set.flatten().map(str::to_owned).collect();
+        // shortcut: a `claude.cmd` on Windows takes no quotes, so the resume fails there and
+        // says why; write them to a file should that turn out to be common.
+        if let Some(flags) = live::flags(settings) {
+            arguments.extend(["--settings".to_owned(), flags.to_string()]);
+        }
+        arguments
     }
 }

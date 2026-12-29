@@ -3,7 +3,9 @@
 
 use super::wire::{CollaborationMode, Model, Opened, Skill, ThreadSettings};
 use crate::server::chats::adapter::Settings;
-use condr_core::chat::{ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer};
+use condr_core::chat::{
+    ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, FAST_SPEED, STANDARD_SPEED,
+};
 use serde_json::{Value, json};
 
 /// A mode of the terminal's `/permissions`: what it is called there, and what it sets.
@@ -62,6 +64,9 @@ pub(super) fn in_terminal(settings: &Settings) -> Vec<String> {
     if let Some(effort) = &settings.effort {
         add("-c", format!("model_reasoning_effort={effort}"));
     }
+    if let Some(speed) = &settings.speed {
+        add("-c", format!("service_tier={}", tier(speed)));
+    }
     let mode = settings.mode.as_deref();
     if let Some(preset) = PRESETS.iter().find(|preset| Some(preset.id) == mode) {
         let sandbox = match preset.profile.trim_start_matches(':') {
@@ -73,6 +78,24 @@ pub(super) fn in_terminal(settings: &Settings) -> Vec<String> {
         add("-c", format!("approvals_reviewer={}", preset.reviewer));
     }
     args
+}
+
+/// What Codex calls a speed.
+fn tier(speed: &str) -> &str {
+    match speed {
+        STANDARD_SPEED => "default",
+        FAST_SPEED => "priority",
+        other => other,
+    }
+}
+
+fn speed(tier: &str) -> &str {
+    match tier {
+        "default" => STANDARD_SPEED,
+        // As its own settings may name it.
+        "priority" | "fast" => FAST_SPEED,
+        other => other,
+    }
 }
 
 const PLAN: &str = "plan";
@@ -154,6 +177,7 @@ pub(super) struct InUse {
     planning: bool,
     model: Option<String>,
     effort: Option<String>,
+    tier: Option<String>,
     pub(super) models: Option<Vec<Model>>,
     pub(super) skills: Option<Vec<Skill>>,
 }
@@ -171,6 +195,7 @@ impl InUse {
         self.planning = plans(opened.collaboration_mode.as_ref());
         self.model = opened.model.clone();
         self.effort = opened.reasoning_effort.clone();
+        self.tier = opened.service_tier.clone();
     }
 
     pub(super) fn updated(&mut self, settings: ThreadSettings) {
@@ -183,6 +208,7 @@ impl InUse {
         self.planning = plans(settings.collaboration_mode.as_ref());
         self.model = settings.model;
         self.effort = settings.effort;
+        self.tier = settings.service_tier;
     }
 
     /// What is in use, by the offer's ids.
@@ -192,18 +218,18 @@ impl InUse {
             Some(preset) => preset.id,
             None => CUSTOM,
         };
-        // Codex names no effort when it is the model's own.
-        let default = || {
-            let models = self.models.as_ref()?;
-            let model = models
-                .iter()
-                .find(|model| Some(&model.model) == self.model.as_ref())?;
-            model.default_reasoning_effort.clone()
-        };
+        // Codex names no effort and no tier when it is the model's own.
+        let mut models = self.models.iter().flatten();
+        let model = models.find(|model| Some(&model.model) == self.model.as_ref());
+        let effort = model.and_then(|model| model.default_reasoning_effort.clone());
+        let own_tier = model.and_then(|model| model.default_service_tier.as_deref());
+        let tier = self.tier.as_deref().or(own_tier).unwrap_or("default");
         Settings {
             mode: Some(mode.to_owned()),
             model: self.model.clone(),
-            effort: self.effort.clone().or_else(default),
+            effort: self.effort.clone().or(effort),
+            speed: Some(speed(tier).to_owned()),
+            ultracode: None,
         }
     }
 
@@ -236,6 +262,9 @@ impl InUse {
         }
         if let Some(effort) = &settings.effort {
             params["effort"] = json!(effort);
+        }
+        if let Some(speed) = &settings.speed {
+            params["serviceTier"] = json!(tier(speed));
         }
         let plan = mode == Some(PLAN);
         if plan != self.planning && (plan || access.is_some()) {
@@ -362,6 +391,15 @@ fn offered(model: &Model) -> ChatModel {
                 id: effort.reasoning_effort.clone(),
                 label: effort_label(&effort.reasoning_effort),
                 description: effort.description.clone(),
+            })
+            .collect(),
+        speeds: model
+            .service_tiers
+            .iter()
+            .map(|tier| ChatChoice {
+                id: speed(&tier.id).to_owned(),
+                label: tier.name.clone(),
+                description: tier.description.clone(),
             })
             .collect(),
         // One that does not say takes both, as Codex has it.

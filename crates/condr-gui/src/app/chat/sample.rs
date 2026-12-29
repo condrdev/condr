@@ -10,7 +10,7 @@ use crate::app::{Condr, ConnectionKey};
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatPosition, ChatQueue,
     ChatState, ChatUpdate, ContextUse, Entry, EntryChange, EntryContent, EntryId, EntryStatus,
-    MessageId, MessagePart, OptionMeaning, RequestContent, RequestKind, RequestOption,
+    FAST_SPEED, MessageId, MessagePart, OptionMeaning, RequestContent, RequestKind, RequestOption,
     RequestState, ToolCall, ToolCategory, Turn, TurnId, TurnOutcome, UserMessage,
 };
 #[cfg(target_os = "macos")]
@@ -48,6 +48,7 @@ impl Sample {
                 choice("xhigh", "Extra high"),
                 choice("max", "Max"),
             ],
+            speeds: Vec::from_iter((id == "opus").then(|| choice(FAST_SPEED, "Fast"))),
             takes_images,
         };
         let command = |name: &str, description: &str| ChatCommand {
@@ -71,6 +72,7 @@ impl Sample {
                     hand_over: true,
                     edit: true,
                     fork: true,
+                    ultracode: true,
                     ..ChatAbilities::default()
                 },
                 modes: vec![

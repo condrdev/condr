@@ -62,6 +62,7 @@ wire! {
         sandbox: Value,
         active_permission_profile: Option<Profile>,
         collaboration_mode: Option<CollaborationMode>,
+        service_tier: Option<String>,
     }
     Profile { id: String, }
     ThreadSettings {
@@ -72,6 +73,7 @@ wire! {
         sandbox_policy: Value,
         active_permission_profile: Option<Profile>,
         collaboration_mode: Option<CollaborationMode>,
+        service_tier: Option<String>,
     }
     CollaborationMode { mode: String, }
 
@@ -83,7 +85,10 @@ wire! {
         supported_reasoning_efforts: Vec<Effort>,
         default_reasoning_effort: Option<String>,
         input_modalities: Option<Vec<String>>,
+        service_tiers: Vec<ServiceTier>,
+        default_service_tier: Option<String>,
     }
+    ServiceTier { id: String, name: String, description: Option<String>, }
     Effort { reasoning_effort: String, description: Option<String>, }
     SkillFolder { skills: Vec<Skill>, }
     Skill {

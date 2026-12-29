@@ -63,11 +63,16 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 - **排队**：Agent 工作时，按 `Enter` 将消息排入下一轮，按 `Cmd + Enter`（macOS）或 `Ctrl + Enter`（Windows 与 Linux）将消息发送到当前这一轮。只有 Claude Code 与 Codex 能在一轮当中接收消息，其他 Agent 会将消息排入队列。排队的消息列在输入框上方，可 **立即发送**（Send now）或 **撤回**（Take back）。输入框为空时按 `↑` 撤回最后一条排队的消息，没有排队的消息时调出以前发送的内容。
 - **中断**：Agent 工作时，在输入框中按 `Esc`（与 CLI 自身的终端界面相同），或点击由发送按钮变成的 **中断**（Interrupt）。
 - **队列暂停**：中断、一轮失败或 Server 重启后，队列暂停，消息不会丢失。点击 **继续**（Continue）或发送新消息后恢复。
-- **命令**：输入 `/` 列出该 Agent 的命令与 Skill。`/clear` 在同一个 Pane 中开始新的会话，`/model` 与 `/effort` 分别打开模型列表与思考强度滑块。
+- **命令**：输入 `/` 列出该 Agent 的命令与 Skill。`/clear` 在同一个 Pane 中开始新的会话，`/model` 打开模型列表，`/effort` 与 `/fast` 打开带思考强度滑块和开关的菜单。`/fast on` 与 `/effort ultracode` 不经菜单直接打开，后面加 `off` 则关闭。
 - **文件**：输入 `@` 引用 Workspace 中的文件或文件夹，不列出被 Git 忽略的文件。
 - **图片与附件**：可粘贴、拖放或通过 **+** 添加。单张图片上限为 16 MiB。其他文件以路径形式交给 Agent；在远程设备上会先上传到 `.condr/drops/`，规则与[文件拖放](/zh-cn/docs/using/terminal/#文件拖放)相同。
 
-模型、思考强度与模式位于输入框底部；思考强度是模型菜单里的滑块，也可以用 `←` `→` 调节。新对话沿用 CLI 自身的设置，更改仅对当前对话生效。MiniMax Code 在操作前是否询问不在其中，由 `~/.minimax/config.yaml` 的 `permissionMode` 决定，设为 `default` 时询问。圆环表示上下文的使用比例，点击可查看具体数值并 **压缩**（Compact）。
+模型、思考强度与模式位于输入框底部；思考强度是模型菜单里的滑块，也可以用 `←` `→` 调节。滑块下方是开关，仅在 Agent 与模型支持时显示；悬停可查看其作用与代价：
+
+- **快速模式**（Fast mode）：回答更快，价格更高，适用于 Claude Code 与 Codex。Claude Code 要到一轮结束时才说明它是否生效。未生效时，对话中会写明原因并关闭开关；如果原因会自行消失，例如速率限制，则保持打开。Condr 不会为此更换模型，也不沿用 Claude Code 设置文件中的 `fastMode`，该设置只在终端中有效。
+- **Ultracode**：Claude Code 的功能，较大的任务由多个 Agent 分工完成，用量更多。可与任意思考强度同时使用。
+
+除此之外，新对话沿用 CLI 自身的设置，更改仅对当前对话生效，分叉对话或在终端中继续时会一并带上。MiniMax Code 在操作前是否询问不在其中，由 `~/.minimax/config.yaml` 的 `permissionMode` 决定，设为 `default` 时询问。圆环表示上下文的使用比例，点击可查看具体数值并 **压缩**（Compact）。
 
 ### 编辑消息
 

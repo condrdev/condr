@@ -4,6 +4,11 @@ use super::{EntryId, QueuedMessage, TodoItem, TurnId};
 use crate::{ChatProtocol, ChatSpec, PaneId};
 use serde::Serialize;
 
+/// The speed every model has.
+pub const STANDARD_SPEED: &str = "standard";
+/// Fast mode's, whatever its Agent calls it.
+pub const FAST_SPEED: &str = "fast";
+
 /// The part that changes often.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatState {
@@ -19,6 +24,9 @@ pub struct ChatState {
     pub mode: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// [`STANDARD_SPEED`] or one of the model's speeds.
+    pub speed: Option<String>,
+    pub ultracode: bool,
     pub context: Option<ContextUse>,
     pub todo: Vec<TodoItem>,
     pub subagents: Vec<RunningSubagent>,
@@ -38,6 +46,8 @@ impl Default for ChatState {
             mode: None,
             model: None,
             effort: None,
+            speed: None,
+            ultracode: false,
             context: None,
             todo: Vec::new(),
             subagents: Vec::new(),
@@ -187,6 +197,8 @@ pub struct ChatAbilities {
     pub edit_compacted: bool,
     /// Another conversation can branch off from it.
     pub fork: bool,
+    /// Ultracode can be switched with the model in use.
+    pub ultracode: bool,
 }
 
 impl ChatAbilities {
@@ -201,6 +213,8 @@ impl ChatAbilities {
             // Claude Code reads only what follows the last compaction when it starts again.
             edit_compacted: matches!(chat.protocol, ChatProtocol::AppServer),
             fork: goes_back,
+            // Whether the model has it is Claude Code's to say.
+            ultracode: matches!(chat.protocol, ChatProtocol::StreamJson),
         }
     }
 }
@@ -219,7 +233,16 @@ pub struct ChatModel {
     pub description: Option<String>,
     /// The efforts it takes, lowest first; empty where it has none.
     pub efforts: Vec<ChatChoice>,
+    /// The speeds it has beside [`STANDARD_SPEED`].
+    pub speeds: Vec<ChatChoice>,
     pub takes_images: bool,
+}
+
+impl ChatModel {
+    /// Fast mode, where the model has it.
+    pub fn fast(&self) -> Option<&ChatChoice> {
+        self.speeds.iter().find(|speed| speed.id == FAST_SPEED)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

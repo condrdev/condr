@@ -14,7 +14,7 @@ use condr_core::{ChatContent, ForkPoint};
 
 impl Chat {
     /// Whatever its CLI says, which a Chat nobody opened since the Server started has not heard.
-    fn abilities(&self) -> ChatAbilities {
+    pub(super) fn abilities(&self) -> ChatAbilities {
         let chat = self.agent.chat();
         chat.map(ChatAbilities::of).unwrap_or_default()
     }

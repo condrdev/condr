@@ -1111,6 +1111,8 @@ fn a_crashed_servers_turn_is_lost_and_its_queue_waits_with_its_images() {
             mode: has_modes.then(|| set.into()),
             model: (!has_modes).then(|| set.into()),
             effort: None,
+            speed: None,
+            ultracode: None,
             by: me(),
         };
         call!(client, SetChat(change)).unwrap();

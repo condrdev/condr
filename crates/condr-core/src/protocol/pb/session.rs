@@ -230,6 +230,8 @@ impl TryFrom<&PaneSnapshot> for super::PaneSnapshot {
                     mode: chat.mode.clone(),
                     model: chat.model.clone(),
                     effort: chat.effort.clone(),
+                    speed: chat.speed.clone(),
+                    ultracode: chat.ultracode,
                     fork_of: chat.fork_of.as_ref().map(|fork| super::ChatForkPoint {
                         session_id: fork.session_id.clone(),
                         last: fork.until.last.to_string(),
@@ -284,6 +286,8 @@ impl TryFrom<super::PaneSnapshot> for PaneSnapshot {
                 mode: chat.mode,
                 model: chat.model,
                 effort: chat.effort,
+                speed: chat.speed,
+                ultracode: chat.ultracode,
                 fork_of: chat.fork_of.map(|fork| ForkPoint {
                     session_id: fork.session_id,
                     until: Until {

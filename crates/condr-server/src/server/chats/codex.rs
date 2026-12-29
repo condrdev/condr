@@ -24,6 +24,7 @@ use super::adapter::{
     lacks_protocol,
 };
 use super::one_off::Runs;
+use super::talk::merge;
 use condr_core::chat::{
     ChatAbilities, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MarkerKind, MessageId,
     RequestAnswer, RequestState, TodoItem, TodoStatus, Until,
@@ -959,17 +960,7 @@ impl Adapter for AppServer {
     fn change(&mut self, settings: &Settings, out: &mut Output) {
         let Some(thread) = &self.thread else {
             // Given with the thread, once there is one.
-            let later = &mut self.start.settings;
-            for (mine, new) in [
-                (&mut later.mode, &settings.mode),
-                (&mut later.model, &settings.model),
-                (&mut later.effort, &settings.effort),
-            ] {
-                if new.is_some() {
-                    mine.clone_from(new);
-                }
-            }
-            return;
+            return merge(&mut self.start.settings, settings.clone());
         };
         if let Some(params) = self.in_use.change(thread, settings) {
             self.call("thread/settings/update", params, Awaited::Settings, out);

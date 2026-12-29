@@ -141,6 +141,7 @@ impl InUse {
             mode: current(Setting::Mode, &self.modes["currentModeId"]),
             model: current(Setting::Model, &self.models["currentModelId"]),
             effort: current(Setting::Effort, &Value::Null),
+            ..Settings::default()
         }
     }
 
@@ -181,6 +182,7 @@ impl InUse {
                     id: choice.id,
                     label: choice.label,
                     description: choice.description,
+                    speeds: Vec::new(),
                     takes_images: self.takes_images,
                 })
                 .collect(),

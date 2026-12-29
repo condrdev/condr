@@ -27,7 +27,8 @@ pub use request::{
 };
 pub use state::{
     ChatAbilities, ChatChoice, ChatCommand, ChatHistory, ChatModel, ChatOffer, ChatPhase,
-    ChatProblem, ChatProblemKind, ChatQueue, ChatState, ContextUse, PauseReason, RunningSubagent,
+    ChatProblem, ChatProblemKind, ChatQueue, ChatState, ContextUse, FAST_SPEED, PauseReason,
+    RunningSubagent, STANDARD_SPEED,
 };
 pub use update::{ChatPosition, ChatUpdate, EntryChange};
 
@@ -52,6 +53,10 @@ pub const OWN_COMMANDS: [&str; 3] = [CLEAR_COMMAND, MODEL_COMMAND, EFFORT_COMMAN
 pub const CLEAR_COMMAND: &str = "clear";
 pub const MODEL_COMMAND: &str = "model";
 pub const EFFORT_COMMAND: &str = "effort";
+/// The Agent's own where its list has one, so none of [`OWN_COMMANDS`].
+pub const FAST_COMMAND: &str = "fast";
+/// What `/effort` takes beside a level, `on` or `off` after it.
+pub const ULTRACODE: &str = "ultracode";
 
 /// Whether `id` is one a message may name an image by: an uploaded one's UUID, or what an
 /// adapter made for one in the CLI's record.

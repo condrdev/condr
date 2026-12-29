@@ -679,6 +679,15 @@ fn a_chat_is_interrupted_continued_and_changed() {
         ),
         (None, Some("opus"), Some("high"))
     );
+    let ChatRequest::SetChat(change) =
+        done(&["agent", "set", "dev", "--fast", "on", "--ultracode", "off"])
+    else {
+        panic!("a change");
+    };
+    assert_eq!(
+        (change.speed.as_deref(), change.ultracode, change.effort),
+        (Some("fast"), Some(false), None)
+    );
 }
 
 #[test]

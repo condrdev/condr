@@ -506,6 +506,7 @@ fn replay(scenario: &str) -> Live {
                             mode: value(&request["mode"]),
                             model: value(&request["model"]),
                             effort: value(&request["settings"]["effortLevel"]),
+                            ..Settings::default()
                         };
                         live.does(|adapter, out| adapter.change(&settings, out))
                     }

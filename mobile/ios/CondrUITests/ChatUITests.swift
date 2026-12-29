@@ -257,6 +257,11 @@ final class ChatUITests: XCTestCase {
         field.typeText("/mod")
         tap(app.buttons.matching(identifier: "command").firstMatch)
         XCTAssertTrue(app.buttons["effort"].waitForExistence(timeout: 5), "the model's sheet")
+        let fast = app.switches["fast"]
+        XCTAssertEqual(fast.value as? String, "0")
+        fast.switches.firstMatch.tap()
+        let on = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: fast)
+        wait(for: [on], timeout: 5)
     }
 
     @MainActor func testAFolderIsTrustedFirst() {

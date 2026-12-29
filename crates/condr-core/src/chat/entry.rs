@@ -158,8 +158,8 @@ pub enum TodoStatus {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Marker {
     pub kind: MarkerKind,
-    /// What the CLI said about it, or the new mode's or effort's id or the new model's name;
-    /// may be empty.
+    /// What the CLI said about it, or the new mode's, effort's or speed's id or the new
+    /// model's name; may be empty.
     pub text: String,
     /// Who did it, when that was anyone but the user in an app.
     pub by: Option<Sender>,
@@ -180,6 +180,12 @@ pub enum MarkerKind {
     ModeChanged,
     EffortChanged,
     FolderTrusted,
+    /// To the speed whose id is the text.
+    SpeedChanged,
+    /// `on` or `off`.
+    UltracodeChanged,
+    /// Fast mode was asked for and is not in effect; the text is the CLI's reason.
+    FastUnavailable,
 }
 
 /// What the Agent does from a message reaching it, or from starting work on its own, until

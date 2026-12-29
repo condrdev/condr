@@ -43,7 +43,7 @@ pub(super) fn takes_chats(client: &ClientConnection) -> Result<(), CliError> {
 }
 
 /// Who runs this command: the Pane it runs in, whose Agent or Team Member then sends.
-fn caller(device: Option<&str>) -> Caller {
+pub(super) fn caller(device: Option<&str>) -> Caller {
     Caller {
         pane: caller_pane(device).ok().map(PaneId::from_u64),
         origin: Origin::Cli,
@@ -65,7 +65,7 @@ pub(super) fn find_agent(
 }
 
 /// The Pane of the Chat `target` names, for a command only a Chat takes.
-fn chat_pane(client: &mut ClientConnection, target: &str) -> Result<PaneId, CliError> {
+pub(super) fn chat_pane(client: &mut ClientConnection, target: &str) -> Result<PaneId, CliError> {
     takes_chats(client)?;
     let agent = find_agent(client, target)?.ok_or_else(|| {
         CliError::new(
@@ -362,26 +362,8 @@ pub(super) fn trust(
     Ok(json!({ "ok": true }))
 }
 
-pub(super) fn set(
-    client: &mut ClientConnection,
-    device: Option<&str>,
-    target: &str,
-    mode: Option<String>,
-    model: Option<String>,
-    effort: Option<String>,
-) -> Result<Value, CliError> {
-    let pane = chat_pane(client, target)?;
-    ask!(
-        client,
-        SetChat(ChatChange {
-            pane,
-            agent: None,
-            mode,
-            model,
-            effort,
-            by: caller(device),
-        })
-    );
+pub(super) fn set(client: &mut ClientConnection, change: ChatChange) -> Result<Value, CliError> {
+    ask!(client, SetChat(change));
     Ok(json!({ "ok": true }))
 }
 

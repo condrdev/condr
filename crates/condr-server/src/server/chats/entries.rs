@@ -61,6 +61,9 @@ impl Place {
 /// What says a marker in a line, for a Client that knows it by nothing else.
 pub(super) fn marker_summary(kind: MarkerKind, text: &str) -> String {
     match kind {
+        MarkerKind::UltracodeChanged => format!("Ultracode {text}"),
+        MarkerKind::FastUnavailable if text.is_empty() => "Fast mode is not in effect".to_owned(),
+        MarkerKind::FastUnavailable => summary_line(&format!("Fast mode is not in effect: {text}")),
         _ if !text.is_empty() => summary_line(text),
         MarkerKind::Compacted => "Compacted".to_owned(),
         MarkerKind::Interrupted => "Interrupted".to_owned(),

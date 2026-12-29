@@ -83,7 +83,6 @@ import kotlinx.coroutines.withContext
 import uniffi.condr_mobile.AgentView
 import uniffi.condr_mobile.ChatCommand
 import uniffi.condr_mobile.ChatFile
-import uniffi.condr_mobile.ChatOffer
 import uniffi.condr_mobile.ChatPart
 import uniffi.condr_mobile.chatTextIsFile
 
@@ -333,7 +332,7 @@ private fun RunsWithButton(chat: OpenChat, agent: AgentView?, open: () -> Unit) 
 
 /** Sends; interrupts while the Agent works and nothing is written; a long press offers to steer. */
 @Composable
-private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith) -> Unit) {
+private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith?) -> Unit) {
   val haptics = LocalHapticFeedback.current
   val writing = chat.writing
   val now = chat.now
@@ -350,13 +349,13 @@ private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith) ->
   fun send(steer: Boolean) {
     menu = false
     haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap)
-    val own = if (writing.attached.isEmpty()) opened(writing.typed.text, chat.offer) else null
+    val own = if (writing.attached.isEmpty()) opened(writing.typed.text, chat.commands) else null
     if (own == null) {
       chat.send(steer)
       sentAt = SystemClock.uptimeMillis()
     } else {
       writing.set("")
-      runsWith(own)
+      runsWith(own.page)
     }
   }
   Box(
@@ -536,8 +535,7 @@ private fun Completions(chat: OpenChat, asked: Completing, actions: ComposerActi
     delay(120)
     files = chat.files(asked.query)
   }
-  val commands =
-    if (asked.sign == '/') matching(chat.offer?.commands.orEmpty(), asked.query) else emptyList()
+  val commands = if (asked.sign == '/') matching(chat.commands, asked.query) else emptyList()
   if (commands.isEmpty() && (files.isEmpty() || asked.sign != '@')) return
   Surface(
     shape = RoundedCornerShape(20.dp),
@@ -548,11 +546,11 @@ private fun Completions(chat: OpenChat, asked: Completing, actions: ComposerActi
     LazyColumn(Modifier.heightIn(max = 260.dp).padding(vertical = 6.dp)) {
       items(commands) { command ->
         Completion("/${command.name}", command.hint, command.said()) {
-          val own = command.runsWith()
+          val own = command.opens()
           if (own == null) chat.writing.replace(asked.range, "/${command.name} ")
           else {
             chat.writing.replace(asked.range, "")
-            actions.runsWith(own)
+            actions.runsWith(own.page)
           }
         }
       }
@@ -578,17 +576,21 @@ fun matching(commands: List<ChatCommand>, query: String): List<ChatCommand> =
     .sortedByDescending { it.name.startsWith(query, ignoreCase = true) }
 
 /** What `text` opens where it is one of Condr's own commands and nothing else. */
-fun opened(text: String, offer: ChatOffer?): RunsWith? =
-  offer?.commands?.firstNotNullOfOrNull { command ->
-    command.runsWith().takeIf { text.trim() == "/${command.name}" }
+fun opened(text: String, commands: List<ChatCommand>): Opens? =
+  commands.firstNotNullOfOrNull { command ->
+    command.opens().takeIf { text.trim() == "/${command.name}" }
   }
 
-/** What Condr's own `/model` and `/effort` open; none for a command that is sent. */
-private fun ChatCommand.runsWith(): RunsWith? =
+/** A page of the sheet, or without one the sheet itself. */
+data class Opens(val page: RunsWith?)
+
+/** What Condr's own `/model`, `/effort` and `/fast` open; none for a command that is sent. */
+private fun ChatCommand.opens(): Opens? =
   when {
     !fromCondr -> null
-    name == "model" -> RunsWith.MODEL
-    name == "effort" -> RunsWith.EFFORT
+    name == "model" -> Opens(RunsWith.MODEL)
+    name == "effort" -> Opens(RunsWith.EFFORT)
+    name == "fast" -> Opens(null)
     else -> null
   }
 
@@ -599,6 +601,7 @@ private fun ChatCommand.said(): String? =
     name == "clear" -> stringResource(R.string.command_clear)
     name == "model" -> stringResource(R.string.command_model)
     name == "effort" -> stringResource(R.string.command_effort)
+    name == "fast" -> stringResource(R.string.command_fast)
     else -> description
   }
 

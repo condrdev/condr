@@ -707,7 +707,7 @@ impl RuntimeState {
                 session_id,
             },
             directory: chat.directory().to_owned(),
-            settings: protocol.in_terminal(&chat.settings()),
+            settings: protocol.in_terminal(&chat.settings_in_terminal()),
         };
         self.handover_begins(pane, agent, None);
         let process = self.with_slot(pane, |slot| {
@@ -732,7 +732,9 @@ impl RuntimeState {
             self.chats.parked.get(&pane),
             self.chats.protocol(resume.kind),
         ) {
-            (Some(parked), Some(protocol)) => protocol.in_terminal(&parked.chat.settings()),
+            (Some(parked), Some(protocol)) => {
+                protocol.in_terminal(&parked.chat.settings_in_terminal())
+            }
             _ => Vec::new(),
         };
         let name = self.name_to_keep(pane);

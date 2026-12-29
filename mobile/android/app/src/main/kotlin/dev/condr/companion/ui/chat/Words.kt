@@ -149,6 +149,22 @@ fun markerText(marker: ChatRowContent.Marker, agent: String, offer: ChatOffer?):
         by,
         effortLabel(offer, text) ?: text,
       )
+    ChatMarker.SPEED_CHANGED ->
+      when (text) {
+        "fast" -> doneBy(R.string.marker_fast_on, R.string.marker_fast_on_by, by)
+        "standard" -> doneBy(R.string.marker_fast_off, R.string.marker_fast_off_by, by)
+        else -> text
+      }
+    ChatMarker.ULTRACODE_CHANGED ->
+      if (text == "on") doneBy(R.string.marker_ultracode_on, R.string.marker_ultracode_on_by, by)
+      else doneBy(R.string.marker_ultracode_off, R.string.marker_ultracode_off_by, by)
+    ChatMarker.FAST_UNAVAILABLE ->
+      when (text) {
+        "free" -> stringResource(R.string.marker_fast_free)
+        "extra_usage_disabled" -> stringResource(R.string.marker_fast_no_credits)
+        "preference" -> stringResource(R.string.marker_fast_not_allowed)
+        else -> stringResource(R.string.marker_fast_unavailable).with(text)
+      }
     ChatMarker.FOLDER_TRUSTED -> doneBy(R.string.marker_trusted, R.string.marker_trusted_by, by)
     ChatMarker.INTERRUPTED ->
       doneBy(R.string.marker_interrupted, R.string.marker_interrupted_by, by).with(text)

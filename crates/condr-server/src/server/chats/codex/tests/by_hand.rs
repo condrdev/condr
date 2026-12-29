@@ -2,7 +2,7 @@
 //! a rare setting brings.
 
 use super::*;
-use condr_core::chat::{ChatProblemKind, QuestionFormat, TurnId, Until};
+use condr_core::chat::{ChatAbilities, ChatProblemKind, QuestionFormat, TurnId, Until};
 use std::collections::BTreeMap;
 
 const THREAD: &str = "00000000-0000-7000-8000-c0de00000002";
@@ -74,7 +74,7 @@ impl Chat {
         let settings = Settings {
             mode: mode.map(str::to_owned),
             model: model.map(str::to_owned),
-            effort: None,
+            ..Settings::default()
         };
         let before = self.aside.len();
         self.run(|adapter, out| adapter.change(&settings, out));
@@ -534,13 +534,62 @@ fn a_mode_of_the_persons_own_is_offered_and_kept() {
 }
 
 #[test]
+fn fast_is_the_tier_its_model_names_so() {
+    let mut chat = Chat::started();
+    let models = json!({ "data": [{
+        "model": "gpt-6.2-sol", "displayName": "Sol", "defaultServiceTier": "priority",
+        "serviceTiers": [{ "id": "priority", "name": "Fast", "description": "2x speed" },
+            { "id": "ultrafast", "name": "Ultrafast" }],
+    }] });
+    let models: Vec<super::super::wire::Model> =
+        serde_json::from_value(models["data"].clone()).unwrap();
+    let mut in_use = super::super::settings::InUse::default();
+    in_use.models = Some(models);
+    in_use.skills = Some(Vec::new());
+    let mut speed = |tier: Value| {
+        let settings = json!({ "model": "gpt-6.2-sol", "serviceTier": tier });
+        in_use.updated(serde_json::from_value(settings).unwrap());
+        in_use.report().speed.unwrap()
+    };
+    // None named is the model's own.
+    let speeds = [
+        Value::Null,
+        json!("default"),
+        json!("fast"),
+        json!("ultrafast"),
+    ]
+    .map(&mut speed);
+    assert_eq!(speeds, ["fast", "standard", "fast", "ultrafast"]);
+    let offer = in_use.offer(ChatAbilities::default()).unwrap();
+    let speeds = offer.models[0].speeds.iter().map(|speed| {
+        let description = speed.description.as_deref();
+        (speed.id.as_str(), speed.label.as_str(), description)
+    });
+    assert!(speeds.eq([
+        ("fast", "Fast", Some("2x speed")),
+        ("ultrafast", "Ultrafast", None)
+    ]));
+
+    for (speed, tier) in [("fast", "priority"), ("standard", "default")] {
+        let settings = Settings {
+            speed: Some(speed.into()),
+            ..Settings::default()
+        };
+        chat.run(|adapter, out| adapter.change(&settings, out));
+        assert_eq!(chat.aside.last().unwrap()["params"]["serviceTier"], tier);
+        let arguments = super::super::settings::in_terminal(&settings);
+        assert_eq!(arguments, ["-c".to_owned(), format!("service_tier={tier}")]);
+    }
+}
+
+#[test]
 fn settings_chosen_before_the_thread_are_set_with_it() {
     let mut chat = Chat::open(adapter(Which::New("ours".into()), false));
     for (mode, model) in [(Some("plan"), None), (None, Some("gpt-6.2-sol"))] {
         let settings = Settings {
             mode: mode.map(str::to_owned),
             model: model.map(str::to_owned),
-            effort: None,
+            ..Settings::default()
         };
         chat.run(|adapter, out| adapter.change(&settings, out));
     }

@@ -190,6 +190,7 @@ fn a_terminal_is_told_what_was_set_in_the_chat() {
             mode,
             model,
             effort,
+            ..Settings::default()
         };
         codex.in_terminal(&settings).join(" ")
     };

@@ -262,6 +262,9 @@ message ChatState {
   repeated ChatTodoItem todo = 12;
   repeated ChatSubagent subagents = 13;
   bool working = 14;
+  // `standard` or one of the model's speeds; absent, the CLI's is not known.
+  optional string speed = 15;
+  bool ultracode = 16;
 }
 
 // Unknown decodes to STOPPED.
@@ -353,6 +356,8 @@ message ChatOffer {
   // One from before the conversation was compacted too.
   bool edit_compacted = 8;
   bool fork = 9;
+  // Ultracode can be switched with the model in use.
+  bool ultracode = 10;
 }
 
 message ChatChoice {
@@ -367,6 +372,8 @@ message ChatModel {
   optional string description = 3;
   repeated ChatChoice efforts = 4;
   bool takes_images = 5;
+  // Those beside `standard`; `fast` is Fast mode.
+  repeated ChatChoice speeds = 6;
 }
 
 message ChatCommand {
@@ -533,6 +540,12 @@ enum ChatMarkerKind {
   CHAT_MARKER_KIND_MODE_CHANGED = 7;
   CHAT_MARKER_KIND_EFFORT_CHANGED = 8;
   CHAT_MARKER_KIND_FOLDER_TRUSTED = 9;
+  // With the new speed's id.
+  CHAT_MARKER_KIND_SPEED_CHANGED = 10;
+  // With `on` or `off`.
+  CHAT_MARKER_KIND_ULTRACODE_CHANGED = 11;
+  // Fast mode was asked for and is not in effect, with the CLI's reason.
+  CHAT_MARKER_KIND_FAST_UNAVAILABLE = 12;
 }
 
 message ChatRequestContent {
@@ -799,6 +812,9 @@ message ChatChange {
   optional string effort = 5;
   optional uint64 caller = 6;
   ChatOrigin origin = 7;
+  // `standard` or one of the model's speeds.
+  optional string speed = 8;
+  optional bool ultracode = 9;
 }
 
 message Handover {

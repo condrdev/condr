@@ -102,12 +102,12 @@ final class ChatWriter {
             && room?.updating == false
     }
 
-    /// `/model` and `/effort` alone open their menus, which stand on the Agent's sheet; else
-    /// they would go as text.
+    /// `/model`, `/effort` and `/fast` alone open the Agent's sheet, where their settings stand;
+    /// else they would go as text.
     func opensMenu() -> Bool {
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ["/model", "/effort"].contains(text), draft.attached.isEmpty,
-            room?.offer?.models.isEmpty == false
+        let opens = room?.commands.contains { $0.opensMenu && "/" + $0.name == text }
+        guard opens == true, draft.attached.isEmpty, room?.offer?.models.isEmpty == false
         else { return false }
         draft.text = ""
         completion = nil
@@ -434,7 +434,7 @@ final class ChatWriter {
 
     /// The commands that fit what follows the `/`, those that begin with it first.
     func commands(_ query: String) -> [ChatCommand] {
-        let all = room?.offer?.commands ?? []
+        let all = room?.commands ?? []
         guard !query.isEmpty else { return all }
         let begins = { (command: ChatCommand) in
             command.name.range(of: query, options: [.caseInsensitive, .anchored]) != nil

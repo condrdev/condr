@@ -180,6 +180,8 @@ impl Adapter for FakeAdapter {
                 mode: line["mode"].as_str().map(Into::into),
                 model: line["model"].as_str().map(Into::into),
                 effort: line["effort"].as_str().map(Into::into),
+                speed: line["speed"].as_str().map(Into::into),
+                ultracode: line["ultracode"].as_bool(),
             }),
             "started" => Event::TurnStarted {
                 id: turn(),
@@ -292,6 +294,8 @@ impl Adapter for FakeAdapter {
             "mode": settings.mode,
             "model": settings.model,
             "effort": settings.effort,
+            "speed": settings.speed,
+            "ultracode": settings.ultracode,
         }));
     }
 

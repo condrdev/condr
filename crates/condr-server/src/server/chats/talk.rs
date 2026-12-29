@@ -313,11 +313,13 @@ pub(super) fn merge(settings: &mut Settings, newer: Settings) {
         (&mut settings.mode, newer.mode),
         (&mut settings.model, newer.model),
         (&mut settings.effort, newer.effort),
+        (&mut settings.speed, newer.speed),
     ] {
         if new.is_some() {
             *old = new;
         }
     }
+    settings.ultracode = newer.ultracode.or(settings.ultracode);
 }
 
 /// The Entry of a message the Chat sent.

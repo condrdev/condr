@@ -283,6 +283,8 @@ pub struct ChatChange {
     pub mode: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub speed: Option<String>,
+    pub ultracode: Option<bool>,
     pub by: Caller,
 }
 

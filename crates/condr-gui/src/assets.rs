@@ -153,10 +153,12 @@ gpui_kit::assets::icon_assets!(
         Paperclip,
         Puzzle,
         Shield,
+        Split,
         SquareSlash,
         Terminal,
         Wrench,
         X,
+        Zap,
     ]
 );
 

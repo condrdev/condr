@@ -8,18 +8,26 @@ use crate::server::chats::adapter::{
     Adapter, Event, Message, Output, Part, Settings, Start, StartFrom,
 };
 use crate::server::chats::entries::{Place, now, text, time};
+use crate::server::chats::talk::merge;
 use condr_core::ChatSpec;
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatProblem, ChatProblemKind,
-    ContextUse, EntryId, EntryStatus, MarkerKind, MessageId, OWN_COMMANDS, RequestAnswer,
-    RequestState, TurnId, TurnOutcome, summary_line,
+    ContextUse, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED, MarkerKind, MessageId,
+    OWN_COMMANDS, RequestAnswer, RequestState, STANDARD_SPEED, TurnId, TurnOutcome, summary_line,
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-/// A command that the CLI refuses outside its terminal without saying so in
-/// `terminal_slash_commands`.
-const FAST: &str = "fast";
+/// Why Fast mode is not in effect and will not be by itself.
+const LASTING: [&str; 7] = [
+    "free",
+    "preference",
+    "extra_usage_disabled",
+    "disabled_by_env",
+    "not_first_party",
+    "model_not_allowed",
+    "sdk_opt_in_required",
+];
 
 pub(super) struct Live {
     oldest: [u32; 3],
@@ -44,7 +52,11 @@ pub(super) struct Live {
     /// The replies already shown, which come again after a compaction.
     seen: HashSet<String>,
     session: Option<String>,
+    /// What is in use, the speed as it was asked for: the CLI's settings name one that it
+    /// may not follow.
     settings: Settings,
+    /// It was said that Fast mode is not in effect, and it was not since.
+    slow_said: bool,
     /// The model as the CLI resolves it, whatever it was asked for by.
     model: Option<String>,
     bypass: bool,
@@ -61,6 +73,10 @@ struct Turn {
     id: TurnId,
     /// How it will have ended, by the last `result`.
     result: Option<(TurnOutcome, Option<String>)>,
+    /// Fast mode was on from its start, with a model that has it.
+    fast: bool,
+    /// Why it was not in effect, by the last `result`; may be empty.
+    slow: Option<String>,
 }
 
 /// A block of the reply that streams.
@@ -114,7 +130,12 @@ impl Live {
             open: None,
             seen: HashSet::new(),
             session,
-            settings: Settings::default(),
+            settings: Settings {
+                // The session has to ask for any other.
+                speed: Some(STANDARD_SPEED.to_owned()),
+                ..Settings::default()
+            },
+            slow_said: false,
             model: None,
             bypass: false,
             models: Vec::new(),
@@ -166,18 +187,20 @@ impl Live {
                 None => self.initialized(answer, out),
             },
             Asked::Settings => {
-                if let Some(model) = answer["applied"]["model"].as_str() {
+                let applied = &answer["applied"];
+                if let Some(model) = applied["model"].as_str() {
                     self.model = Some(model.to_owned());
-                    self.settings.effort = answer["applied"]["effort"].as_str().map(str::to_owned);
+                    self.settings.effort = applied["effort"].as_str().map(str::to_owned);
+                    // It stays asked for while a model without it is in use.
+                    let ultracode = applied["ultracodeRequested"].as_bool();
+                    self.settings.ultracode = ultracode.or(applied["ultracode"].as_bool());
+                    self.abilities.ultracode = applied["ultracodeAvailable"] == true;
                 }
                 self.tell_settings(out);
             }
             Asked::Change => {
                 if let Some(why) = failure {
-                    let place = self.place(&Value::Null);
-                    let id = format!("{}:change", uuid::Uuid::now_v7());
-                    let notice = place.marker(id, MarkerKind::Notice, why);
-                    out.event(Event::Put(Box::new(notice)));
+                    self.mark(MarkerKind::Notice, why, out);
                 }
                 if let Some(mode) = answer["mode"].as_str() {
                     self.settings.mode = Some(mode.to_owned());
@@ -226,13 +249,19 @@ impl Live {
         // It is taken only from a process that started with it, so the mode is changed below
         // and not by an argument, which would take it away.
         self.bypass = self.settings.mode.as_deref() == Some("bypassPermissions");
-        if let Some(mode) = self.start.settings.mode.clone()
-            && self.settings.mode.as_ref() != Some(&mode)
-        {
-            let request = json!({"subtype": "set_permission_mode", "mode": mode});
-            self.ask(Asked::Change, request, out);
-        } else {
+        // Nor are the flags arguments: with `fastMode` among them it may start another model.
+        let start = &self.start.settings;
+        let mode = start.mode.clone();
+        let later = Settings {
+            mode: mode.filter(|mode| self.settings.mode.as_ref() != Some(mode)),
+            speed: start.speed.clone(),
+            ultracode: start.ultracode,
+            ..Settings::default()
+        };
+        if later == Settings::default() {
             self.ask(Asked::Settings, json!({"subtype": "get_settings"}), out);
+        } else {
+            self.change(&later, out);
         }
         self.ask_context(out);
         self.tell_offer(out);
@@ -338,6 +367,7 @@ impl Live {
                 .filter_map(Value::as_str)
                 .map(|effort| choice(effort, effort))
                 .collect(),
+            speeds: Vec::from_iter(has_fast(model).then(|| choice(FAST_SPEED, "Fast"))),
             // Every model Claude Code lists does.
             takes_images: true,
         });
@@ -346,7 +376,8 @@ impl Live {
             !name.is_empty()
                 && !name.starts_with("__")
                 && !OWN_COMMANDS.contains(&name)
-                && name != FAST
+                // Refused outside its terminal, though `terminal_slash_commands` has it not.
+                && name != FAST_COMMAND
                 && !self.terminal_commands.iter().any(|hidden| hidden == name)
         });
         ChatOffer {
@@ -449,9 +480,13 @@ impl Live {
                     None => text(frame, "uuid").to_owned(),
                 };
                 let id = TurnId::new(id);
+                let model = self.listed_model();
                 self.turn = Some(Turn {
                     id: id.clone(),
                     result: None,
+                    fast: self.settings.speed.as_deref() == Some(FAST_SPEED)
+                        && model.is_some_and(has_fast),
+                    slow: None,
                 });
                 out.event(Event::TurnStarted { id, message, at });
             }
@@ -469,6 +504,9 @@ impl Live {
                     detail,
                     at,
                 });
+                if turn.fast {
+                    self.went(turn.slow, out);
+                }
                 self.ask_context(out);
                 if outcome == TurnOutcome::Completed
                     && let Title::Missing(said) = &self.title
@@ -486,6 +524,32 @@ impl Live {
         }
     }
 
+    /// A Turn that asked for Fast mode is over, `slow` being why it did not have it. Says so
+    /// once, and switches it off where that will not pass.
+    fn went(&mut self, slow: Option<String>, out: &mut Output) {
+        let lasting = slow.as_deref().is_some_and(|why| LASTING.contains(&why));
+        if let Some(why) = &slow
+            && (lasting || !self.slow_said)
+        {
+            self.mark(MarkerKind::FastUnavailable, why, out);
+        }
+        self.slow_said = slow.is_some() && !lasting;
+        if lasting {
+            let standard = Settings {
+                speed: Some(STANDARD_SPEED.to_owned()),
+                ..Settings::default()
+            };
+            self.change(&standard, out);
+        }
+    }
+
+    /// A line of Condr's own.
+    fn mark(&self, kind: MarkerKind, text: &str, out: &mut Output) {
+        let id = format!("{}:change", uuid::Uuid::now_v7());
+        let marker = self.place(&Value::Null).marker(id, kind, text);
+        out.event(Event::Put(Box::new(marker)));
+    }
+
     fn result(&mut self, frame: &Value, out: &mut Output) {
         let errors = frame["errors"].as_array().into_iter().flatten();
         let errors: Vec<_> = errors.filter_map(Value::as_str).collect();
@@ -499,6 +563,11 @@ impl Live {
         }
         let Some(turn) = &mut self.turn else {
             return;
+        };
+        turn.slow = match text(frame, "fast_mode_state") {
+            "" | "on" => None,
+            "off" => Some(text(frame, "fast_mode_disabled_reason").to_owned()),
+            state => Some(state.to_owned()),
         };
         let interrupted = text(frame, "terminal_reason").starts_with("aborted");
         turn.result = Some(if interrupted {
@@ -833,16 +902,32 @@ impl Adapter for Live {
     }
 
     fn change(&mut self, settings: &Settings, out: &mut Output) {
+        merge(&mut self.start.settings, settings.clone());
         let mut requests = Vec::new();
         if let Some(model) = &settings.model {
-            self.start.settings.model = Some(model.clone());
             requests.push(json!({"subtype": "set_model", "model": model}));
         }
+        if let Some(speed) = &settings.speed {
+            self.settings.speed = Some(speed.clone());
+        }
+        // The Turn under way has had both.
+        if let Some(turn) = &mut self.turn
+            && (settings.speed.is_some() || settings.model.is_some())
+        {
+            turn.fast = false;
+        }
+        let mut settings = settings.clone();
+        // A new effort alone switches it off.
+        let ultracode = self.start.settings.ultracode.or(self.settings.ultracode);
+        if settings.effort.is_some() && ultracode == Some(true) {
+            settings.ultracode = ultracode;
+        }
+        let mut flags = flags(&settings).unwrap_or(json!({}));
         if let Some(effort) = &settings.effort {
-            requests.push(json!({
-                "subtype": "apply_flag_settings",
-                "settings": {"effortLevel": effort},
-            }));
+            flags["effortLevel"] = json!(effort);
+        }
+        if flags != json!({}) {
+            requests.push(json!({"subtype": "apply_flag_settings", "settings": flags}));
         }
         if let Some(mode) = &settings.mode {
             requests.push(json!({"subtype": "set_permission_mode", "mode": mode}));
@@ -866,6 +951,22 @@ impl Adapter for Live {
         }
         Some(ChatProblem::new(startup_problem("", said), said))
     }
+}
+
+/// Fast mode and Ultracode as Claude Code's own settings; `None` for neither.
+pub(super) fn flags(settings: &Settings) -> Option<Value> {
+    let mut flags = serde_json::Map::new();
+    if let Some(speed) = &settings.speed {
+        flags.insert("fastMode".to_owned(), json!(speed == FAST_SPEED));
+    }
+    if let Some(ultracode) = settings.ultracode {
+        flags.insert("ultracode".to_owned(), json!(ultracode));
+    }
+    (!flags.is_empty()).then_some(Value::Object(flags))
+}
+
+fn has_fast(model: &Value) -> bool {
+    model["supportsFastMode"] == true
 }
 
 /// Why it could not start: by its reason, where it gives one, else by its words.

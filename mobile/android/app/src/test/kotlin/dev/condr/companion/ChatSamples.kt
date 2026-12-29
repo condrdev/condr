@@ -35,6 +35,8 @@ fun now(updating: Boolean = false) =
     mode = null,
     model = null,
     effort = null,
+    fast = false,
+    ultracode = false,
     context = null,
     working = false,
     steers = false,
@@ -138,6 +140,10 @@ class FakeChat : ChatInterface {
   override fun setModel(model: String) = ask("model $model")
 
   override fun setEffort(effort: String) = ask("effort $effort")
+
+  override fun setFast(on: Boolean) = ask("fast $on")
+
+  override fun setUltracode(on: Boolean) = ask("ultracode $on")
 
   override fun searchFiles(query: String): List<ChatFile> = emptyList()
 

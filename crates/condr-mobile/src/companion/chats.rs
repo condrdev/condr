@@ -6,8 +6,9 @@
 use super::*;
 use condr_client::chat::RequestParts;
 use condr_core::chat::{
-    ChatUpdate, Entry, EntryContent, EntryId, MAX_CHAT_IMAGE_BYTES, MAX_PASTED_TEXT_BYTES,
-    MessageId, Origin, QueuedMessage, RequestAnswer, Sender, plain_text,
+    ChatUpdate, Entry, EntryContent, EntryId, FAST_SPEED, MAX_CHAT_IMAGE_BYTES,
+    MAX_PASTED_TEXT_BYTES, MessageId, Origin, QueuedMessage, RequestAnswer, STANDARD_SPEED, Sender,
+    plain_text,
 };
 use condr_core::protocol::{
     Caller, ChatActor, ChatChange, ChatFileQuery, ChatFork, ChatMessageRef, ChatOpen, ChatPlace,
@@ -445,6 +446,22 @@ impl Chat {
         })
     }
 
+    /// Only with a model that has Fast mode.
+    pub fn set_fast(&self, on: bool) -> Result<(), MobileError> {
+        let speed = if on { FAST_SPEED } else { STANDARD_SPEED };
+        self.set(ChatChange {
+            speed: Some(speed.to_owned()),
+            ..self.nothing_changed()
+        })
+    }
+
+    pub fn set_ultracode(&self, on: bool) -> Result<(), MobileError> {
+        self.set(ChatChange {
+            ultracode: Some(on),
+            ..self.nothing_changed()
+        })
+    }
+
     /// Brings the page before the first row, which comes as any change does.
     pub fn load_earlier(&self) -> Result<(), MobileError> {
         let Some(request) = self.room.lock().model.earlier_page(self.room.pane) else {
@@ -623,6 +640,8 @@ impl Chat {
             mode: None,
             model: None,
             effort: None,
+            speed: None,
+            ultracode: None,
             by: BY,
         }
     }

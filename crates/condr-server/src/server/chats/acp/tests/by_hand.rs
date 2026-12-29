@@ -176,7 +176,7 @@ fn the_older_modes_and_models_are_settings_too() {
     let settings = |mode: &str, model: &str| Settings {
         mode: Some(mode.to_owned()),
         model: Some(model.to_owned()),
-        effort: None,
+        ..Settings::default()
     };
     assert_eq!(chat.settings, settings("ask", "small"));
 
@@ -1159,6 +1159,7 @@ fn a_terminal_is_told_what_was_set_in_the_chat_where_it_has_a_flag() {
             mode: Some("plan".into()),
             model: Some("a(b)".into()),
             effort: Some("low".into()),
+            ..Settings::default()
         };
         spec(agent).in_terminal(&settings).join(" ")
     };

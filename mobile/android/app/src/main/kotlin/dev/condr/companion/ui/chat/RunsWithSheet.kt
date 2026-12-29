@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -21,6 +22,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,8 +71,8 @@ private class Choice(
 )
 
 /**
- * The Agent, while nothing was sent yet, its model, effort and mode, and how full its context is
- * (ADR 0115). `at` opens one of them at once.
+ * The Agent, while nothing was sent yet, its model, effort, Fast mode, Ultracode and mode, and how
+ * full its context is (ADR 0115). `at` opens one of them at once.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +91,6 @@ fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () 
         emptyList()
       }
   }
-  val model = offer?.models?.firstOrNull { it.id == now?.model }
   val choices =
     RunsWith.entries.associateWith { which ->
       when (which) {
@@ -107,7 +108,7 @@ fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () 
             Choice(it.label, it.description, it.id == now?.model) { chat.setModel(it.id) }
           }
         RunsWith.EFFORT ->
-          model?.efforts.orEmpty().map {
+          chat.model?.efforts.orEmpty().map {
             Choice(it.label, it.description, it.id == now?.effort) { chat.setEffort(it.id) }
           }
         RunsWith.MODE ->
@@ -134,10 +135,11 @@ fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () 
     SheetTitle(agent?.label.orEmpty())
     for ((which, offered) in choices) {
       // One Agent alone is no choice.
-      if (offered.isEmpty() || which == RunsWith.AGENT && offered.size < 2) continue
-      SheetRow(stringResource(which.label), offered.firstOrNull { it.chosen }?.label.orEmpty()) {
-        page = which
-      }
+      if (offered.size > if (which == RunsWith.AGENT) 1 else 0)
+        SheetRow(stringResource(which.label), offered.firstOrNull { it.chosen }?.label.orEmpty()) {
+          page = which
+        }
+      if (which == RunsWith.EFFORT) Switches(chat)
     }
     now?.context?.let { context ->
       ContextRow(context, compacts = offer?.compacts == true && !now.updating) {
@@ -147,6 +149,36 @@ fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () 
     }
     Box(Modifier.padding(bottom = 24.dp))
   }
+}
+
+/** Fast mode and Ultracode, where the model and the Agent have them. */
+@Composable
+private fun Switches(chat: OpenChat) {
+  chat.model?.fast?.let { fast ->
+    // The Agent's own words, where it has any.
+    val detail = fast.description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.fast_hint)
+    SwitchRow(stringResource(R.string.fast), detail, chat.now?.fast == true, chat::setFast)
+  }
+  if (chat.offer?.ultracode == true)
+    SwitchRow(
+      stringResource(R.string.ultracode),
+      stringResource(R.string.ultracode_hint),
+      chat.now?.ultracode == true,
+      chat::setUltracode,
+    )
+}
+
+@Composable
+private fun SwitchRow(label: String, detail: String, on: Boolean, set: (Boolean) -> Unit) {
+  ListItem(
+    headlineContent = { Text(label) },
+    supportingContent = { Text(detail) },
+    trailingContent = { Switch(checked = on, onCheckedChange = null) },
+    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    modifier =
+      Modifier.toggleable(value = on, role = Role.Switch, onValueChange = set)
+        .padding(horizontal = 8.dp),
+  )
 }
 
 @Composable

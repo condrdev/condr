@@ -209,6 +209,18 @@
     <string name="marker_mode_by">Mode changed to %1$s by %2$s</string>
     <string name="marker_effort">Effort changed to %1$s</string>
     <string name="marker_effort_by">Effort changed to %1$s by %2$s</string>
+    <string name="marker_fast_on">Fast mode turned on</string>
+    <string name="marker_fast_on_by">Fast mode turned on by %1$s</string>
+    <string name="marker_fast_off">Fast mode turned off</string>
+    <string name="marker_fast_off_by">Fast mode turned off by %1$s</string>
+    <string name="marker_ultracode_on">Ultracode turned on</string>
+    <string name="marker_ultracode_on_by">Ultracode turned on by %1$s</string>
+    <string name="marker_ultracode_off">Ultracode turned off</string>
+    <string name="marker_ultracode_off_by">Ultracode turned off by %1$s</string>
+    <string name="marker_fast_unavailable">Fast mode is not in effect</string>
+    <string name="marker_fast_free">Fast mode is not in effect: it needs a paid subscription</string>
+    <string name="marker_fast_no_credits">Fast mode is not in effect: usage credits must be turned on first</string>
+    <string name="marker_fast_not_allowed">Fast mode is not in effect: the organization or the account has it turned off</string>
     <string name="marker_trusted">Folder trusted</string>
     <string name="marker_trusted_by">Folder trusted by %1$s</string>
     <string name="marker_compacted">Conversation compacted</string>
@@ -328,8 +340,13 @@
     <string name="command_clear">Start a new conversation</string>
     <string name="command_model">Choose the model</string>
     <string name="command_effort">Choose the effort</string>
+    <string name="command_fast">Turn Fast mode on or off</string>
     <string name="model">Model</string>
     <string name="effort">Effort</string>
+    <string name="fast">Fast mode</string>
+    <string name="fast_hint">Answers sooner at a higher price, which subscriptions pay from usage credits</string>
+    <string name="ultracode" translatable="false">Ultracode</string>
+    <string name="ultracode_hint">Divides larger tasks among several Agents, which uses more</string>
     <string name="mode">Mode</string>
     <string name="context">Context</string>
     <string name="context_used">Context: %1$s of %2$s (%3$d%%)</string>

@@ -1,6 +1,6 @@
 use super::*;
-use condr_core::chat::RequestAnswer;
-use condr_core::protocol::{Failure, MAX_AGENT_WAIT_MS, kind};
+use condr_core::chat::{FAST_SPEED, RequestAnswer, STANDARD_SPEED};
+use condr_core::protocol::{ChatChange, Failure, MAX_AGENT_WAIT_MS, kind};
 
 const DEFAULT_AGENT_WAIT_MS: u64 = 120_000;
 
@@ -117,7 +117,7 @@ pub(crate) enum AgentCommand {
     /// Trust the folder a Chat asks about, whose hooks and MCP servers then run, which the
     /// agent remembers
     Trust { target: String },
-    /// Change a Chat's mode, model or effort, for this Chat alone
+    /// Change a Chat's mode, model, effort, Fast mode or Ultracode, for this Chat alone
     #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
     Set {
         target: String,
@@ -127,6 +127,12 @@ pub(crate) enum AgentCommand {
         model: Option<String>,
         #[arg(long, group = "change")]
         effort: Option<String>,
+        /// Fast mode, with a model that has it
+        #[arg(long, group = "change", value_enum)]
+        fast: Option<Switch>,
+        /// Claude Code's Ultracode, beside the effort
+        #[arg(long, group = "change", value_enum)]
+        ultracode: Option<Switch>,
     },
     /// List past conversations, newest first, to go on with through `agent start --resume`;
     /// `.pane_id` is where one is open already
@@ -157,6 +163,12 @@ pub(crate) enum AgentCommand {
         #[arg(value_enum)]
         action: LocalAction,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+pub(crate) enum Switch {
+    On,
+    Off,
 }
 
 #[derive(clap::Args)]
@@ -422,7 +434,26 @@ pub(super) fn agent(
             mode,
             model,
             effort,
-        } => return chat::set(client, device, &target, mode, model, effort),
+            fast,
+            ultracode,
+        } => {
+            let pane = chat::chat_pane(client, &target)?;
+            let speed = fast.map(|fast| match fast {
+                Switch::On => FAST_SPEED.to_owned(),
+                Switch::Off => STANDARD_SPEED.to_owned(),
+            });
+            let change = ChatChange {
+                pane,
+                agent: None,
+                mode,
+                model,
+                effort,
+                speed,
+                ultracode: ultracode.map(|ultracode| ultracode == Switch::On),
+                by: chat::caller(device),
+            };
+            return chat::set(client, change);
+        }
         AgentCommand::Sessions {
             workspace,
             all,

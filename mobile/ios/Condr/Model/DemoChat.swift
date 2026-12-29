@@ -326,6 +326,8 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
     override func setMode(mode: String) throws { change { $0.now.mode = mode } }
     override func setModel(model: String) throws { change { $0.now.model = model } }
     override func setEffort(effort: String) throws { change { $0.now.effort = effort } }
+    override func setFast(on: Bool) throws { change { $0.now.fast = on } }
+    override func setUltracode(on: Bool) throws { change { $0.now.ultracode = on } }
     override func loadEarlier() throws {}
     override func leave() {}
 
@@ -385,6 +387,7 @@ nonisolated extension DemoChat {
             updating: false, ended: nil, empty: empty, earlier: .nothing, phase: phase,
             running: false,
             todo: [], subagents: [], mode: "edits", model: "large", effort: "high",
+            fast: false, ultracode: false,
             context: empty ? nil : ChatContext(used: 44_000, total: 200_000), working: false,
             steers: false, handsOver: !empty, takesImages: true)
     }
@@ -401,7 +404,10 @@ nonisolated extension DemoChat {
                 description: name == "Large" ? "For hard problems" : "For quick answers",
                 efforts: ["Low", "Medium", "High"].map {
                     ChatChoice(id: $0.lowercased(), label: $0, description: nil)
-                }, takesImages: true)
+                },
+                fast: name == "Large"
+                    ? ChatChoice(id: "fast", label: "Fast", description: nil) : nil,
+                takesImages: true)
         },
         commands: [
             ChatCommand(
@@ -413,7 +419,8 @@ nonisolated extension DemoChat {
             ChatCommand(name: "clear", description: nil, hint: nil, fromCondr: true),
             ChatCommand(name: "model", description: nil, hint: nil, fromCondr: true),
             ChatCommand(name: "effort", description: nil, hint: nil, fromCondr: true),
-        ], compacts: true)
+            ChatCommand(name: "fast", description: nil, hint: nil, fromCondr: true),
+        ], compacts: true, ultracode: true)
 
     private static let todo = [
         ChatTodo(text: "Find where the content is dropped", status: .completed),

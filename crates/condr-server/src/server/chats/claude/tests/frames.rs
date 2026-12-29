@@ -2,7 +2,7 @@
 //! a Chat asks of the process.
 
 use super::*;
-use condr_core::chat::{MarkerKind, MessageId, QuestionFormat, RuleReach, TurnId};
+use condr_core::chat::{ChatModel, MarkerKind, MessageId, QuestionFormat, RuleReach, TurnId};
 use relative_path::RelativePathBuf;
 
 fn stream(event: Value) -> Value {
@@ -640,6 +640,7 @@ fn what_it_starts_with() {
         mode: Some("plan".to_owned()),
         model: Some("opus".to_owned()),
         effort: Some("high".to_owned()),
+        ..Settings::default()
     };
     let live = Live::ready_with(settings, |_| {});
     let (arguments, variables) = live.adapter.command();
@@ -725,6 +726,156 @@ fn a_change_it_refuses_is_said_and_undone() {
     };
     assert_eq!(marker.kind, MarkerKind::Notice);
     assert_eq!(marker.text, "There is no such model.");
+}
+
+/// Of the recorded models only `fable` has Fast mode, so a Turn needs one that does.
+fn fast(speed: Option<&str>, ultracode: Option<bool>) -> Live {
+    let settings = Settings {
+        model: Some("quick".into()),
+        speed: speed.map(str::to_owned),
+        ultracode,
+        ..Settings::default()
+    };
+    let mut live = Live::ready_with(settings, |answer| {
+        answer["models"] = json!([
+            {"value": "quick", "displayName": "Quick", "supportsFastMode": true},
+            {"value": "slow", "displayName": "Slow"},
+        ]);
+    });
+    if speed.is_some() || ultracode.is_some() {
+        live.answers("apply_flag_settings", json!({}));
+    }
+    live.answers(
+        "get_settings",
+        json!({"applied": {"model": "quick", "effort": "high", "ultracode": ultracode,
+            "ultracodeAvailable": true}}),
+    );
+    live
+}
+
+fn flags(lines: &[Value]) -> Vec<&Value> {
+    let flags = lines.iter().map(|line| &line["request"]["settings"]);
+    flags.filter(|flags| flags.is_object()).collect()
+}
+
+fn change(live: &mut Live, settings: Settings) -> Vec<Value> {
+    live.does(|adapter, out| adapter.change(&settings, out))
+}
+
+#[test]
+fn fast_and_ultracode_are_flags_given_after_the_handshake() {
+    let live = fast(Some("fast"), Some(true));
+    let given = json!({"fastMode": true, "ultracode": true});
+    assert_eq!(flags(&live.written), [&given]);
+    assert_eq!(live.chat.settings.speed.as_deref(), Some("fast"));
+    assert_eq!(live.chat.settings.ultracode, Some(true));
+    assert!(live.chat.offer.abilities.ultracode);
+    let speeds = |model: &ChatModel| model.speeds.len();
+    let speeds: Vec<_> = live.chat.offer.models.iter().map(speeds).collect();
+    assert_eq!(speeds, [1, 0]);
+
+    // Nothing is asked for what was never changed, and the speed is told all the same.
+    let mut live = fast(None, None);
+    assert!(flags(&live.written).is_empty());
+    assert_eq!(live.chat.settings.speed.as_deref(), Some("standard"));
+    // The effort alone would switch Ultracode off.
+    let effort = || Settings {
+        effort: Some("low".into()),
+        ..Settings::default()
+    };
+    let lines = change(&mut live, effort());
+    assert_eq!(flags(&lines), [&json!({"effortLevel": "low"})]);
+    let ultracode = Settings {
+        ultracode: Some(true),
+        ..Settings::default()
+    };
+    change(&mut live, ultracode);
+    let lines = change(&mut live, effort());
+    let both = json!({"effortLevel": "low", "ultracode": true});
+    assert_eq!(flags(&lines), [&both]);
+}
+
+#[test]
+fn a_terminal_goes_on_with_fast_and_ultracode() {
+    let settings = Settings {
+        effort: Some("low".into()),
+        speed: Some("standard".into()),
+        ultracode: Some(true),
+        ..Settings::default()
+    };
+    let flags = r#"{"fastMode":false,"ultracode":true}"#;
+    let arguments = Claude::default().in_terminal(&settings);
+    assert_eq!(arguments, ["--effort", "low", "--settings", flags]);
+}
+
+/// Whether Fast took effect is known when a Turn is over, from its last `result`.
+#[test]
+fn fast_that_did_not_take_effect_is_said_and_switched_off_unless_it_may_pass() {
+    let said = |live: &Live| -> Vec<String> {
+        let entries = live.chat.conversation.entries();
+        let markers = entries.filter_map(|entry| match &entry.content {
+            EntryContent::Marker(marker) => Some(format!("{:?} {}", marker.kind, marker.text)),
+            _ => None,
+        });
+        markers.collect()
+    };
+    let turn = |live: &mut Live, state: Value, during: Option<Settings>| {
+        live.state("running");
+        if let Some(settings) = during {
+            change(live, settings);
+        }
+        // Mid-Turn it may say either.
+        let unlike = json!({"type": "result", "subtype": "success", "fast_mode_state": "off",
+            "fast_mode_disabled_reason": "pending"});
+        live.says(unlike);
+        let mut result = json!({"type": "result", "subtype": "success"});
+        for (key, value) in state.as_object().unwrap() {
+            result[key] = value.clone();
+        }
+        live.says(result);
+        live.state("idle")
+    };
+    let on = || json!({"fast_mode_state": "on"});
+    let off = |why: &str| json!({"fast_mode_state": "off", "fast_mode_disabled_reason": why});
+
+    // It may pass: said once until it is back, and left on.
+    let mut live = fast(Some("fast"), None);
+    turn(&mut live, on(), None);
+    assert!(said(&live).is_empty());
+    let cooldown = || json!({"fast_mode_state": "cooldown"});
+    for state in [cooldown(), cooldown(), on(), off("network_error")] {
+        let lines = turn(&mut live, state, None);
+        assert!(flags(&lines).is_empty());
+    }
+    let mut lines = vec!["FastUnavailable cooldown", "FastUnavailable network_error"];
+    assert_eq!(said(&live), lines);
+    assert_eq!(live.chat.settings.speed.as_deref(), Some("fast"));
+
+    // Changed under way, it says nothing of either.
+    let again = Settings {
+        speed: Some("fast".into()),
+        ..Settings::default()
+    };
+    turn(&mut live, off("free"), Some(again));
+    assert_eq!(said(&live), lines);
+
+    // It will not pass.
+    let switched = turn(&mut live, off("extra_usage_disabled"), None);
+    assert_eq!(flags(&switched), [&json!({"fastMode": false})]);
+    live.answers("apply_flag_settings", json!({}));
+    live.answers("get_settings", json!({"applied": {"model": "quick"}}));
+    lines.push("FastUnavailable extra_usage_disabled");
+    assert_eq!(said(&live), lines);
+    assert_eq!(live.chat.settings.speed.as_deref(), Some("standard"));
+    turn(&mut live, off("sdk_opt_in_required"), None);
+    assert_eq!(said(&live), lines);
+
+    // A model without it is no reason to say anything.
+    let mut live = fast(Some("fast"), None);
+    live.says(json!({"type": "system", "subtype": "init", "model": "slow",
+        "permissionMode": "default"}));
+    turn(&mut live, off(""), None);
+    assert!(said(&live).is_empty());
 }
 
 #[test]

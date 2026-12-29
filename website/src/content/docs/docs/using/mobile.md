@@ -55,7 +55,7 @@ A [Chat](/docs/using/chats/) shows the same conversation as on the computer, lai
 - **Requests**: a permission request, question or plan takes the place of the text field. Collapse it to write first; messages sent meanwhile are queued and do not answer it. One that arrives while you are typing appears as a bar, so that a tap meant for the keyboard cannot answer it.
 - **Sending**: while the Agent works, the send button queues the message. Long-press it to send the message into the current turn, which Claude Code and Codex support. When the field is empty the button interrupts the Agent.
 - **Attachments, files and commands**: **+** adds a photo from the camera or the library, or a file, and lists the Agent's commands and Skills. Photos are reduced to 2000 pixels before upload. Typing `/` and `@` works as on the computer.
-- **Mode, model and effort**: tap the Agent's icon in the text field. The same sheet shows the context in use and has **Compact**.
+- **Mode, model and effort**: tap the Agent's icon in the text field. The same sheet has the switches for Fast mode and Ultracode, shows the context in use and has **Compact**.
 - **Continue in Terminal and past conversations**: the menu at the top right moves a conversation from a Chat to a terminal, or back with **Continue in Chat**, and a Workspace's menu has **Past Conversations**. The conditions are the same [as on the computer](/docs/using/chats/#continuing-in-a-terminal-or-a-chat).
 
 After the app returns from the background, the title shows **Updating…** until the conversation is current. A message can be written meanwhile and sent once it is.

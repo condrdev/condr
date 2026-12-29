@@ -194,7 +194,8 @@ struct ConversationTests {
         let now = ChatNow(
             updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready,
             running: false,
-            todo: [], subagents: [], mode: nil, model: nil, effort: nil, context: nil,
+            todo: [], subagents: [], mode: nil, model: nil, effort: nil, fast: false,
+            ultracode: false, context: nil,
             working: false, steers: false, handsOver: false, takesImages: true)
         return conversation(order, known, texts: texts, now: now).map { item in
             switch item.body {
@@ -675,7 +676,8 @@ nonisolated private final class ScriptedChat: Chat, @unchecked Sendable {
 nonisolated private func current(earlier: ChatEarlier) -> ChatNow {
     ChatNow(
         updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, running: false,
-        todo: [], subagents: [], mode: nil, model: nil, effort: nil, context: nil,
+        todo: [], subagents: [], mode: nil, model: nil, effort: nil, fast: false,
+        ultracode: false, context: nil,
         working: false, steers: false, handsOver: false, takesImages: true)
 }
 
@@ -1040,8 +1042,12 @@ struct ChatSessionTests {
         #expect(!room.writer.opensMenu(), "there is nothing to choose")
         chat.state.withLock {
             let model = ChatModelChoice(
-                id: "m", label: "M", description: nil, efforts: [], takesImages: true)
-            $0.offer = ChatOffer(modes: [], models: [model], commands: [], compacts: false)
+                id: "m", label: "M", description: nil, efforts: [], fast: nil, takesImages: true)
+            let own = ["model", "fast"].map {
+                ChatCommand(name: $0, description: nil, hint: nil, fromCondr: true)
+            }
+            $0.offer = ChatOffer(
+                modes: [], models: [model], commands: own, compacts: false, ultracode: false)
         }
         room.refresh()
         try await until { room.offer != nil }
@@ -1049,6 +1055,8 @@ struct ChatSessionTests {
         #expect(room.writer.draft.isEmpty)
         room.writer.draft.text = "/model opus"
         #expect(!room.writer.opensMenu())
+        room.writer.draft.text = "/fast"
+        #expect(!room.writer.opensMenu(), "the model has no Fast mode")
     }
 
     /// Its page keeps the width it told the one before.

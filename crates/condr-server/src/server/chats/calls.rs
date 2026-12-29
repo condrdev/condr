@@ -247,6 +247,8 @@ impl RuntimeState {
             mode,
             model,
             effort,
+            speed,
+            ultracode,
             by,
         } = change;
         if let Some(agent) = agent {
@@ -260,6 +262,8 @@ impl RuntimeState {
             mode,
             model,
             effort,
+            speed,
+            ultracode,
         };
         if settings == Settings::default() {
             return Ok(());

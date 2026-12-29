@@ -15,9 +15,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.condr_mobile.ChatAnswer
+import uniffi.condr_mobile.ChatCommand
 import uniffi.condr_mobile.ChatDiff
 import uniffi.condr_mobile.ChatFile
 import uniffi.condr_mobile.ChatInterface
+import uniffi.condr_mobile.ChatModelChoice
 import uniffi.condr_mobile.ChatNow
 import uniffi.condr_mobile.ChatOffer
 import uniffi.condr_mobile.ChatPart
@@ -287,6 +289,21 @@ class OpenChat(
   fun setModel(model: String) = act { setModel(model) }
 
   fun setEffort(effort: String) = act { setEffort(effort) }
+
+  fun setFast(on: Boolean) = act { setFast(on) }
+
+  fun setUltracode(on: Boolean) = act { setUltracode(on) }
+
+  /** The one it runs with, as it is offered. */
+  val model: ChatModelChoice?
+    get() = offer?.models?.firstOrNull { it.id == now?.model }
+
+  /** What `/` lists: `/fast` only with a model that has it. */
+  val commands: List<ChatCommand>
+    get() =
+      offer?.commands.orEmpty().filterNot {
+        it.fromCondr && it.name == "fast" && model?.fast == null
+      }
 
   // Reading
 

@@ -259,6 +259,12 @@ pub enum ChatMarker {
     ModeChanged,
     EffortChanged,
     FolderTrusted,
+    /// `fast`, `standard`, or a speed this app has no switch for.
+    SpeedChanged,
+    /// `on` or `off`.
+    UltracodeChanged,
+    /// With the Agent's reason, which may be empty.
+    FastUnavailable,
 }
 
 /// One file, every change a Turn made to it added up.
@@ -447,6 +453,9 @@ pub struct ChatNow {
     pub mode: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Fast mode was chosen; the model in use may not have it.
+    pub fast: bool,
+    pub ultracode: bool,
     pub context: Option<ChatContext>,
     /// There is something to interrupt: a Turn, a message its Agent has not begun on, or a
     /// subagent that outlasts its Turn.
@@ -573,6 +582,8 @@ pub struct ChatOffer {
     pub commands: Vec<ChatCommand>,
     /// Whether the message `/compact` compacts the conversation.
     pub compacts: bool,
+    /// Whether Ultracode can be switched.
+    pub ultracode: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -589,6 +600,8 @@ pub struct ChatModelChoice {
     pub description: Option<String>,
     /// The efforts it takes, lowest first.
     pub efforts: Vec<ChatChoice>,
+    /// Fast mode as its Agent describes it, where it has that.
+    pub fast: Option<ChatChoice>,
     pub takes_images: bool,
 }
 
@@ -599,8 +612,8 @@ pub struct ChatCommand {
     pub description: Option<String>,
     /// What follows it, such as `[instructions]`.
     pub hint: Option<String>,
-    /// One of Condr's own three, which the app describes in its own words: `clear`, and
-    /// `model` and `effort`, which alone open their menus.
+    /// One of Condr's own, which the app describes in its own words: `clear`, and `model`,
+    /// `effort` and `fast`, which alone open their menus.
     pub from_condr: bool,
 }
 
@@ -827,6 +840,9 @@ impl From<chat::MarkerKind> for ChatMarker {
             chat::MarkerKind::ModeChanged => Self::ModeChanged,
             chat::MarkerKind::EffortChanged => Self::EffortChanged,
             chat::MarkerKind::FolderTrusted => Self::FolderTrusted,
+            chat::MarkerKind::SpeedChanged => Self::SpeedChanged,
+            chat::MarkerKind::UltracodeChanged => Self::UltracodeChanged,
+            chat::MarkerKind::FastUnavailable => Self::FastUnavailable,
         }
     }
 }
@@ -1166,6 +1182,9 @@ impl From<&chat::ChatOffer> for ChatOffer {
             hint: None,
             from_condr: true,
         };
+        // The Agent's own where it has one of that name.
+        let fast = offer.models.iter().any(|model| model.fast().is_some())
+            && !(offer.commands.iter()).any(|command| command.name == chat::FAST_COMMAND);
         Self {
             modes: offer.modes.iter().map(Into::into).collect(),
             models: offer
@@ -1176,11 +1195,13 @@ impl From<&chat::ChatOffer> for ChatOffer {
                     label: model.label.clone(),
                     description: model.description.clone(),
                     efforts: model.efforts.iter().map(Into::into).collect(),
+                    fast: model.fast().map(Into::into),
                     takes_images: model.takes_images,
                 })
                 .collect(),
             commands: chat::OWN_COMMANDS
                 .into_iter()
+                .chain(fast.then_some(chat::FAST_COMMAND))
                 .map(own)
                 .chain(offer.commands.iter().map(|command| ChatCommand {
                     name: command.name.clone(),
@@ -1190,6 +1211,7 @@ impl From<&chat::ChatOffer> for ChatOffer {
                 }))
                 .collect(),
             compacts: offer.abilities.compact,
+            ultracode: offer.abilities.ultracode,
         }
     }
 }

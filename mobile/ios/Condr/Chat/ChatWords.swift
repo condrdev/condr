@@ -311,9 +311,13 @@ extension ChatCommand {
         case "clear": localized("Start a new conversation")
         case "model": localized("Choose the model")
         case "effort": localized("Choose the effort")
+        case "fast": localized("Turn Fast mode on or off")
         default: description
         }
     }
+
+    /// Alone it is a menu's, not text.
+    var opensMenu: Bool { fromCondr && ["model", "effort", "fast"].contains(name) }
 }
 
 extension [ChatPart] {

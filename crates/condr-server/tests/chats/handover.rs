@@ -640,6 +640,7 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal_and_its_mode_back() {
             // Grok Build tells of no modes.
             _ => (None, ["--model", "a model; exit"]),
         };
+        let has_ultracode = server.agent == AgentKind::Claude;
         let change = ChatChange {
             pane,
             agent: None,
@@ -647,6 +648,8 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal_and_its_mode_back() {
             // What a shell would run, unquoted.
             model: Some("a model; exit".into()),
             effort: None,
+            speed: None,
+            ultracode: has_ultracode.then_some(true),
             by: me(),
         };
         call!(client, SetChat(change)).unwrap();
@@ -656,6 +659,8 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal_and_its_mode_back() {
         let args: Vec<_> = last["args"].as_array().unwrap().iter().collect();
         assert!(args.windows(2).any(|two| two == expected), "{args:?}");
         assert!(args.contains(&&json!("a model; exit")), "{args:?}");
+        let ultracode = json!(r#"{"ultracode":true}"#);
+        assert_eq!(args.contains(&&ultracode), has_ultracode, "{args:?}");
 
         // Its CLI, which tells of no mode of a conversation, would begin with its own.
         hand_over(&server, pane, true);
@@ -753,6 +758,8 @@ fn a_real_cli_passes_the_list() {
         mode: None,
         model: other,
         effort: None,
+        speed: None,
+        ultracode: (agent_kind == AgentKind::Claude).then_some(true),
         by: me(),
     };
     call!(client, SetChat(change)).unwrap();

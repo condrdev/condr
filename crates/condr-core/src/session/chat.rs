@@ -49,6 +49,8 @@ pub struct ChatContent {
     pub mode: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub speed: Option<String>,
+    pub ultracode: Option<bool>,
     /// The conversation it branches off from, until its CLI has the new one.
     pub fork_of: Option<ForkPoint>,
 }
@@ -70,6 +72,8 @@ impl ChatContent {
             mode: None,
             model: None,
             effort: None,
+            speed: None,
+            ultracode: None,
             fork_of: None,
         }
     }

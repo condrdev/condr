@@ -101,6 +101,7 @@ impl Protocol for AcpSpec {
             mode,
             model,
             effort,
+            ..
         } = settings;
         let model = model.as_deref().map(|id| {
             let name = self.model_ends.and_then(|end| id.rsplit_once(end));

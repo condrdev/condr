@@ -356,6 +356,7 @@ impl Chat {
                     mode: mode.filter(|mode| *mode == "plan").map(str::to_owned),
                     model: params["model"].as_str().map(str::to_owned),
                     effort: params["effort"].as_str().map(str::to_owned),
+                    ..Settings::default()
                 };
                 if settings != Settings::default() {
                     self.run(|adapter, out| adapter.change(&settings, out));

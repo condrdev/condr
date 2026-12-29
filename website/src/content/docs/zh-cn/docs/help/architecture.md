@@ -72,7 +72,7 @@ Done 是 Agent 在一轮工作结束后上报的状态。Server 额外维护一�
 
 | 文件 | 格式 | 内容 |
 | :--- | :--- | :--- |
-| `condr-server-<id>.snapshot` | Protocol Buffers | Session 结构：Workspace、Tab、Pane 布局与比例、工作目录、Agent 类型与会话恢复 ID、在对话中设置的模式、模型与思考强度、Worktree 关联关系。不包含终端历史回滚内容。 |
+| `condr-server-<id>.snapshot` | Protocol Buffers | Session 结构：Workspace、Tab、Pane 布局与比例、工作目录、Agent 类型与会话恢复 ID、在对话中设置的模式、模型、思考强度、快速模式与 Ultracode、Worktree 关联关系。不包含终端历史回滚内容。 |
 | `server.sqlite` | SQLite | Task、Team 及其运行记录、已确认的仓库命令，以及每个打开的对话中排队的消息、各条消息的发送者与各个请求的回答者、所属进程。会话内容仍保存在 Agent 自己的记录中。仅由 Server 打开 |
 | `condr-gui.state` | Protocol Buffers | 窗口位置与尺寸、侧边栏宽度，以及各设备与 Workspace 的视图状态。仅由窗口读写，Server 不访问。 |
 | `config.toml` | TOML | 窗口、Server 与命令行共用的配置文件。所有读写均通过 `condr_core::{read_config_value, update_config_values}` 完成，带跨进程文件锁并保留原有格式。 |

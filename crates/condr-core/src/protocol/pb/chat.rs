@@ -57,7 +57,7 @@ wire_enum!(encode_todo_status, decode_todo_status, TodoStatus, ChatTodoStatus, e
     Pending, Running, Completed);
 wire_enum!(encode_marker_kind, decode_marker_kind, MarkerKind, ChatMarkerKind, else Notice,
     Compacted, Interrupted, Failed, ModelChanged, ProcessLost, Notice, ModeChanged,
-    EffortChanged, FolderTrusted);
+    EffortChanged, FolderTrusted, SpeedChanged, UltracodeChanged, FastUnavailable);
 wire_enum!(encode_format, decode_format, QuestionFormat, ChatQuestionFormat, else Text,
     Text, Number, Integer);
 wire_enum!(encode_meaning, decode_meaning, OptionMeaning, ChatOptionMeaning, else Other,
@@ -555,6 +555,8 @@ fn encode_state(state: &ChatState) -> super::ChatState {
         mode: state.mode.clone(),
         model: state.model.clone(),
         effort: state.effort.clone(),
+        speed: state.speed.clone(),
+        ultracode: state.ultracode,
         context: state.context.map(|context| ChatContext {
             used: context.used,
             total: context.total,
@@ -604,6 +606,8 @@ fn decode_state(state: super::ChatState) -> WireResult<ChatState> {
         mode: state.mode,
         model: state.model,
         effort: state.effort,
+        speed: state.speed,
+        ultracode: state.ultracode,
         context: state.context.map(|context| ContextUse {
             used: context.used,
             total: context.total,
@@ -690,6 +694,7 @@ fn encode_offer(offer: &ChatOffer) -> super::ChatOffer {
         edit: offer.abilities.edit,
         edit_compacted: offer.abilities.edit_compacted,
         fork: offer.abilities.fork,
+        ultracode: offer.abilities.ultracode,
         modes: offer.modes.iter().map(encode_choice).collect(),
         models: offer
             .models
@@ -699,6 +704,7 @@ fn encode_offer(offer: &ChatOffer) -> super::ChatOffer {
                 label: model.label.clone(),
                 description: model.description.clone(),
                 efforts: model.efforts.iter().map(encode_choice).collect(),
+                speeds: model.speeds.iter().map(encode_choice).collect(),
                 takes_images: model.takes_images,
             })
             .collect(),
@@ -723,6 +729,7 @@ fn decode_offer(offer: super::ChatOffer) -> WireResult<ChatOffer> {
             edit: offer.edit,
             edit_compacted: offer.edit_compacted,
             fork: offer.fork,
+            ultracode: offer.ultracode,
         },
         modes: every(offer.modes, "modes", decode_choice)?,
         models: every(offer.models, "models", |model| {
@@ -731,6 +738,7 @@ fn decode_offer(offer: super::ChatOffer) -> WireResult<ChatOffer> {
                 label: model.label,
                 description: model.description,
                 efforts: every(model.efforts, "efforts", decode_choice)?,
+                speeds: every(model.speeds, "speeds", decode_choice)?,
                 takes_images: model.takes_images,
             })
         })?,
@@ -1311,6 +1319,8 @@ payload!(domain::ChatChange => ChatChange,
         mode: change.mode.clone(),
         model: change.model.clone(),
         effort: change.effort.clone(),
+        speed: change.speed.clone(),
+        ultracode: change.ultracode,
         caller: change.by.pane.map(PaneId::as_u64),
         origin: encode_origin(change.by.origin),
     },
@@ -1320,6 +1330,8 @@ payload!(domain::ChatChange => ChatChange,
         mode: change.mode,
         model: change.model,
         effort: change.effort,
+        speed: change.speed,
+        ultracode: change.ultracode,
         by: caller(change.caller, change.origin)?,
     },
 );
@@ -1595,6 +1607,8 @@ mod tests {
                 mode: Some("plan".into()),
                 model: Some("opus".into()),
                 effort: Some("high".into()),
+                speed: Some("fast".into()),
+                ultracode: true,
                 context: Some(ContextUse { used: 1, total: 2 }),
                 todo: vec![TodoItem {
                     text: "test".into(),
@@ -1626,6 +1640,7 @@ mod tests {
                     edit: true,
                     edit_compacted: false,
                     fork: true,
+                    ultracode: true,
                 },
                 modes: vec![ChatChoice {
                     id: "plan".into(),
@@ -1640,6 +1655,11 @@ mod tests {
                         id: "high".into(),
                         label: "High".into(),
                         description: None,
+                    }],
+                    speeds: vec![ChatChoice {
+                        id: "fast".into(),
+                        label: "Fast".into(),
+                        description: Some("2x".into()),
                     }],
                     takes_images: true,
                 }],
@@ -1846,6 +1866,8 @@ mod tests {
             mode: Some("plan".into()),
             model: None,
             effort: Some("high".into()),
+            speed: Some("fast".into()),
+            ultracode: Some(false),
             by,
         });
         round_trip(domain::Handover {

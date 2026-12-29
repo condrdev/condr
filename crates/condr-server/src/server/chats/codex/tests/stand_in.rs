@@ -5,7 +5,7 @@ use super::super::Codex;
 use super::*;
 use crate::server::chats::adapter::Protocol as _;
 use crate::server::chats::one_off::Runs;
-use condr_core::chat::ChatProblemKind;
+use condr_core::chat::{ChatProblemKind, STANDARD_SPEED};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -146,6 +146,7 @@ fn a_conversation_over_pipes_goes_on_in_another_process() {
     // One changes and the other stays.
     let in_use = Settings {
         mode: Some("read-only".to_owned()),
+        speed: Some(STANDARD_SPEED.to_owned()),
         ..model
     };
     first.until(|chat| chat.settings == in_use);

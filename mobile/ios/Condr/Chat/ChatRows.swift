@@ -139,6 +139,37 @@ struct ChatLineView: View {
                 ?? localized("Effort changed to \(effort)")
         case .folderTrusted:
             return name.map { localized("Folder trusted by \($0)") } ?? localized("Folder trusted")
+        case .speedChanged:
+            switch text {
+            case "fast":
+                return name.map { localized("Fast mode turned on by \($0)") }
+                    ?? localized("Fast mode turned on")
+            case "standard":
+                return name.map { localized("Fast mode turned off by \($0)") }
+                    ?? localized("Fast mode turned off")
+            default: return text
+            }
+        case .ultracodeChanged:
+            if text == "on" {
+                return name.map { localized("Ultracode turned on by \($0)") }
+                    ?? localized("Ultracode turned on")
+            }
+            return name.map { localized("Ultracode turned off by \($0)") }
+                ?? localized("Ultracode turned off")
+        case .fastUnavailable:
+            switch text {
+            case "free":
+                return localized("Fast mode is not in effect: it needs a paid subscription")
+            case "extra_usage_disabled":
+                return localized(
+                    "Fast mode is not in effect: usage credits must be turned on first")
+            case "preference":
+                return localized(
+                    "Fast mode is not in effect: the organization or the account has it turned off")
+            default:
+                return [localized("Fast mode is not in effect"), text.nonEmpty]
+                    .compactMap(\.self).joined(separator: " · ")
+            }
         case .processLost: return localized("\(agent) exited")
         case .notice: return text
         }
