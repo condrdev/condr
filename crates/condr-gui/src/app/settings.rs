@@ -841,15 +841,13 @@ impl SettingsView {
                 &self.code_theme,
                 cx,
             ),
-            SettingsPageId::Terminal => terminal_page(&self.owner),
+            SettingsPageId::TerminalAndChat => terminal_and_chat_page(&self.owner),
             SettingsPageId::Sidebar => sidebar_page(&self.owner),
             SettingsPageId::ExternalApps => external_apps_page(&self.owner, settings, cx),
             SettingsPageId::Notifications => notifications_page(&self.owner),
-            SettingsPageId::Power => power_page(&self.owner),
             SettingsPageId::Shortcuts => shortcuts_page(&self.owner, settings, cx),
-            SettingsPageId::Developer => developer_page(&self.owner),
-            SettingsPageId::Licenses => licenses_page(&self.licenses),
-            SettingsPageId::About => about_page(&self.owner, cx),
+            SettingsPageId::About => about_page(&self.owner, settings, cx),
+            SettingsPageId::Licenses => licenses_page(&self.licenses, settings),
             SettingsPageId::General => general_page(self, settings, cx),
             SettingsPageId::Network => network_page(self, settings, cx),
             SettingsPageId::PairDevice => pair_device_page(self, settings, cx),
@@ -1016,7 +1014,7 @@ impl Render for SettingsView {
             )
             // Escape in a page's field leaves the field, which commits it; Escape again
             // clears the search (ADR 0108), leaves a repository's editor for the list
-            // (ADR 0086), and then Settings (ADR 0089).
+            // (ADR 0086) or Licenses for About, and then Settings (ADR 0089).
             .on_action(cx.listener(|this, _: &CloseSettings, window, cx| {
                 if !this.focus_handle.is_focused(window) && !this.searching(window, cx) {
                     this.focus_handle.focus(window, cx);
@@ -1025,6 +1023,8 @@ impl Render for SettingsView {
                 } else if this.repository.is_some() {
                     let list = SettingsTarget::Page(SettingsPageId::Repositories);
                     this.navigate(list, window, cx);
+                } else if let Some(parent) = this.page.parent() {
+                    this.navigate(SettingsTarget::Page(parent), window, cx);
                 } else {
                     cx.propagate();
                 }

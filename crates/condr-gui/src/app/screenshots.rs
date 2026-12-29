@@ -1663,10 +1663,10 @@ fn git_graph(
             shot(cx, window, directory, name);
         }
     }
-    // Settings > Terminal, how terminals behave.
+    // Settings > Terminal & Chat, how both behave.
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {
-            this.go_to(SettingsTarget::Page(SettingsPageId::Terminal), cx)
+            this.go_to(SettingsTarget::Page(SettingsPageId::TerminalAndChat), cx)
         })
     })
     .unwrap();
@@ -2022,6 +2022,15 @@ fn git_graph(
         this.updates.show(super::updates::UpdateState::Unknown);
         cx.notify();
     });
+    // Licenses, opened from About (ADR 0117).
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::Licenses), cx)
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    shot(cx, window, directory, "05r3-settings-licenses");
     update(cx, window, view, |this, window, cx| {
         this.settings = None;
         this.show_page(ContentPage::Workspace, window, cx)

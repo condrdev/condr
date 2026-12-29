@@ -9,19 +9,17 @@ use rust_i18n::t;
 /// The navigation's width; the title bar's segment above it matches it.
 pub(in crate::app) const SETTINGS_NAV_WIDTH: Rems = rems(16.);
 
-/// Every page, in the order the navigation lists them.
+/// Every page, in the order the navigation lists them; Licenses is opened from About.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::app) enum SettingsPageId {
     Appearance,
-    Terminal,
+    TerminalAndChat,
     Sidebar,
-    ExternalApps,
     Notifications,
-    Power,
     Shortcuts,
-    Developer,
-    Licenses,
+    ExternalApps,
     About,
+    Licenses,
     General,
     Network,
     PairDevice,
@@ -31,16 +29,13 @@ pub(in crate::app) enum SettingsPageId {
 
 impl SettingsPageId {
     /// The App section: this Client's own, the same whichever Device is picked.
-    pub(in crate::app) const APP: [Self; 10] = [
+    pub(in crate::app) const APP: [Self; 7] = [
         Self::Appearance,
-        Self::Terminal,
+        Self::TerminalAndChat,
         Self::Sidebar,
-        Self::ExternalApps,
         Self::Notifications,
-        Self::Power,
         Self::Shortcuts,
-        Self::Developer,
-        Self::Licenses,
+        Self::ExternalApps,
         Self::About,
     ];
 
@@ -57,16 +52,20 @@ impl SettingsPageId {
         Self::DEVICE.contains(&self)
     }
 
+    /// The page it was opened from, which Back and Escape return to and the navigation
+    /// shows as active.
+    pub(in crate::app) fn parent(self) -> Option<Self> {
+        (self == Self::Licenses).then_some(Self::About)
+    }
+
     pub(in crate::app) fn title(self) -> Message {
         match self {
             Self::Appearance => message!("settings.appearance.title"),
-            Self::Terminal => message!("settings.terminal"),
+            Self::TerminalAndChat => message!("settings.terminal_and_chat"),
             Self::Sidebar => message!("settings.sidebar.title"),
             Self::ExternalApps => message!("settings.external_apps.title"),
             Self::Notifications => message!("settings.notifications.title"),
-            Self::Power => message!("settings.power.title"),
             Self::Shortcuts => message!("shortcuts.title"),
-            Self::Developer => message!("settings.developer.title"),
             Self::Licenses => message!("settings.licenses.title"),
             Self::About => message!("settings.about.title"),
             Self::General => message!("settings.general.title"),
@@ -80,13 +79,11 @@ impl SettingsPageId {
     fn icon(self) -> Icon {
         match self {
             Self::Appearance => IconName::Palette.into(),
-            Self::Terminal => IconName::SquareTerminal.into(),
+            Self::TerminalAndChat => IconName::SquareTerminal.into(),
             Self::Sidebar => Glyph::PanelLeft.into(),
             Self::ExternalApps => IconName::ExternalLink.into(),
             Self::Notifications => IconName::Bell.into(),
-            Self::Power => IconName::BatteryCharging.into(),
             Self::Shortcuts => IconName::LayoutDashboard.into(),
-            Self::Developer => IconName::Inspector.into(),
             Self::Licenses => IconName::BookOpen.into(),
             Self::About => IconName::Info.into(),
             Self::General => IconName::Settings2.into(),
@@ -185,7 +182,7 @@ impl SettingsView {
             let view = cx.weak_entity();
             SidebarMenuItem::new(page.title().shown)
                 .icon(page.icon())
-                .active(self.page == page)
+                .active(self.page.parent().unwrap_or(self.page) == page)
                 .on_click(move |_, window, cx| {
                     let _ = view.update(cx, |this, cx| {
                         this.navigate(SettingsTarget::Page(page), window, cx);

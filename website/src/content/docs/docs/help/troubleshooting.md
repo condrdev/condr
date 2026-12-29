@@ -29,7 +29,7 @@ To inspect a remote Device's status, select that Device at the top of **Settings
 | Window log | `condr-gui.<date>.log` | Daily rotation; latest 7 files kept |
 | Server stderr | `condr-server-<id>.stderr` | Captures background Server stdout and stderr for diagnosing startup failures or crashes; not rotated |
 
-Default log directories are listed in [Configuration reference](/docs/reference/configuration/#storage-directories-and-files). The directory can also be opened from **Settings › Developer › Locations** by clicking **Open** beside **Logs**.
+Default log directories are listed in [Configuration reference](/docs/reference/configuration/#storage-directories-and-files). The directory can also be opened from **Settings › About › Locations** by clicking **Open** beside **Logs**.
 
 ### Log verbosity
 

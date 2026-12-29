@@ -21,13 +21,12 @@ Navigation has two sections. **App** holds pages for the local Client and stays 
 | Page | Section | Contents |
 | :--- | :--- | :--- |
 | **Appearance** | App | Interface language, theme (System, Light, Dark), interface font, terminal and code font, separate dark and light terminal color schemes (which derive interface colors), and syntax highlighting for the Preview Pane and Diff Pane |
+| **Terminal & Chat** | App | Whether a new Tab opens a terminal or a Chat, and the **Copy on select** switch for terminals |
 | **Sidebar** | App | Visibility toggles for top entries in the left sidebar (Search, Tasks, Experts, Forward Ports) |
 | **Notifications** | App | System notifications switch and test notification button |
-| **Power** | App | **Keep the screen awake** switch, synchronized with the footer icon in the sidebar |
 | **Shortcuts** | App | Rebinding or clearing window shortcuts, configuring **Option as Meta** on macOS, and a read-only list of terminal keys |
-| **Developer** | App | **FPS monitor** switch and buttons to open the application, config, data, state and log directories |
-| **Licenses** | App | Third-party open-source dependencies and their licenses |
-| **About** | App | Version information and updates: current status and next action (Check, Install, Retry or View), automatic check switch and update channel |
+| **External apps** | App | Editors offered by **Open in**, and the commands that open folders and reveal files |
+| **About** | App | Version information and third-party **Licenses**. **Updates**: current status and next action (Check, Install, Retry or View), automatic check switch and update channel. **Diagnostics**: **FPS monitor** switch. **Locations**: buttons to open the application, config, data, state and log directories. |
 | **General** | Device | **Connection** (remote Devices only): connection method, address or Peer-to-peer path, and latency. **Status**: version, uptime, Session counts, operating system, CPU, memory, GPU and disk usage, and recent errors. **Terminal**: default shell for new Panes (empty uses the system default) and **Shell integration** switch. **Startup**: **Start Condr at login** (**Start Condr at boot** on Linux). **Restart Condr** sits at the bottom. |
 | **Network** | Device | Proxy used by the Device for Peer-to-peer connections and update checks: **System**, **None** or **Manual** with a proxy URL |
 | **Pair device** | Device | **Pair**: pairing code, QR code and pairing link generation (details below). **Devices**: paired Devices with online entries first, each offering **Revoke**. **Connections**: **Peer-to-peer** and **Direct** switches, Direct listen address, and **Restart Condr** when changes await a restart. |
@@ -75,7 +74,7 @@ fps_monitor = false
 | `appearance` | `system` / `light` / `dark` | `dark` | Interface theme mode; invalid values fall back to `dark` |
 | `language` | `en` / `zh-CN` / `zh-TW` / `ja` | Unset | Interface language. When unset, follows the system preferred languages, or English when Condr speaks none of them; invalid values are treated as unset. |
 | `notifications` | bool | `true` | System notifications toggle covering finished or blocked Agents, program notification requests (OSC 9 or 777), and long-running commands finishing in unfocused Panes |
-| `keep_awake` | bool | `false` | Keeps the screen awake and prevents idle system sleep |
+| `keep_awake` | bool | `false` | Keeps the screen awake and prevents idle system sleep, matching the icon at the bottom of the sidebar |
 | `keep_running_after_quit` | bool | `true` | Keeps the local Server, with its terminals and Agents, running after the desktop app quits; `false` stops it on quit |
 | `new_tab_opens` | `terminal` / `chat` | `terminal` | What **+**, its shortcut and the first Pane of a new Workspace open; `chat` applies where the Device supports [Chats](/docs/using/chats/) |
 | `fps_monitor` | bool | `false` | Overlays live frame rate and resource usage on the interface |
@@ -132,7 +131,7 @@ copy_on_select = true
 | `dark_color_scheme` | string | Empty | Terminal Color Scheme in dark mode, matching an entry in **Dark colors**. Interface colors in dark mode derive from this scheme; empty, unrecognized or light schemes fall back to the default dark palette. Programs querying terminal colors (OSC 10/11 or light/dark mode) receive the active mode's scheme; when multiple desktop clients connect to one Device, the last to connect, change schemes or switch modes takes precedence. |
 | `light_color_scheme` | string | Empty | Terminal Color Scheme in light mode, matching an entry in **Light colors**; empty, unrecognized or dark schemes fall back to GitHub Light Default |
 | `macos_option_as_meta` | `off` / `left` / `right` / `both` | `off` | macOS only: selects which `Option` key sends Meta (`Esc` plus the key) instead of typing a character; invalid values fall back to `off`, see [Option as Meta](/docs/reference/keybindings/#option-as-meta) |
-| `copy_on_select` | bool | `false` | Copies terminal text to the clipboard as soon as it is selected, matching **Copy on select** under **Settings › Terminal**, see [Links and text selection](/docs/using/terminal/#links-and-text-selection) |
+| `copy_on_select` | bool | `false` | Copies terminal text to the clipboard as soon as it is selected, matching **Copy on select** under **Settings › Terminal & Chat**, see [Links and text selection](/docs/using/terminal/#links-and-text-selection) |
 
 ### `[client.code]` code views
 
@@ -368,7 +367,7 @@ Environment variables injected into every Pane are listed in [Agent orchestratio
 | Binary (`condr` executable) | `~/.local/opt/condr` | `~/.local/opt/condr` | `%LOCALAPPDATA%\Programs\Condr` |
 
 - **XDG conventions**: Linux honors `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`. When `XDG_RUNTIME_DIR` is unset, runtime files fall back to `~/.local/share/condr/runtime`.
-- **Settings shortcut**: open **Settings › Developer › Locations** and click **Open** beside any directory.
+- **Settings shortcut**: open **Settings › About › Locations** and click **Open** beside any directory.
 
 ### Core files
 

@@ -1,59 +1,57 @@
-//! The Developer page: the FPS monitor and where this machine's Condr keeps its files.
+//! About's groups for diagnosing Condr: the FPS monitor and where this machine's Condr
+//! keeps its files.
 
 use super::*;
 use rust_i18n::t;
 
-pub(in crate::app) fn developer_page(owner: &WeakEntity<Condr>) -> SettingsPage {
-    SettingsPage::new(t!("settings.developer.title"))
-        .group(
-            SettingsGroup::new()
-                .title(message!("settings.developer.diagnostics"))
-                .item(
-                    SettingRow::new(
-                        message!("settings.developer.fps_monitor"),
-                        condr_switch(
-                            owner,
-                            "fps-monitor",
-                            t!("settings.developer.fps_monitor"),
-                            false,
-                            |condr| condr.fps_monitor,
-                            |condr, enabled, cx| condr.set_fps_monitor(enabled, cx),
-                        ),
-                    )
-                    .description(message!("settings.developer.fps_monitor_description")),
-                ),
-        )
-        .group(
-            SettingsGroup::new()
-                .title(message!("settings.developer.locations"))
-                .item(location_row(
-                    owner,
-                    "settings.developer.application",
-                    std::env::current_exe()
-                        .ok()
-                        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)),
-                ))
-                .item(location_row(
-                    owner,
-                    "settings.developer.config",
-                    condr_core::config_directory(),
-                ))
-                .item(location_row(
-                    owner,
-                    "settings.developer.data",
-                    condr_core::data_directory(),
-                ))
-                .item(location_row(
-                    owner,
-                    "settings.developer.state",
-                    condr_core::state_directory(),
-                ))
-                .item(location_row(
-                    owner,
-                    "settings.developer.logs",
-                    condr_core::log_directory(),
-                )),
-        )
+pub(super) fn developer_groups(owner: &WeakEntity<Condr>) -> [SettingsGroup; 2] {
+    [
+        SettingsGroup::new()
+            .title(message!("settings.developer.diagnostics"))
+            .item(
+                SettingRow::new(
+                    message!("settings.developer.fps_monitor"),
+                    condr_switch(
+                        owner,
+                        "fps-monitor",
+                        t!("settings.developer.fps_monitor"),
+                        false,
+                        |condr| condr.fps_monitor,
+                        |condr, enabled, cx| condr.set_fps_monitor(enabled, cx),
+                    ),
+                )
+                .description(message!("settings.developer.fps_monitor_description")),
+            ),
+        SettingsGroup::new()
+            .title(message!("settings.developer.locations"))
+            .item(location_row(
+                owner,
+                "settings.developer.application",
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)),
+            ))
+            .item(location_row(
+                owner,
+                "settings.developer.config",
+                condr_core::config_directory(),
+            ))
+            .item(location_row(
+                owner,
+                "settings.developer.data",
+                condr_core::data_directory(),
+            ))
+            .item(location_row(
+                owner,
+                "settings.developer.state",
+                condr_core::state_directory(),
+            ))
+            .item(location_row(
+                owner,
+                "settings.developer.logs",
+                condr_core::log_directory(),
+            )),
+    ]
 }
 
 /// One directory of this machine's Condr, its path as the description and an Open

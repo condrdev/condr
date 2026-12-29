@@ -1,4 +1,5 @@
-//! The About page: this build, its links, and the update check (ADR 0029, ADR 0097).
+//! The About page: this build, its links and licenses, the update check (ADR 0029,
+//! ADR 0097), and what diagnoses it.
 
 use super::*;
 use crate::widgets::format::{file_size_text, relative_age};
@@ -7,9 +8,16 @@ use rust_i18n::t;
 /// The id of the row that says where the update check stands, as its title does.
 pub(in crate::app) const UPDATE_STATUS_ROW: &str = "update-status";
 
+/// The id of the row that opens the Licenses page, where the search goes at once.
+pub(in crate::app) const LICENSES_ROW: &str = "licenses";
+
 /// Built on every render like the other pages, so a found update or a changed channel
 /// shows as soon as the owner notifies.
-pub(in crate::app) fn about_page(owner: &WeakEntity<Condr>, cx: &App) -> SettingsPage {
+pub(in crate::app) fn about_page(
+    owner: &WeakEntity<Condr>,
+    settings: &Entity<SettingsView>,
+    cx: &App,
+) -> SettingsPage {
     let link_row = |label: Message, id: &'static str, button: SharedString, url: &'static str| {
         SettingRow::new(
             label,
@@ -52,9 +60,29 @@ pub(in crate::app) fn about_page(owner: &WeakEntity<Condr>, cx: &App) -> Setting
                     "Docs",
                     t!("settings.about.docs").into(),
                     DOCS_URL,
-                )),
+                ))
+                .item(licenses_row(settings)),
         )
         .group(updates_group(owner, cx))
+        .groups(developer_groups(owner))
+}
+
+fn licenses_row(settings: &Entity<SettingsView>) -> SettingRow {
+    let settings = settings.downgrade();
+    SettingRow::new(
+        message!("settings.licenses.title"),
+        button_field(move || {
+            Button::new("about-licenses")
+                .debug_selector(|| "about-licenses".into())
+                .label(t!("settings.updates.view"))
+                .on_click(move |_, window, cx| {
+                    let _ = settings.update(cx, |this, cx| {
+                        this.navigate(SettingsTarget::Page(SettingsPageId::Licenses), window, cx)
+                    });
+                })
+        }),
+    )
+    .id(LICENSES_ROW)
 }
 
 /// The update check (ADR 0029, ADR 0097): one row whose title says where the check

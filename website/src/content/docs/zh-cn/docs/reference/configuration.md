@@ -21,13 +21,12 @@ Condr 的配置分为三个层级：
 | 页面 | 分区 | 内容 |
 | :--- | :--- | :--- |
 | **外观**（Appearance） | 应用 | 界面语言、主题（**跟随系统**、**浅色**、**深色**）、界面字体、终端和代码字体、深色与浅色模式各自的终端配色（界面颜色由此推导），以及 Preview Pane 与 Diff Pane 的语法高亮 |
+| **终端与对话**（Terminal & Chat） | 应用 | 新建 Tab 时打开终端还是对话，以及终端的 **选中即复制**（Copy on select）开关 |
 | **侧边栏**（Sidebar） | 应用 | 左侧边栏顶部入口（搜索、Tasks、Experts、Forward Ports）的显示开关 |
 | **通知**（Notifications） | 应用 | 系统通知总开关与发送测试通知按钮 |
-| **电源**（Power） | 应用 | **保持屏幕常亮**（Keep the screen awake），与侧边栏底部的图标联动 |
 | **快捷键**（Shortcuts） | 应用 | 修改或清除窗口快捷键，macOS 上配置 **将 Option 用作 Meta 键**（Option as Meta），并只读列出终端自身按键 |
-| **开发者**（Developer） | 应用 | **FPS 监视器**（FPS monitor）开关，以及打开应用程序、配置、数据、状态与日志目录的按钮 |
-| **许可证**（Licenses） | 应用 | 第三方开源依赖及其许可证 |
-| **关于**（About） | 应用 | 版本信息与更新控制：当前状态与操作按钮（检查、安装、重试或查看）、自动检查开关与更新通道 |
+| **外部应用**（External apps） | 应用 | **在 … 中打开**（Open in）提供的编辑器，以及打开文件夹与显示文件所用的命令 |
+| **关于**（About） | 应用 | 版本信息与第三方 **许可证**（Licenses）。**更新**（Updates）：当前状态与操作按钮（检查、安装、重试或查看）、自动检查开关与更新通道。**诊断**（Diagnostics）：**FPS 监视器**（FPS monitor）开关。**位置**（Locations）：打开应用程序、配置、数据、状态与日志目录的按钮。 |
 | **通用**（General） | 设备 | **连接**（Connection，仅远程设备）：连接方式、地址或 Peer-to-peer 路径，以及延迟。**状态**（Status）：版本、运行时长、会话计数、操作系统、CPU、内存、GPU 与磁盘用量，以及最近错误。**终端**（Terminal）：新 Pane 的默认 Shell（留空时沿用系统默认）与 **Shell 集成**（Shell integration）开关。**启动**（Startup）：**登录时启动 Condr**（Start Condr at login；Linux 为 **开机时启动 Condr**，Start Condr at boot）。页面底部为 **重启 Condr**（Restart Condr）。 |
 | **网络**（Network） | 设备 | 该设备用于 Peer-to-peer 连接与更新检查的代理：**系统**（System）、**不使用**（None）或 **手动**（Manual）并填写代理 URL |
 | **配对设备**（Pair device） | 设备 | **配对**（Pair）：配对码、二维码与配对链接生成（详见下文）。**设备**（Devices）：已配对设备列表，在线设备排在前面，每行提供 **取消配对**（Revoke）。**连接方式**（Connections）：**Peer-to-peer** 与 **Direct** 开关以及 Direct 监听地址；存在待重启生效的修改时显示 **重启 Condr**。 |
@@ -75,7 +74,7 @@ fps_monitor = false
 | `appearance` | `system` / `light` / `dark` | `dark` | 界面主题模式；无效值按 `dark` 处理 |
 | `language` | `en` / `zh-CN` / `zh-TW` / `ja` | 不设 | 界面语言。不设时跟随系统首选语言，都不支持时显示英文；无效值视同不设。 |
 | `notifications` | bool | `true` | 系统通知开关，涵盖 Agent 工作完成或需要处理、程序请求通知（OSC 9 或 777）以及未查看的 Pane 中长命令结束 |
-| `keep_awake` | bool | `false` | 保持屏幕常亮并阻止系统因空闲休眠 |
+| `keep_awake` | bool | `false` | 保持屏幕常亮并阻止系统因空闲休眠，对应侧边栏底部的图标 |
 | `keep_running_after_quit` | bool | `true` | 退出桌面应用后，本机 Server 及其终端与 Agent 继续运行；设为 `false` 时随退出一并停止 |
 | `new_tab_opens` | `terminal` / `chat` | `terminal` | **+**、其快捷键与新 Workspace 的首个 Pane 打开的内容；`chat` 仅在设备支持[对话](/zh-cn/docs/using/chats/)时生效 |
 | `fps_monitor` | bool | `false` | 在界面叠加显示实时帧率与资源占用 |
@@ -132,7 +131,7 @@ copy_on_select = true
 | `dark_color_scheme` | string | 空 | 深色模式下的终端配色，需与 **深色配色**（Dark colors）列表项一致。深色模式下整个界面的颜色由此推导；缺省、无法识别或为浅色配色时使用默认深色调色板。程序查询终端颜色（OSC 10/11 或深浅模式）时返回当前模式配色；多台桌面端连接同一设备时，以最后连接、修改配色或切换模式的一台为准。 |
 | `light_color_scheme` | string | 空 | 浅色模式下的终端配色，对应 **浅色配色**（Light colors）列表项；缺省、无法识别或为深色配色时使用 GitHub Light Default |
 | `macos_option_as_meta` | `off` / `left` / `right` / `both` | `off` | 仅 macOS：指定哪个 `Option` 键发送 Meta（`Esc` 加该键）而非输入字符；无效值按 `off` 处理，见 [Option 作为 Meta](/zh-cn/docs/reference/keybindings/#option-作为-meta) |
-| `copy_on_select` | bool | `false` | 选中终端文本后立即复制到剪贴板，对应 **设置 › 终端**（Settings › Terminal）中的 **选中即复制**（Copy on select），见 [链接与文本选择](/zh-cn/docs/using/terminal/#链接与文本选择) |
+| `copy_on_select` | bool | `false` | 选中终端文本后立即复制到剪贴板，对应 **设置 › 终端与对话**（Settings › Terminal & Chat）中的 **选中即复制**（Copy on select），见 [链接与文本选择](/zh-cn/docs/using/terminal/#链接与文本选择) |
 
 ### `[client.code]` 代码视图
 
@@ -368,7 +367,7 @@ Server 继承启动它的进程的环境变量，不会自行读取 Shell 配置
 | 二进制（`condr` 程序） | `~/.local/opt/condr` | `~/.local/opt/condr` | `%LOCALAPPDATA%\Programs\Condr` |
 
 - **XDG 规范**：Linux 遵循 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 与 `XDG_STATE_HOME`。未设置 `XDG_RUNTIME_DIR` 时回退至 `~/.local/share/condr/runtime`。
-- **图形界面入口**：在 **设置 › 开发者 › 位置**（Settings › Developer › Locations）点击 **打开**（Open）可进入对应目录。
+- **图形界面入口**：在 **设置 › 关于 › 位置**（Settings › About › Locations）点击 **打开**（Open）可进入对应目录。
 
 ### 核心文件
 

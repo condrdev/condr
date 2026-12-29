@@ -86,6 +86,9 @@ impl Found {
     }
 
     fn target(&self) -> SettingsTarget {
+        if self.id == Some(LICENSES_ROW) {
+            return SettingsTarget::Page(SettingsPageId::Licenses);
+        }
         if self.group.is_none() && self.row.is_none() {
             return SettingsTarget::Page(self.page);
         }

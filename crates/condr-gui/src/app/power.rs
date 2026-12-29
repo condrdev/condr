@@ -18,8 +18,8 @@ impl Condr {
 
     /// Holds or releases the OS request that matches the switch. A laptop left to wait on
     /// agents otherwise blanks, locks and eventually idles into sleep under them. When the
-    /// request fails the switch goes back off, so the coffee cup and Settings never claim a
-    /// hold that is not there; the saved key is left alone so the next start retries.
+    /// request fails the switch goes back off, so the coffee cup never claims a hold that is
+    /// not there; the saved key is left alone so the next start retries.
     pub(super) fn apply_keep_awake(&mut self, cx: &mut App) {
         if !self.keep_awake {
             self._keep_awake = None;
@@ -46,7 +46,7 @@ impl Condr {
 }
 
 /// The keep-awake toggle: a coffee cup, as caffeinate and its kin draw it, lit while
-/// the request is held. It flips the same switch as Settings > Power.
+/// the request is held. It is the only switch there is (ADR 0117).
 pub(super) fn keep_awake_button(keep_awake: bool, owner: WeakEntity<Condr>, cx: &App) -> Button {
     let label = if keep_awake {
         t!("power.keeping_awake")

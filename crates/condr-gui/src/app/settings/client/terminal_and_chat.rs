@@ -1,25 +1,27 @@
-//! The Terminal page: how terminals behave. How they look is on Appearance.
+//! The Terminal & Chat page: how both behave. How they look is on Appearance.
 
 use super::*;
 use crate::app::new_chat::OpensAs;
 use rust_i18n::t;
 
-pub(in crate::app) fn terminal_page(owner: &WeakEntity<Condr>) -> SettingsPage {
-    SettingsPage::new(t!("settings.terminal")).group(
-        SettingsGroup::new()
-            .item(new_tab_row(owner))
-            .item(SettingRow::new(
-                message!("settings.copy_on_select"),
-                condr_switch(
-                    owner,
-                    "copy-on-select",
-                    t!("settings.copy_on_select"),
-                    false,
-                    |condr| condr.copy_on_select,
-                    |condr, enabled, cx| condr.set_copy_on_select(enabled, cx),
-                ),
-            )),
-    )
+pub(in crate::app) fn terminal_and_chat_page(owner: &WeakEntity<Condr>) -> SettingsPage {
+    SettingsPage::new(t!("settings.terminal_and_chat"))
+        .group(SettingsGroup::new().item(new_tab_row(owner)))
+        .group(
+            SettingsGroup::new()
+                .title(message!("settings.terminal"))
+                .item(SettingRow::new(
+                    message!("settings.copy_on_select"),
+                    condr_switch(
+                        owner,
+                        "copy-on-select",
+                        t!("settings.copy_on_select"),
+                        false,
+                        |condr| condr.copy_on_select,
+                        |condr, enabled, cx| condr.set_copy_on_select(enabled, cx),
+                    ),
+                )),
+        )
 }
 
 /// Whether a new Tab is a terminal or a Chat (ADR 0115).

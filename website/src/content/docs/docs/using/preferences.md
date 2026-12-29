@@ -10,7 +10,7 @@ Condr's graphical settings are organized by topic, covering appearance, sidebar 
 - **Opening Settings**: press `Cmd + ,` on macOS or `Ctrl + ,` on Windows and Linux, or click **Settings** at the bottom of the sidebar. Settings covers the entire main window; click **Back**, press `Esc`, or press the shortcut again to return.
 - **Searching**: type the name of a setting in the field at the top, where Settings opens, then press `Enter` or click a result to go to it. English names work in every interface language. `Cmd + F` on macOS or `Ctrl + F` on Windows and Linux returns to the field, and `Esc` clears it.
 - **Two sections**:
-  - **App**: local client preferences, including appearance, terminal, sidebar, external apps, notifications, power, and shortcuts.
+  - **App**: local client preferences, including appearance, terminals and Chats, sidebar, notifications, shortcuts, and external apps.
   - **Device**: settings for the Device selected at the top of the section, including general options (default Shell, Shell Integration, startup), network, paired devices, Agent integrations, and Workspace repository settings.
 
 ## Interface language
@@ -103,7 +103,7 @@ Under **Settings › Notifications**, toggle **Enable notifications** to control
 
 ## Keeping the screen awake
 
-Click **Keep the screen awake** at the bottom of the sidebar, or enable the switch under **Settings › Power**, to prevent the local machine from blanking the screen, locking, or sleeping while idle waiting on Agents.
+Click **Keep the screen awake** at the bottom of the sidebar to prevent the local machine from blanking the screen, locking, or sleeping while idle waiting on Agents. The button does not show while the sidebar is collapsed.
 
 ## Keyboard shortcuts
 

@@ -29,7 +29,7 @@ condr server status
 | 窗口日志 | `condr-gui.<date>.log` | 按天轮转，保留最近 7 个文件 |
 | Server 标准错误输出 | `condr-server-<id>.stderr` | 记录后台 Server 的 stdout 与 stderr，用于排查启动失败或崩溃，不轮转 |
 
-默认日志目录见 [配置参考](/zh-cn/docs/reference/configuration/#存储目录与文件)。也可在 **设置 › 开发者 › 位置**（Settings › Developer › Locations）找到 **日志**（Logs），点击 **打开**（Open）进入该目录。
+默认日志目录见 [配置参考](/zh-cn/docs/reference/configuration/#存储目录与文件)。也可在 **设置 › 关于 › 位置**（Settings › About › Locations）找到 **日志**（Logs），点击 **打开**（Open）进入该目录。
 
 ### 日志详细程度
 

@@ -389,14 +389,26 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
     window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Appearance, cx));
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("dark-color-scheme").is_some());
-    // Licenses fills the page rather than a box of its own height.
-    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Licenses, cx));
+    // Licenses opens from About and fills the page rather than a box of its own height.
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::About, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("settings-page-back").is_none());
+    let view_licenses = window.debug_bounds("about-licenses").unwrap();
+    window.simulate_click(view_licenses.center(), Modifiers::default());
+    window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
     let licenses = window.debug_bounds("settings-licenses").unwrap();
     let height = window.update(|window, _| window.viewport_size().height);
     assert!(
         licenses.bottom() > height * 0.9,
         "{licenses:?} in {height:?}"
+    );
+    let back = window.debug_bounds("settings-page-back").unwrap();
+    window.simulate_click(back.center(), Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(
+        window.read(|app| settings_view.read(app).page),
+        SettingsPageId::About
     );
     window.update(|_, cx| {
         select_settings_page(&settings_view, SettingsPageId::Agents, cx);
@@ -717,7 +729,7 @@ fn settings_opens_in_the_main_window_from_anywhere_and_links_pick_their_device()
 }
 
 #[test]
-fn what_a_new_tab_opens_is_a_setting_on_the_terminal_page() {
+fn what_a_new_tab_opens_is_a_setting_on_the_terminal_and_chat_page() {
     use crate::app::new_chat::OpensAs;
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
@@ -729,7 +741,8 @@ fn what_a_new_tab_opens_is_a_setting_on_the_terminal_page() {
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
     let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
-    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Terminal, cx));
+    window
+        .update(|_, cx| select_settings_page(&settings_view, SettingsPageId::TerminalAndChat, cx));
     window.update(|window, cx| _ = window.draw(cx));
     let dropdown = window.debug_bounds("setting-new-tab-opens").unwrap();
     window.simulate_click(dropdown.center(), Modifiers::default());
@@ -2726,10 +2739,28 @@ fn the_settings_search_goes_to_a_setting_and_marks_it() {
     assert!(mark.contains(&theme.center()));
     assert!(in_field(window), "a click leaves the keyboard in the field");
 
+    // Licenses is found once, on About, and gone to at once; Escape clears the search, goes
+    // back to About, and then leaves (ADR 0117).
+    window.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    });
+    window.simulate_input("licenses");
+    draw(window);
+    assert!(window.debug_bounds("settings-result-0").is_some());
+    assert!(window.debug_bounds("settings-result-1").is_none());
+    window.simulate_keystrokes("enter");
+    draw(window);
+    assert_eq!(window.read(page), SettingsPageId::Licenses);
+
     window.simulate_keystrokes("escape");
     draw(window);
     assert!(window.debug_bounds("settings-device").is_some());
-    assert_eq!(window.read(page), SettingsPageId::Appearance);
+    assert_eq!(window.read(page), SettingsPageId::Licenses);
+    window.simulate_keystrokes("escape");
+    draw(window);
+    assert_eq!(window.read(page), SettingsPageId::About);
     window.simulate_keystrokes("escape");
     draw(window);
     assert!(window.debug_bounds("settings-content").is_none());

@@ -52,6 +52,11 @@ settings:
     zh-CN: 终端
     zh-TW: 終端機
     ja: ターミナル
+  terminal_and_chat:
+    en: Terminal & Chat
+    zh-CN: 终端与对话
+    zh-TW: 終端機與聊天
+    ja: ターミナルとチャット
   new_tab_opens:
     en: New tab opens
     zh-CN: 新建 Tab 时打开
@@ -196,28 +201,12 @@ settings:
       zh-CN: 发送
       zh-TW: 傳送
       ja: 送信
-  power:
-    title:
-      en: Power
-      zh-CN: 电源
-      zh-TW: 電源
-      ja: 電源
-    keep_awake_description:
-      en: Keeps your device from blanking the screen, locking or sleeping when idle.
-      zh-CN: 保持你的设备不熄屏、不锁屏，也不因闲置而睡眠。
-      zh-TW: 防止裝置在閒置時關閉螢幕、鎖定或進入睡眠。
-      ja: アイドル時に画面オフ、ロック、スリープになるのを防ぎます。
   developer:
     open_failed:
       en: 'Couldn''t open %{location}'
       zh-CN: '无法打开“%{location}”'
       zh-TW: '無法開啟「%{location}」'
       ja: '「%{location}」を開けませんでした'
-    title:
-      en: Developer
-      zh-CN: 开发者
-      zh-TW: 開發人員
-      ja: 開発者
     diagnostics:
       en: Diagnostics
       zh-CN: 诊断
