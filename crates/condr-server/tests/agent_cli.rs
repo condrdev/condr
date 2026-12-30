@@ -654,7 +654,12 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
         |created: &Value| PathBuf::from(created["workspace"]["root_directory"].as_str().unwrap());
     let wait_for = |path: PathBuf| {
         let deadline = Instant::now() + Duration::from_secs(20);
-        while !path.exists() {
+        loop {
+            // The shell makes the file before it writes to it.
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if !text.is_empty() {
+                return text;
+            }
             assert!(
                 Instant::now() < deadline,
                 "{} never appeared",
@@ -662,7 +667,6 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
             );
             thread::sleep(Duration::from_millis(50));
         }
-        std::fs::read_to_string(path).unwrap()
     };
 
     // Unapproved and not trusted: the files come, the setup does not run.
