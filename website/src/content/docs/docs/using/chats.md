@@ -20,6 +20,7 @@ A Chat shows an Agent as a conversation instead of a terminal: messages, answers
 | CodeBuddy Code | 2.192.0 | No |
 | MiMo Code | 0.1.18 | No |
 | MiniMax Code | 0.9.3 | No |
+| Qoder CLI, Qoder CLI CN | 1.2.7 | No |
 
 OpenCode 2 comes from its [own installer](https://opencode.ai/v2/install); the npm package `opencode-ai` is still 1.x, which a Chat does not support.
 
@@ -107,7 +108,7 @@ A conversation is open in at most one Pane per Device. Opening one that is alrea
 
 Choose **Past Conversations** in the **⌄** menu beside **+**, or in **Search**, to list the conversations the Agents have recorded for the current Workspace or the whole Device, including those started in a terminal outside Condr. Search covers titles, folders and branches, and for Claude Code and Codex the first message. CodeBuddy Code does not provide a list of its conversations, so none of them appear.
 
-`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead. OpenCode, Grok Build, Oh My Pi, Qwen Code, Kimi Code, MiMo Code and MiniMax Code open a conversation only in its own folder.
+`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead. OpenCode, Grok Build, Oh My Pi, Qwen Code, Kimi Code, MiMo Code, MiniMax Code and Qoder CLI open a conversation only in its own folder.
 
 ## Running and restarting
 

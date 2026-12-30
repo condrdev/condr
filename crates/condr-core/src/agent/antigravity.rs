@@ -56,7 +56,7 @@ const ACP: AcpSpec = AcpSpec {
     writes_input: false,
     command: "/rawInput/CommandLine",
     exit_code: "/rawOutput/exit_code",
-    output: None,
+    output: &[],
     patch: None,
     gone: Some("Session not found"),
     child: Some(AcpChild::CallId),
@@ -74,7 +74,7 @@ const ACP: AcpSpec = AcpSpec {
     tokens: None,
     trusted_folders: Some(TrustedFolders {
         file: ".gemini/antigravity-cli/settings.json",
-        list: "trustedWorkspaces",
+        list: &["trustedWorkspaces"],
         below: false,
     }),
     ended: None,

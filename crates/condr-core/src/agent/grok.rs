@@ -57,7 +57,7 @@ const ACP: AcpSpec = AcpSpec {
     writes_input: false,
     command: "/rawInput/command",
     exit_code: "/rawOutput/exit_code",
-    output: None,
+    output: &[],
     patch: None,
     gone: Some("FS_NOT_FOUND"),
     child: None,

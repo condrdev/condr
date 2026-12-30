@@ -64,7 +64,7 @@ const ACP: AcpSpec = AcpSpec {
     writes_input: false,
     command: "/rawInput/command",
     exit_code: "/rawOutput/metadata/exit",
-    output: None,
+    output: &[],
     patch: None,
     gone: Some("session not found"),
     child: Some(AcpChild::Noted("/_meta/opencode~1child-session")),

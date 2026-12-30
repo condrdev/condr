@@ -17,8 +17,10 @@ pub(super) fn file(kept: TrustedFolders) -> io::Result<PathBuf> {
 /// that takes any for that: it asks again otherwise.
 pub(super) fn is_trusted(file: &Path, kept: TrustedFolders, directory: &Path) -> io::Result<bool> {
     let folder = real_path(directory).map_err(io::Error::other)?;
-    let settings = json_file::read(file)?;
-    let folders = settings.get(kept.list).and_then(Value::as_array);
+    let settings = Value::Object(json_file::read(file)?);
+    let mut list = kept.list.iter();
+    let folders = list.try_fold(&settings, |at, name| at.get(name));
+    let folders = folders.and_then(Value::as_array);
     let is_it = |trusted: &Value| match trusted.as_str() {
         Some(path) => match path.strip_suffix("/**") {
             Some(above) => folder.starts_with(above),
@@ -32,13 +34,18 @@ pub(super) fn is_trusted(file: &Path, kept: TrustedFolders, directory: &Path) ->
 
 // shortcut: a setting the CLI writes in the same moment is lost, as it knows no lock; take one
 // once it does.
-pub(super) fn trust(file: &Path, list: &str, directory: &Path) -> io::Result<()> {
+pub(super) fn trust(file: &Path, list: &[&str], directory: &Path) -> io::Result<()> {
     let folder = real_path(directory).map_err(io::Error::other)?;
     let mut settings = json_file::read(file)?;
-    let folders = settings.entry(list).or_insert_with(|| json!([]));
-    let Some(folders) = folders.as_array_mut() else {
-        return Err(json_file::invalid(file, "not as expected"));
-    };
+    let odd = || json_file::invalid(file, "not as expected");
+    let (list, above) = list.split_last().ok_or_else(odd)?;
+    let mut at = &mut settings;
+    for name in above {
+        let inner = at.entry(*name).or_insert_with(|| json!({}));
+        at = inner.as_object_mut().ok_or_else(odd)?;
+    }
+    let folders = at.entry(*list).or_insert_with(|| json!([]));
+    let folders = folders.as_array_mut().ok_or_else(odd)?;
     folders.push(folder.to_string_lossy().into());
     json_file::write(file, &settings)
 }

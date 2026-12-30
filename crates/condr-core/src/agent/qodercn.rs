@@ -2,7 +2,7 @@
 //! an account and a configuration folder of its own, so both can be installed.
 
 use super::skill::SkillsFolder;
-use super::{AgentSpec, AgentSupport, ChatInterface, InitialPrompt, qoder};
+use super::{AcpSpec, AgentKind, AgentSpec, AgentSupport, InitialPrompt, TrustedFolders, qoder};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "qodercn",
@@ -20,10 +20,20 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // A positional prompt runs once and exits.
     initial_prompt: InitialPrompt::Flag("-i"),
     start_flag: None,
-    chat: ChatInterface::None("its ACP is not verified yet"),
+    chat: qoder::chat(&ACP),
     support: AgentSupport::Full(qoder::hooks(|target| {
         target.env_dir("QODERCN_CONFIG_DIR", ".qoder-cn")
     })),
     install_url: "https://docs.qoder.cn/cli/installation",
     skills: SkillsFolder::Shared,
+};
+
+const ACP: AcpSpec = AcpSpec {
+    agent: AgentKind::QoderCn,
+    trusted_folders: Some(TrustedFolders {
+        file: ".qoder-cn/settings.json",
+        list: &["permissions", "trustDirectories"],
+        below: true,
+    }),
+    ..qoder::ACP
 };

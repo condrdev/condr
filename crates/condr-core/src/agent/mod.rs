@@ -172,8 +172,9 @@ pub struct AcpSpec {
     /// A command's line and its exit code, in its tool call.
     pub command: &'static str,
     pub exit_code: &'static str,
-    /// What a call came to, for one that has it neither in its content nor as a text alone.
-    pub output: Option<&'static str>,
+    /// What a call came to, in the first of these that is a text, for one whose content has it not
+    /// or in other words.
+    pub output: &'static [&'static str],
     /// What a call changed as a unified diff, for one whose `diff` has the numbers of its lines
     /// in its text.
     pub patch: Option<&'static str>,
@@ -232,9 +233,9 @@ pub struct AcpSpec {
 /// The list of the folders a person trusts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TrustedFolders {
-    /// The JSON file in the home folder, and the list in it.
+    /// The JSON file in the home folder, and the names that lead to the list in it.
     pub file: &'static str,
-    pub list: &'static str,
+    pub list: &'static [&'static str],
     /// Whether one of them stands for those below it too.
     pub below: bool,
 }

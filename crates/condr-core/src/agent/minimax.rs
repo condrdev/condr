@@ -66,7 +66,7 @@ const ACP: AcpSpec = AcpSpec {
     command: "/rawInput/command",
     exit_code: "/rawOutput/details/execution/exitCode",
     // A subagent's, whose text has much else around it.
-    output: Some("/rawOutput/details/final_text"),
+    output: &["/rawOutput/details/final_text"],
     patch: Some("/rawOutput/details/patch"),
     gone: Some("Resource not found"),
     // Nothing tells what one does, only what it came to.

@@ -56,7 +56,7 @@ const ACP: AcpSpec = AcpSpec {
     writes_input: false,
     command: "/rawInput/command",
     exit_code: "/rawOutput/details/exitCode",
-    output: None,
+    output: &[],
     patch: None,
     gone: Some("session not found"),
     child: None,

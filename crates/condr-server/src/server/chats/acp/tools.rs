@@ -150,8 +150,9 @@ pub(super) fn call(
         .and_then(Value::as_i64)
         .and_then(|code| i32::try_from(code).ok())
         .filter(|_| finished && category == ToolCategory::Run);
-    let own = || call.pointer(spec.output?)?.as_str().map(str::to_owned);
-    let mut output = own().unwrap_or_else(|| {
+    let mut own = spec.output.iter();
+    let own = own.find_map(|own| call.pointer(own)?.as_str());
+    let mut output = own.map(str::to_owned).unwrap_or_else(|| {
         // Some repeat in it what the call is, or its end.
         let prompt = command.map(|command| format!("$ {command}"));
         let code = exit_code.map(|code| format!("Exit code: {code}"));

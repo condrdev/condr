@@ -19,8 +19,9 @@
 | CodeBuddy Code | ACP v1 | 2.192.0 | 2.192.0 | 通过（macOS） | 不做 |
 | MiMo Code | ACP v1 | 0.1.18 | 0.1.18 | 通过（macOS） | 不通过：换了没用过的模型带不到终端 |
 | MiniMax Code | ACP v1 | 0.9.3 | 0.9.3 | 通过（macOS） | 不做 |
+| Qoder CLI、Qoder CLI CN | ACP v1 | 1.2.7，没登录 | 1.2.7 | 还没测：要登录才能测，由人用 CN 版的账号测 | 不做 |
 
-Copilot、Goose、Vibe、Kilo、Qoder 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
+Copilot、Goose、Vibe、Kilo 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
 
 ## 怎么测的
 
@@ -28,6 +29,7 @@ Copilot、Goose、Vibe、Kilo、Qoder 在这一阶段之后逐个开。Cursor �
 - 都在 macOS（arm64）上跑过。OpenCode、Grok Build 1.0.116、Oh My Pi 和 Antigravity CLI 还在 Linux（Ubuntu 24.04 容器，arm64，完全断网）上用 `check` 跑过全部剧本，都通过。2026-12-27 起 `.github/workflows/chat.yml` 每天在 Ubuntu、Windows Server 和 macOS 上拿它们的最新版跑 `check`，再跑 Claude Code、Codex、Grok Build、Antigravity 的 `handover` 和前两个的 `back`；它只警告，要看日志里的 `FAILED`。Windows 11（x64）上还跑过 Claude Code 2.1.358 和 Codex 0.177.4，见下面“Windows”。
 - `script/chat-e2e/chat_e2e.py record` 按剧本对话，存成 `crates/condr-server/tests/chat_recordings/` 里的录制；`check` 拿今天的 CLI 和录制比；`handover` 用真的 Server 在一个 Pane 里来回交接。
 - 开放清单里“Server 重启后接着聊”分两半：剧本 `resume` 是真的 CLI 换一个进程接着聊；真的 Server 重启用的是替身 `fake-agent`，它放的是上面的录制。
+- **Qoder CLI 没有录制**：没登录时 `session/new`、`session/list`、`session/load` 都只答“要登录”，也接不了假模型。所以它和规范的差别是从 1.2.7 的代码里读出来的 `[推断]`，适配器的测试照着代码写了几条它会发的消息。两个版本没登录时的 `initialize` 除了名字和登录方式都一样，`_meta` 里用的键也一样，共用一份 `AcpSpec`，只有信任列表的文件不同。国际版没有人测。
 - 假模型怎么接：OpenCode、Oh My Pi 在配置里加一个 provider，Grok Build 在 `config.toml` 里加 `[model.<名字>]`，三个都说 Anthropic Messages。Antigravity CLI 用 Gemini API：`settings.json` 写 `"modelProvider": "gemini"`，环境变量给 `GEMINI_API_KEY` 和 `GOOGLE_GEMINI_BASE_URL` `[文档]`。ADR 0115 原来猜它接不了假模型，猜错了。Qwen Code 在 `settings.json` 的 `modelProviders.openai` 里写模型和 `baseUrl`，说 Chat Completions。Kimi Code 在 `config.toml` 里写 `[providers.<名字>]` 和 `[models.<名字>]`，`type = "anthropic"` 时说 Anthropic Messages。CodeBuddy Code 在 `~/.codebuddy/models.json` 里写模型和 `url`，说 Chat Completions，环境变量 `CODEBUDDY_API_KEY` 随便给一个值就算登录了。MiMo Code 和 OpenCode 一样在配置里加一个 provider，文件是 `~/.config/mimocode/mimocode.json`。MiniMax Code 在 `~/.minimax/config.yaml` 的 `custom_provider` 里加一个，`api: anthropic-messages`。
 
 ## 最低版本为什么是这些
@@ -37,7 +39,7 @@ Copilot、Goose、Vibe、Kilo、Qoder 在这一阶段之后逐个开。Cursor �
 - **OpenCode**：npm 上的 `opencode-ai` 还是 1.19.6，它从不把 subagent 的权限请求发出来，那一轮就永远停在那里。2.4.0 过不了 `check`。2.x 不在 npm 上，要用官网的安装脚本。所以从 npm 装的人会看到“版本太旧”。
 - **Grok Build**：1.0.116 和 1.0.120 都过了，更早的没试。
 - **Oh My Pi**：19.0.0 过不了 `check`。
-- **Qwen Code**、**Kimi Code**、**CodeBuddy Code**、**MiMo Code**、**MiniMax Code**：都是测的时候的最新版，更早的没试。
+- **Qwen Code**、**Kimi Code**、**CodeBuddy Code**、**MiMo Code**、**MiniMax Code**、**Qoder CLI**：都是测的时候的最新版，更早的没试。
 - **Antigravity CLI**：厂商只提供最新版下载，测不了更早的。文档说 1.5.0 起有 ACP `[文档]`。
 
 ## ACP 用不用官方的库
@@ -63,9 +65,10 @@ Copilot、Goose、Vibe、Kilo、Qoder 在这一阶段之后逐个开。Cursor �
 | CodeBuddy Code | 这一轮结束 | 有 | 排队，后一条的请求先返回 | 做完了这一轮才结束 | 还在这一轮里 | ACP 里不问，直接跑文件夹里的 hooks；MCP 服务器要在终端里批准过才开 |
 | MiMo Code | 这一轮结束 | 有 | 并进这一轮，后一条的请求马上返回 | 做完了这一轮才结束 | 还在这一轮里 | ACP 里不问，直接跑文件夹里的 MCP 服务器和插件 |
 | MiniMax Code | 接着做 | 有 | 排队 | 做完了这一轮才结束 | 还在这一轮里 | 没有这回事；文件夹里的 MCP 服务器要用 `mcode mcp approve` 批准，hooks 要在它的设置里打开，否则 ACP 里也不跑 |
+| Qoder CLI `[推断]` | 接着做 | 有 | 排队 | 没看出来 | 另起一轮，不说何时结束 | ACP 里不问，直接跑文件夹里的 hooks 和 MCP 服务器，要在终端里批准的那些也跑 |
 
 - **一轮当中再发一条**各家不同，所以 ACP 的 Chat 不能把消息插进正在进行的一轮，只能排队。
-- **Antigravity 的信任**：终端会问，答案记在 `~/.gemini/antigravity-cli/settings.json` 的 `trustedWorkspaces` 里，一个文件夹一条，不管子文件夹。Condr 在开始之前读它，没有就先问，信任了就写进去。CodeBuddy Code 也一样，记在 `~/.codebuddy/settings.json` 的 `trustedDirectories` 里，写成 `路径/**` 的那条连子文件夹一起算。它的 `trustAll` Condr 不看，会多问一次。MiMo Code 记在 `~/.local/share/mimocode/trusted-workspaces.json` 的 `trustedPaths` 里，一条管它下面所有的文件夹；用 `MIMOCODE_HOME` 或 `XDG_DATA_HOME` 挪了位置的，Condr 会多问一次。
+- **Antigravity 的信任**：终端会问，答案记在 `~/.gemini/antigravity-cli/settings.json` 的 `trustedWorkspaces` 里，一个文件夹一条，不管子文件夹。Condr 在开始之前读它，没有就先问，信任了就写进去。CodeBuddy Code 也一样，记在 `~/.codebuddy/settings.json` 的 `trustedDirectories` 里，写成 `路径/**` 的那条连子文件夹一起算。它的 `trustAll` Condr 不看，会多问一次。MiMo Code 记在 `~/.local/share/mimocode/trusted-workspaces.json` 的 `trustedPaths` 里，一条管它下面所有的文件夹；用 `MIMOCODE_HOME` 或 `XDG_DATA_HOME` 挪了位置的，Condr 会多问一次。Qoder CLI 记在 `~/.qoder/settings.json`（CN 版是 `~/.qoder-cn/settings.json`）的 `permissions.trustDirectories` 里，也是一条管下面所有的；用 `QODER_CONFIG_DIR` 挪了位置的，Condr 同样会多问一次。
 - **Grok Build 的信任**：文件夹里有自己的设置，或者主目录里装了 hooks（Condr 的也算），它才问。没信任的文件夹也能聊，只是 MCP 服务器、hooks 和 LSP 不开，信任之后才开。
 - **以 `/` 开头但不是命令的消息**：ACP 没有办法标出来，都会当命令。前面加一个零宽空格就不当了，也看不见。
 - **重新打开的对话比当时少**：各家的 `session/load` 都会漏东西，比如被中断的工具调用、图片、思考、subagent 做过什么。最后一件事不是回答的那一轮，结果记作“不知道”。
@@ -87,6 +90,10 @@ Copilot、Goose、Vibe、Kilo、Qoder 在这一阶段之后逐个开。Cursor �
 - **MiniMax Code 的权限模式**（询问、自动、完全访问）是整个进程的，用的是它自己的类别，Chat 不显示，也改不了，要改 `~/.minimax/config.yaml` 的 `permissionMode`。没设的话是“自动”。在“询问”里它也只问有风险的命令：`git init`、`rm`、`git push` 直接跑，`sh -c`、`node -e`、`curl` 才问。
 - **MiniMax Code 的改动**在 ACP 的 `diff` 里每行前面带着行号，照着画就错了，所以 Condr 用它结果里另给的那份 unified diff。
 - **MiniMax Code 的 subagent** 做了什么不说，只有最后的结果。计划模式写完计划，用普通的表单问要不要开始做。
+- **Qoder CLI 的命令输出** `[推断]`：当时给的是包在代码框里的文字，重新打开后给的是整条记录的 JSON。Condr 从 `rawOutput` 里取输出和读到的文件内容，两次显示一样；搜索、subagent 等别的工具，重新打开后还是那段 JSON。
+- **Qoder CLI 的 subagent** `[推断]`：用了什么工具会报，但不说是谁用的，所以和主对话的混在一起；它说的话不报。
+- **Qoder CLI 换不了文件夹** `[推断]`：`session/load` 按 ID 在所有项目里找，找到了就在对话原来的文件夹里干活，所以 Condr 也不让它换地方继续。
+- **Qoder CLI 的提问**只能选它给的选项，不能写自己的话。
 - **待办**：OpenCode 2.x 没有这个工具。Antigravity 的 `update_steps`、CodeBuddy Code 的 `TaskCreate` 和 `TaskUpdate`、MiMo Code 的 `task`、MiniMax Code 的 `todowrite` 目前只显示成普通的工具调用，没有画成待办列表。Qwen Code 的要在设置里打开 `tools.todoWrite.enabled`。
 - **Qwen Code 的压缩命令叫 `/compress`**，在它报的命令里，所以 Chat 没有自己的“压缩”按钮，要在输入框里选。
 - **Qwen Code 的命令输出**是写给模型的那一份，带着 `Directory`、`Exit Code` 和 `PGID`，别的 ACP 客户端里也是这样。
@@ -118,5 +125,6 @@ Copilot、Goose、Vibe、Kilo、Qoder 在这一阶段之后逐个开。Cursor �
 ## 没有验证的
 
 - 用真账号、真模型。
+- Qoder CLI 的 Chat：只有代码为证，见上面。
 - Qwen Code、Kimi Code、CodeBuddy Code、MiMo Code 和 MiniMax Code 在 Linux 和 Windows 上：加进了每天的 `chat.yml`，还没跑过。
 - OpenCode、Grok Build、Oh My Pi 更早的版本里，哪一个是第一个能用的。

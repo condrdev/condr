@@ -56,7 +56,7 @@ const ACP: AcpSpec = AcpSpec {
     writes_input: false,
     command: "/rawInput/command",
     exit_code: "/rawOutput/exitCode",
-    output: None,
+    output: &[],
     patch: None,
     gone: Some("Resource not found: session"),
     child: Some(AcpChild::Call("/_meta/parentToolCallId")),

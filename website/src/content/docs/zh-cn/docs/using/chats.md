@@ -20,6 +20,7 @@ description: 用对话界面代替终端使用 Agent，回答请求、排队与�
 | CodeBuddy Code | 2.192.0 | 不支持 |
 | MiMo Code | 0.1.18 | 不支持 |
 | MiniMax Code | 0.9.3 | 不支持 |
+| Qoder CLI、Qoder CLI CN | 1.2.7 | 不支持 |
 
 OpenCode 2 需通过其[官方安装脚本](https://opencode.ai/v2/install)安装；npm 上的 `opencode-ai` 仍为 1.x，不支持对话。
 
@@ -107,7 +108,7 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 
 在 **+** 旁的 **⌄** 菜单或 **搜索** 中选择 **以前的会话**（Past Conversations），列出各 Agent 为当前 Workspace 或整台设备记录的会话，包括在 Condr 之外的终端中开始的会话。搜索范围包括标题、文件夹与分支，Claude Code 与 Codex 还包括第一条消息。CodeBuddy Code 不提供会话列表，因此其会话不会出现在此处。
 
-按 `Enter` 在对话中打开，按 `Cmd + Enter` 或 `Ctrl + Enter` 在终端中打开。会话原来的文件夹已不存在时（例如 Worktree 已移除），Condr 会询问是否改在当前 Workspace 中继续。OpenCode、Grok Build、Oh My Pi、Qwen Code、Kimi Code、MiMo Code 与 MiniMax Code 只能在会话原来的文件夹中打开。
+按 `Enter` 在对话中打开，按 `Cmd + Enter` 或 `Ctrl + Enter` 在终端中打开。会话原来的文件夹已不存在时（例如 Worktree 已移除），Condr 会询问是否改在当前 Workspace 中继续。OpenCode、Grok Build、Oh My Pi、Qwen Code、Kimi Code、MiMo Code、MiniMax Code 与 Qoder CLI 只能在会话原来的文件夹中打开。
 
 ## 运行与重启
 

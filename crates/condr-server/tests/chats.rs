@@ -74,9 +74,18 @@ fn with_each(test: impl Fn(Server)) {
     with_those(|_| true, test);
 }
 
+/// Whether the stand-in can play it. Qoder CLI opens no conversation signed out, so nothing of it
+/// is recorded, and a person tries it by hand.
+fn is_recorded(agent: AgentKind) -> bool {
+    !matches!(agent, AgentKind::Qoder | AgentKind::QoderCn)
+}
+
 /// Runs `test` with a Server for each Agent whose Chat is one of `those`.
 fn with_those(those: impl Fn(&ChatSpec) -> bool, test: impl Fn(Server)) {
-    for agent in AgentKind::ALL {
+    for agent in AgentKind::ALL
+        .into_iter()
+        .filter(|agent| is_recorded(*agent))
+    {
         if agent.chat().is_some_and(&those) {
             eprintln!("with {}", agent.label());
             test(Server::with(agent, |_| {}));

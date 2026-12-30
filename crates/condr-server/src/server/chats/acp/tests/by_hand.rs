@@ -1111,7 +1111,7 @@ fn a_folder_is_trusted_where_the_cli_keeps_it() {
     use super::super::trust::{is_trusted, trust};
     let kept = condr_core::TrustedFolders {
         file: ".cli/settings.json",
-        list: "trusted",
+        list: &["trusted"],
         below: false,
     };
     let home = std::env::temp_dir().join(format!("condr-acp-{}", uuid::Uuid::now_v7()));
@@ -1121,7 +1121,7 @@ fn a_folder_is_trusted_where_the_cli_keeps_it() {
     let file = home.join(kept.file);
     let trusts = |folder: &Path| is_trusted(&file, kept, folder).unwrap();
     assert!(!trusts(&work));
-    trust(&file, "trusted", &work).unwrap();
+    trust(&file, kept.list, &work).unwrap();
     assert!(trusts(&work) && !trusts(&below));
     let kept = condr_core::TrustedFolders {
         below: true,
@@ -1133,21 +1133,43 @@ fn a_folder_is_trusted_where_the_cli_keeps_it() {
     std::fs::write(&file, json!({ "trusted": [all] }).to_string()).unwrap();
     assert!(trusts(&work) && trusts(&below) && !trusts(&home));
 
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap();
     std::fs::write(&file, r#"{"model": "one", "trusted": ["/other"]}"#).unwrap();
-    trust(&file, "trusted", &below).unwrap();
-    let kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    trust(&file, kept.list, &below).unwrap();
     let real = condr_core::real_path(&below).unwrap();
+    let real = real.to_str().unwrap();
     assert_eq!(
-        kept,
-        json!({ "model": "one", "trusted": ["/other", real.to_str().unwrap()] })
+        read(),
+        json!({ "model": "one", "trusted": ["/other", real] })
     );
 
     // Nothing of the person's is written over.
     for odd in ["{\"trusted\": true}", "// mine\n{}"] {
         std::fs::write(&file, odd).unwrap();
-        assert!(trust(&file, "trusted", &work).is_err());
+        assert!(trust(&file, kept.list, &work).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), odd);
     }
+
+    // One keeps the list further in.
+    let kept = condr_core::TrustedFolders {
+        list: &["permissions", "trusted"],
+        ..kept
+    };
+    for (before, after) in [
+        ("{}", json!({ "permissions": { "trusted": [real] } })),
+        (
+            r#"{"permissions": {"allow": ["Read"]}}"#,
+            json!({ "permissions": { "allow": ["Read"], "trusted": [real] } }),
+        ),
+    ] {
+        std::fs::write(&file, before).unwrap();
+        assert!(!is_trusted(&file, kept, &below).unwrap());
+        trust(&file, kept.list, &below).unwrap();
+        assert_eq!(read(), after);
+        assert!(is_trusted(&file, kept, &below).unwrap());
+    }
+    std::fs::write(&file, r#"{"permissions": 1}"#).unwrap();
+    assert!(trust(&file, kept.list, &below).is_err());
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -1314,4 +1336,124 @@ fn a_request_with_an_id_of_its_own_is_for_the_call_with_its_input() {
     }
     // The two requests, and no call beside the two.
     assert_eq!(chat.lines_shown().len(), shown + 2);
+}
+
+/// Qoder CLI has no recordings, since signed out it opens no conversation. These are its messages
+/// as its code writes them: a call it asks about is told of by the request alone, its content has
+/// what it came to in a fence, and told again as the whole record of the call.
+#[test]
+fn what_qoder_does_shows_the_same_live_and_told_again() {
+    let text =
+        |said: &str| json!({ "type": "content", "content": { "type": "text", "text": said } });
+    let call = |id: &str, tool: &str, kind: &str, title: &str, input: Value, content: Value| {
+        json!({ "toolCallId": id, "title": title, "kind": kind,
+            "content": [content], "rawInput": input, "_meta": { "qoder": { "toolName": tool } } })
+    };
+    let diff = json!({ "type": "diff", "path": "/condr-chat/work/a", "oldText": "one\n",
+        "newText": "two\n" });
+    let write =
+        json!({ "file_path": "/condr-chat/work/a", "old_string": "one", "new_string": "two" });
+    let read = json!({ "file_path": "/condr-chat/work/a" });
+    let update = |kind: &str, of: &Value| {
+        let mut update = of.clone();
+        update["sessionUpdate"] = kind.into();
+        update
+    };
+    let calls = [
+        (
+            call(
+                "a",
+                "Bash",
+                "execute",
+                "echo hi",
+                json!({ "command": "echo hi" }),
+                text("echo hi"),
+            ),
+            text("```console\nhi\n```"),
+            json!("hi\n"),
+            json!({ "kind": "completed", "stdout": "hi\n", "stderr": "", "exitCode": 0 }),
+        ),
+        (
+            call("b", "Edit", "edit", "Edit a", write, diff.clone()),
+            text("The file was edited."),
+            json!("The file was edited."),
+            json!({ "fileName": "a", "originalContent": "one\n", "newContent": "two\n" }),
+        ),
+        (
+            call(
+                "c",
+                "Read",
+                "read",
+                "Read /condr-chat/work/a",
+                read,
+                text("{}"),
+            ),
+            text("```\ntwo\n```"),
+            json!("two\n"),
+            json!({ "type": "text", "file": { "filePath": "a", "content": "two\n" } }),
+        ),
+    ];
+
+    let mut live = started(AgentKind::Qoder, json!({}));
+    live.say("go");
+    for (call, content, output, _) in &calls {
+        if call["kind"] == "read" {
+            live.told(MAIN, update("tool_call", call));
+        } else {
+            live.asks_permission("ask", MAIN, call.clone());
+            live.answer(RequestAnswer::Allow);
+        }
+        live.told(
+            MAIN,
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": call["toolCallId"],
+                "status": "completed", "content": [content], "rawOutput": output }),
+        );
+    }
+    live.returns("end_turn");
+
+    let mut again = agent(AgentKind::QoderCn, Which::Resume(MAIN.into()), true);
+    again.reply("initialize", hello(json!({ "loadSession": true })));
+    let said = json!({ "type": "text", "text": "go" });
+    again.told(
+        MAIN,
+        json!({ "sessionUpdate": "user_message_chunk", "messageId": "m", "content": said }),
+    );
+    for (call, _, _, record) in &calls {
+        let mut call = update("tool_call", call);
+        call["status"] = "completed".into();
+        call["rawOutput"] = record.clone();
+        if call["kind"] != "edit" {
+            call["content"] = json!([text(&format!("```\n{record}\n```"))]);
+        }
+        again.told(MAIN, call);
+    }
+    again.reply("session/load", json!({}));
+
+    let live = live.lines_shown();
+    let done = [
+        "Run Bash: echo hi -> hi",
+        "may Run Bash: echo hi = Allowed",
+        "Edit Edit: a {Modified a +1 -1} -> The file was edited.",
+        "may Edit Edit: a {Modified a +1 -1} = Allowed",
+        "Read Read: a -> two",
+    ];
+    assert_eq!(live[2..], done);
+    let done = [
+        "Run Bash: echo hi -> hi (0)",
+        "Edit Edit: a {Modified a +1 -1}",
+        "Read Read: a -> two",
+    ];
+    assert_eq!(again.lines_shown()[2..], done);
+}
+
+/// It names a conversation it does not have in the code of its own that comes with the error.
+#[test]
+fn a_conversation_qoder_does_not_have_is_gone() {
+    let mut chat = agent(AgentKind::Qoder, Which::Resume(MAIN.into()), true);
+    chat.reply("initialize", hello(json!({ "loadSession": true })));
+    let error = json!({ "code": -32602, "message": "Invalid session identifier \"main\".",
+        "data": { "code": "INVALID_SESSION_IDENTIFIER", "sessionId": MAIN } });
+    chat.refuse("session/load", error);
+    let problem = chat.problem.take().unwrap();
+    assert_eq!(problem.kind, ChatProblemKind::ConversationGone);
 }

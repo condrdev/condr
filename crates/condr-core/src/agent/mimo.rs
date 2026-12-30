@@ -62,7 +62,7 @@ const ACP: AcpSpec = AcpSpec {
     writes_input: false,
     command: "/rawInput/command",
     exit_code: "/rawOutput/metadata/exit",
-    output: None,
+    output: &[],
     patch: None,
     // An internal error with nothing to say of it, which others have.
     gone: Some("\"data\":{}"),
@@ -84,7 +84,7 @@ const ACP: AcpSpec = AcpSpec {
     // read them once someone who set one minds.
     trusted_folders: Some(TrustedFolders {
         file: ".local/share/mimocode/trusted-workspaces.json",
-        list: "trustedPaths",
+        list: &["trustedPaths"],
         below: true,
     }),
     ended: None,
