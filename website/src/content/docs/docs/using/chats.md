@@ -34,7 +34,7 @@ The CLI must be installed and signed in on the Device; Condr installs no CLI and
 - **By default**: under **Settings › Terminal & Chat**, set **New tab opens** to **Chat** for **+**, its shortcut and the first Pane of a new Workspace or worktree.
 - **Worktrees and Tasks**: **Create Worktree** and a Task's **Start** section offer **Terminal** or **Chat**. A Chat started on a Task receives the title and description as its first message.
 
-A new Chat uses the Agent chosen last; choose another beside **+** in the text field. The first message fixes the Agent.
+A new Chat uses the Agent chosen last; choose another beside **+** in the text field. Agents missing from the Device are under **Unavailable** at the end of that menu. The first message fixes the Agent.
 
 ### Folder trust
 

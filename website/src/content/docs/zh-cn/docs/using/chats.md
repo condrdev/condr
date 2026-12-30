@@ -34,7 +34,7 @@ CLI 需要已在该设备上安装并登录；Condr 不安装 CLI，也不处理
 - **设为默认**：在 **设置 › 终端与对话**（Settings › Terminal & Chat）中将 **新建 Tab 时打开**（New tab opens）设为 **对话**，对 **+**、其快捷键以及新 Workspace 或新 Worktree 的首个 Pane 生效。
 - **Worktree 与 Task**：**新建 Worktree**（Create Worktree）与 Task 的 **开始**（Start）区域可选择 **终端**（Terminal）或 **对话**。从 Task 开始的对话会以标题与描述作为第一条消息。
 
-新对话使用上次选择的 Agent，可在输入框内 **+** 的右侧更换。发出第一条消息后，Agent 不再更改。
+新对话使用上次选择的 Agent，可在输入框内 **+** 的右侧更换；设备上没有的 Agent 收在该菜单末尾的 **不可用**（Unavailable）中。发出第一条消息后，Agent 不再更改。
 
 ### 信任文件夹
 

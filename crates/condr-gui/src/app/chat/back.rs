@@ -243,7 +243,7 @@ impl ChatView {
                 .ghost()
                 .xsmall()
                 .text_color(cx.theme().muted_foreground)
-                .icon(Glyph::GitFork)
+                .icon(Glyph::Split)
                 .tooltip(t!("chat.fork"))
                 .accessibility_label(t!("chat.fork"))
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {

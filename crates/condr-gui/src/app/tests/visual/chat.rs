@@ -425,6 +425,48 @@ fn an_empty_chat_keeps_its_agent_to_choose_whatever_the_agent_said() {
     assert!(!shows(window, "chat-empty") && !shows(window, "chat-agent"));
 }
 
+/// ADR 0115, "An empty Chat": the Agents to choose from are those the Device has; the others
+/// are one step further in, where none can be chosen.
+#[test]
+fn agents_not_installed_are_apart_from_those_to_choose_from() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    // The Server's own answer would take the place of this one.
+    assert!(wait_until(window, |window| window.read(|app| {
+        let agents = &view.read(app).connection(1).unwrap().agents;
+        agents.on_path.is_some()
+    })));
+    let received = capture_outgoing(window, &view);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            let installed = vec![AgentKind::Claude, AgentKind::Codex];
+            this.connection_mut(1).unwrap().agents.on_path = Some(installed);
+        });
+    });
+    let mut sample = Sample::new();
+    sample.state.empty = true;
+    show(window, &view, pane, &sample);
+    let chosen = || {
+        let asked = asked(&received).into_iter();
+        let chosen = asked.filter_map(|request| match request {
+            ChatRequest::SetChat(change) => change.agent,
+            _ => None,
+        });
+        chosen.collect::<Vec<_>>()
+    };
+    // The last row opens the others.
+    click(window, "chat-agent");
+    window.simulate_keystrokes("up right down enter");
+    assert_eq!(chosen(), []);
+    window.simulate_keystrokes("escape escape");
+    click(window, "chat-agent");
+    window.simulate_keystrokes("up up enter");
+    assert_eq!(chosen(), [AgentKind::Codex]);
+}
+
 /// ADR 0115, "The composer": the effort is a slider under the model, moved with the pointer or
 /// the keys, and asks once it rests; the models are a list one step further in.
 #[test]

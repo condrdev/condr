@@ -65,7 +65,7 @@ impl Switched {
     fn glyph(self) -> Glyph {
         match self {
             Self::Fast => Glyph::Zap,
-            Self::Ultracode => Glyph::Split,
+            Self::Ultracode => Glyph::Workflow,
         }
     }
 
@@ -480,9 +480,12 @@ impl ChatView {
             })
     }
 
-    /// Which Agent an empty Chat is for; its first message fixes it.
+    /// Which Agent an empty Chat is for; its first message fixes it. Those the Device lacks
+    /// are a step further in, only to be seen.
     pub(super) fn render_agent_picker(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (agents, current) = (self.facts.agents.clone(), self.facts.agent);
+        let current = self.facts.agent;
+        let agents = self.facts.agents.iter().copied();
+        let (installed, missing): (Vec<_>, Vec<_>) = agents.partition(|(_, installed)| *installed);
         let view = cx.weak_entity();
         let (owner, chosen_owner) = (self.owner.clone(), self.owner.clone());
         let key = self.key;
@@ -495,24 +498,34 @@ impl ChatView {
             .icon(agent_mark(current, muted))
             .label(current.label())
             .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
-                agents.iter().fold(menu, |menu, (agent, installed)| {
-                    let (view, owner, agent) = (view.clone(), chosen_owner.clone(), *agent);
-                    menu.item(
-                        PopupMenuItem::new(agent.label())
-                            .icon(agent_mark(agent, cx.theme().muted_foreground))
-                            .checked(agent == current)
-                            .disabled(!installed)
-                            .on_click(move |_, _, cx| {
-                                let _ = view.update(cx, |this, cx| {
-                                    this.change(Change::Agent(agent), cx);
-                                });
-                                let _ = owner.update(cx, |app, cx| {
-                                    app.remember(cx, |state| state.chat_agent = Some(agent));
-                                });
-                            }),
-                    )
-                })
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, window, cx| {
+                let item = move |agent: AgentKind, cx: &App| {
+                    PopupMenuItem::new(agent.label())
+                        .icon(agent_mark(agent, cx.theme().muted_foreground))
+                        .checked(agent == current)
+                };
+                let menu = installed.iter().fold(menu, |menu, &(agent, _)| {
+                    let (view, owner) = (view.clone(), chosen_owner.clone());
+                    menu.item(item(agent, cx).on_click(move |_, _, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            this.change(Change::Agent(agent), cx);
+                        });
+                        let _ = owner.update(cx, |app, cx| {
+                            app.remember(cx, |state| state.chat_agent = Some(agent));
+                        });
+                    }))
+                });
+                if missing.is_empty() {
+                    return menu;
+                }
+                let missing = missing.clone();
+                let title = t!("chat.picker.unavailable");
+                menu.separator()
+                    .submenu(title, window, cx, move |menu, _, cx| {
+                        missing.iter().fold(menu, |menu, &(agent, _)| {
+                            menu.item(item(agent, cx).disabled(true))
+                        })
+                    })
             })
             // One installed meanwhile is there to choose.
             .on_open_change(move |open, _, cx| {

@@ -141,7 +141,6 @@ gpui_kit::assets::icon_assets!(
         AtSign,
         Box,
         Brain,
-        GitFork,
         Circle,
         CircleQuestionMark,
         CornerDownRight,
@@ -156,6 +155,7 @@ gpui_kit::assets::icon_assets!(
         Split,
         SquareSlash,
         Terminal,
+        Workflow,
         Wrench,
         X,
         Zap,
@@ -312,5 +312,34 @@ impl AssetSource for CondrAssets {
                 .map(SharedString::from),
         );
         Ok(assets)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
+    use super::CondrAssets;
+    use gpui_kit::AssetSource as _;
+    use gpui_kit::assets::IconName as Glyph;
+
+    /// One that is not in `icon_assets!` draws nothing, and nothing says so.
+    #[test]
+    fn every_glyph_the_source_names_is_bundled() {
+        let source = crate::i18n::tests::source();
+        let names = |name: &str| {
+            let mut uses = source.match_indices(name);
+            uses.any(|(at, _)| {
+                let after = source[at + name.len()..].chars().next();
+                !after.is_some_and(char::is_alphanumeric)
+            })
+        };
+        let missing: Vec<_> = Glyph::ALL
+            .iter()
+            .filter(|glyph| {
+                names(&format!("Glyph::{glyph:?}")) || names(&format!("IconName::{glyph:?}"))
+            })
+            .filter(|glyph| !matches!(CondrAssets::new().load(&glyph.path()), Ok(Some(_))))
+            .collect();
+        assert!(missing.is_empty(), "not in icon_assets!: {missing:?}");
     }
 }

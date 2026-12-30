@@ -895,6 +895,11 @@ chat:
       zh-TW: 開啟或關閉快速模式
       ja: 高速モードをオンまたはオフにする
   picker:
+    unavailable:
+      en: Unavailable
+      zh-CN: 不可用
+      zh-TW: 無法使用
+      ja: 利用不可
     model:
       en: Model
       zh-CN: 模型

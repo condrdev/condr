@@ -90,7 +90,7 @@ fn spoken(tag: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeSet;
     use std::path::Path;
 
@@ -116,7 +116,7 @@ mod tests {
 
     /// Every `.rs` file under `src`, full-line comments left out so a doc comment that
     /// shows `t!` is not read as a call.
-    fn source() -> String {
+    pub(crate) fn source() -> String {
         fn walk(directory: &Path, out: &mut String) {
             let mut entries = std::fs::read_dir(directory)
                 .expect("src is readable")
