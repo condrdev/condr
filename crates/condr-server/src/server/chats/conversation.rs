@@ -108,12 +108,10 @@ impl Conversation {
         true
     }
 
-    pub(super) fn set_queue(&mut self, queue: ChatQueue) -> bool {
-        if self.queue.0 == queue {
-            return false;
-        }
+    /// Told even where it looks the same: a Client shows a message it sent until the first
+    /// update after the answer, and one of Condr's own commands may change nothing else.
+    pub(super) fn set_queue(&mut self, queue: ChatQueue) {
         self.queue = (queue, self.next());
-        true
     }
 
     pub(super) fn set_offer(&mut self, offer: ChatOffer) -> bool {

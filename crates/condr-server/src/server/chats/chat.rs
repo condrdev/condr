@@ -1933,14 +1933,15 @@ impl Chat {
             self.queue.take(id);
             self.effects.push(Effect::Keep(Keep::Message(id, None)));
         }
+        self.queue.show_again();
         self.loud = true;
     }
 
-    /// What its sender is told; `None` before the store has it.
+    /// What its sender is told; `None` before it has gone or Clients see it wait.
     pub(super) fn sent(&self, id: MessageId) -> Option<Result<ChatSent, Failure>> {
         let mut queued = self.queue.iter().enumerate();
         if let Some((ahead, message)) = queued.find(|(_, queued)| queued.id == id) {
-            return message.written.then_some(Ok(ChatSent::Queued {
+            return message.listed.then_some(Ok(ChatSent::Queued {
                 ahead: ahead as u32,
             }));
         }
@@ -1964,7 +1965,10 @@ impl Chat {
             return;
         };
         match images {
-            Ok(images) => message.images = Images::Read(images),
+            Ok(images) => {
+                message.images = Images::Read(images);
+                self.queue.show_again();
+            }
             Err(error) => {
                 message.images = Images::Named;
                 message.steer = false;
@@ -2460,7 +2464,8 @@ impl Chat {
     pub(super) fn settle(&mut self) -> Vec<Effect> {
         self.advance();
         if let Some(queue) = self.queue.changes() {
-            self.loud |= self.talk.conversation.set_queue(queue);
+            self.talk.conversation.set_queue(queue);
+            self.loud = true;
         }
         if self.loud {
             let state = self.state();

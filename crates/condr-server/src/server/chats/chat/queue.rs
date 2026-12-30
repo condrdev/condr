@@ -27,6 +27,8 @@ pub(super) struct Queued {
     pub(super) restored: bool,
     pub(super) images: Images,
     pub(super) replaces: Option<Replaces>,
+    /// Clients see it here, which they never do of one that goes at once.
+    pub(super) listed: bool,
 }
 
 pub(super) enum Images {
@@ -58,6 +60,7 @@ impl Queued {
             restored: false,
             images: Images::Named,
             replaces: None,
+            listed: false,
         }
     }
 
@@ -183,7 +186,7 @@ impl Queue {
         self.messages.iter().any(|queued| queued.id == id)
     }
 
-    /// For what no Client sees of a message: how far it is ready to go.
+    /// For how far a message is ready to go, which [`Self::show_again`] tells Clients.
     pub(super) fn get_mut(&mut self, id: MessageId) -> Option<&mut Queued> {
         self.messages.iter_mut().find(|queued| queued.id == id)
     }
@@ -227,15 +230,22 @@ impl Queue {
         self.pause.filter(|_| !self.messages.is_empty())
     }
 
-    /// The queue as Clients see it, when that may have changed since this was last asked.
+    /// The queue as Clients see it, when that may have changed since this was last asked. A
+    /// message comes into it once it waits for more than the store and its images.
     pub(super) fn changes(&mut self) -> Option<ChatQueue> {
-        std::mem::take(&mut self.changed).then(|| ChatQueue {
-            messages: self.messages.iter().map(Queued::shown).collect(),
-            paused: self.paused(),
-        })
+        if !std::mem::take(&mut self.changed) {
+            return None;
+        }
+        for message in &mut self.messages {
+            message.listed |= message.written && !matches!(message.images, Images::Reading);
+        }
+        let listed = self.messages.iter().filter(|message| message.listed);
+        let messages: Vec<_> = listed.map(Queued::shown).collect();
+        let paused = self.pause.filter(|_| !messages.is_empty());
+        Some(ChatQueue { messages, paused })
     }
 
-    /// The conversation it is shown with is another.
+    /// The conversation it is shown with is another, or a message is further on its way.
     pub(super) fn show_again(&mut self) {
         self.changed = true;
     }

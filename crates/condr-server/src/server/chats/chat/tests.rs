@@ -592,6 +592,72 @@ fn images_go_before_the_text_and_their_files_go_once_the_turn_has_ended() {
 }
 
 #[test]
+fn clients_never_see_a_message_wait_that_goes_at_once() {
+    let mut rig = Rig::running();
+    let [one, two] = [1, 2].map(MessageId::from_u128);
+    let send = |rig: &mut Rig, id| {
+        let parts = vec![MessagePart::Text("look".into()), image("up")];
+        rig.chat.send(id, parts, false, user()).unwrap();
+        // Its row is on its way to the store.
+        rig.chat.settle();
+    };
+    let written = |rig: &mut Rig, id| {
+        rig.chat.written(id, true);
+        rig.settle();
+    };
+    let read = |rig: &mut Rig, id| {
+        let read = vec![("image/png".to_owned(), "YWJj".to_owned())];
+        rig.chat.prepared(id, Ok(read));
+        rig.settle();
+    };
+    let waits = |rig: &Rig| {
+        let queue = rig.chat.talk.conversation.queue().messages.iter();
+        queue.map(|message| message.id).collect::<Vec<_>>()
+    };
+    let sent = |rig: &Rig, id| rig.chat.sent(id).map(Result::unwrap);
+    send(&mut rig, one);
+    assert_eq!((waits(&rig), sent(&rig, one)), (vec![], None));
+    written(&mut rig, one);
+    assert_eq!(rig.asked, [one]);
+    assert_eq!((waits(&rig), sent(&rig, one)), (vec![], None));
+    read(&mut rig, one);
+    assert_eq!(rig.given(), ["look"]);
+    let delivered = Some(ChatSent::Delivered);
+    assert_eq!((waits(&rig), sent(&rig, one)), (vec![], delivered));
+
+    // One that waits for the Turn is seen from then until it goes.
+    send(&mut rig, two);
+    assert_eq!((waits(&rig), sent(&rig, two)), (vec![], None));
+    written(&mut rig, two);
+    let queued = Some(ChatSent::Queued { ahead: 0 });
+    assert_eq!((waits(&rig), sent(&rig, two)), (vec![two], queued));
+    rig.begin(1);
+    rig.finish(1, "completed");
+    assert_eq!(rig.asked, [one, two]);
+    assert_eq!(waits(&rig), [two]);
+    read(&mut rig, two);
+    assert_eq!(rig.given(), ["look", "look"]);
+    assert_eq!(waits(&rig), []);
+}
+
+/// The Client that sent it shows it until then.
+#[test]
+fn an_update_follows_a_command_that_changes_nothing() {
+    let mut rig = Rig::running();
+    rig.send(1, "/effort high").unwrap();
+    let again = MessageId::from_u128(2);
+    let parts = vec![MessagePart::Text("/effort high".into())];
+    rig.chat.send(again, parts, false, user()).unwrap();
+    rig.chat.settle();
+    let before = rig.chat.talk.conversation.position();
+    assert!(rig.chat.sent(again).is_none());
+    rig.chat.written(again, true);
+    rig.settle();
+    assert!(rig.chat.sent(again).is_some());
+    assert_ne!(rig.chat.talk.conversation.position(), before);
+}
+
+#[test]
 fn condrs_own_commands_never_reach_the_agent() {
     let mut rig = Rig::running();
     rig.send(1, "/model opus").unwrap();
