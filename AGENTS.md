@@ -81,6 +81,8 @@ cargo build            # build
 cargo run              # run
 cargo test             # all tests
 cargo test <name>      # one test
+# Every test in about a minute, each in a process of its own; a name at the end narrows it
+mise exec aqua:nextest-rs/nextest/cargo-nextest@0.9.154 -- cargo nextest run --workspace --features condr-gui/test-support,condr-server/fake-agent
 cargo clippy           # lint
 cargo fmt              # format
 script/isolated/isolated.sh start   # a Server and GUI from target/debug, apart from the ones in use; isolated.ps1 on Windows

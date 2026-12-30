@@ -3,7 +3,7 @@
 use super::*;
 
 /// Runs `test` with a Server for each Agent that is handed over.
-fn with_each(test: impl Fn(Server)) {
+fn with_each(test: impl Fn(Server) + Sync) {
     with_those(|chat| chat.hands_over, test);
 }
 
@@ -229,9 +229,8 @@ fn place(server: &Server, pane: PaneId) -> Value {
 
 #[test]
 fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
-    let hands_over = |agent: &AgentKind| agent.chat().is_some_and(|chat| chat.hands_over);
-    for agent_kind in AgentKind::ALL.into_iter().filter(hands_over) {
-        eprintln!("with {}", agent_kind.label());
+    let hands_over = |chat: &ChatSpec| chat.hands_over;
+    side_by_side(hands_over, |agent_kind| {
         // Each CLI has started a process of its own, in a session of its own.
         let server = Server::with(agent_kind, |command| {
             command.env("CONDR_FAKE_AGENT", "server");
@@ -291,7 +290,7 @@ fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
             _ => false,
         };
         assert!(known, "{senders:?}");
-    }
+    });
 }
 
 /// It is the Member it was, and hears its Team as any Chat hears a sender.
@@ -429,8 +428,8 @@ impl Broken {
         let cli = server.root.join("bin").join(server.agent.spec().executable);
         let real = std::fs::read_link(&cli).unwrap();
         std::fs::remove_file(&cli).unwrap();
-        // Long enough to be seen in a terminal.
-        let script = "#!/bin/sh\n[ \"$1\" = --version ] && echo 9.9.9 && exit\necho 'no luck' >&2\nsleep 2\nexit 1\n";
+        // In a terminal, long enough to be seen there.
+        let script = "#!/bin/sh\n[ \"$1\" = --version ] && echo 9.9.9 && exit\necho 'no luck' >&2\n[ -t 0 ] && sleep 1\nexit 1\n";
         std::fs::write(&cli, script).unwrap();
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
         Self(cli, Some(real))

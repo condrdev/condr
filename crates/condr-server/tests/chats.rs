@@ -70,7 +70,7 @@ fn lists(agent: AgentKind) -> bool {
 }
 
 /// Runs `test` with a Server for each Agent.
-fn with_each(test: impl Fn(Server)) {
+fn with_each(test: impl Fn(Server) + Sync) {
     with_those(|_| true, test);
 }
 
@@ -81,15 +81,23 @@ fn is_recorded(agent: AgentKind) -> bool {
 }
 
 /// Runs `test` with a Server for each Agent whose Chat is one of `those`.
-fn with_those(those: impl Fn(&ChatSpec) -> bool, test: impl Fn(Server)) {
-    for agent in AgentKind::ALL
-        .into_iter()
-        .filter(|agent| is_recorded(*agent))
-    {
-        if agent.chat().is_some_and(&those) {
-            eprintln!("with {}", agent.label());
-            test(Server::with(agent, |_| {}));
-        }
+fn with_those(those: impl Fn(&ChatSpec) -> bool, test: impl Fn(Server) + Sync) {
+    side_by_side(those, |agent| test(Server::with(agent, |_| {})));
+}
+
+/// Runs `test` for each Agent whose Chat is one of `those`, a few at once, since it mostly waits.
+fn side_by_side(those: impl Fn(&ChatSpec) -> bool, test: impl Fn(AgentKind) + Sync) {
+    let is_one = |agent: &AgentKind| is_recorded(*agent) && agent.chat().is_some_and(&those);
+    let agents: Vec<_> = AgentKind::ALL.into_iter().filter(is_one).collect();
+    let test = &test;
+    for some in agents.chunks(4) {
+        thread::scope(|scope| {
+            for &agent in some {
+                // A test that fails says in which thread.
+                let thread = thread::Builder::new().name(agent.label().into());
+                thread.spawn_scoped(scope, move || test(agent)).unwrap();
+            }
+        });
     }
 }
 

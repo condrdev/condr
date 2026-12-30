@@ -76,6 +76,8 @@ fn terminal_frames_leave_the_sidebar_alone() {
     cx.update(gpui_kit::init);
     let (view, window, _server) = connected_condr(&mut cx);
     let pane_id = workspace_with_a_pane(window, &view);
+    // The new shell still has a title and a folder to tell.
+    let _sent = capture_outgoing(window, &view);
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
 
@@ -119,6 +121,8 @@ fn a_working_agents_fade_renders_no_view_again() {
             detail: None,
         }),
     );
+    // The new shell still has a title and a folder to tell.
+    let _sent = capture_outgoing(window, &view);
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
 
@@ -182,6 +186,8 @@ fn a_terminal_frame_leaves_the_pane_beside_it_alone() {
         })
     }));
     let second = second.unwrap();
+    // The new shell still has a title and a folder to tell.
+    let _sent = capture_outgoing(window, &view);
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
 
@@ -324,6 +330,8 @@ fn terminal_frames_leave_the_right_sidebar_alone() {
     let pane_id = workspace_with_a_pane(window, &view);
     window.update(|_, cx| view.update(cx, |this, cx| this.toggle_right_sidebar(cx)));
     settle_sidebars(window, &view);
+    // The new shell still has a title and a folder to tell.
+    let _sent = capture_outgoing(window, &view);
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
 

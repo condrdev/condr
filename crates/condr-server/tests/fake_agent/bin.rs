@@ -307,8 +307,10 @@ fn main() {
     #[cfg(windows)]
     if std::env::current_exe().is_ok_and(|own| own.with_extension("broken").exists()) {
         eprintln!("no luck");
-        // Long enough to be seen in a terminal.
-        std::thread::sleep(Duration::from_secs(2));
+        if in_terminal {
+            // Long enough to be seen there.
+            std::thread::sleep(Duration::from_secs(2));
+        }
         leave(1);
     }
     if is("refuse") {
