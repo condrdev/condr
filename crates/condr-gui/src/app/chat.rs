@@ -23,6 +23,7 @@ mod steps;
 mod texts;
 mod view;
 
+pub(super) use self::composer::DefaultSend;
 use self::composer::Picture;
 pub(super) use self::device::{BY, DeviceChats};
 use self::texts::Places;
@@ -45,6 +46,12 @@ pub(super) struct ChatsState {
 }
 
 impl Condr {
+    pub(super) fn set_default_send(&mut self, send: DefaultSend, cx: &mut Context<Self>) {
+        self.default_send = send;
+        self.save_default_send(cx);
+        cx.notify();
+    }
+
     pub(super) fn chat_view(&self, key: ConnectionKey, pane: PaneId) -> Option<&Entity<ChatView>> {
         self.chats.views.get(&(key, pane))
     }
@@ -77,6 +84,7 @@ impl Condr {
             started: connection.chat_begun(pane_id, chat),
             connected: connection.status == ConnectionStatus::Connected,
             fonts: self.fonts.clone(),
+            default_send: self.default_send,
         })
     }
 

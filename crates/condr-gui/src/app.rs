@@ -116,6 +116,7 @@ fn viewer_is(session: Option<&Session>, pane_id: PaneId, kind: ViewerKind) -> bo
 }
 use crate::fonts::{ByUse, FontUse};
 use crate::widgets::dialogs::ModalDialogs as _;
+use chat::DefaultSend;
 use condr_client::{DeviceKey, TcpEndpoint};
 use condr_host::{ClientConnection, ConnectionCancellation, Endpoint};
 use connection::*;
@@ -424,6 +425,8 @@ pub(crate) struct Condr {
     copy_on_select: bool,
     /// What `+` and a new Workspace's first Pane open as (ADR 0115).
     new_tab_opens: OpensAs,
+    /// What Enter does in a Chat whose Agent works (ADR 0115).
+    default_send: DefaultSend,
     /// `[client] language`, `None` following the system (ADR 0066).
     language: Option<String>,
     /// Each mode's terminal colour scheme, empty for its default (ADR 0062).
@@ -548,6 +551,7 @@ impl Condr {
             option_as_meta,
             copy_on_select,
             new_tab_opens,
+            default_send,
             language,
         } = config;
         let mut connections = vec![connection];
@@ -689,6 +693,7 @@ impl Condr {
             option_as_meta,
             copy_on_select,
             new_tab_opens,
+            default_send,
             language,
             dark_color_scheme,
             light_color_scheme,

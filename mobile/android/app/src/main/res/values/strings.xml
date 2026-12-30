@@ -318,6 +318,7 @@
     <string name="model_takes_no_images">This model takes no images</string>
     <string name="how_can_i_help">How can I help you?</string>
     <string name="queue_message">Queue a message</string>
+    <string name="steer_agent">Steer the agent</string>
     <string name="interrupt">Interrupt</string>
     <string name="add">Add</string>
     <string name="commands_and_skills">Commands and Skills</string>
@@ -451,6 +452,9 @@
     <string name="columns">About %1$d columns in portrait</string>
     <string name="language">Language</string>
     <string name="language_system">System</string>
+    <string name="default_send">Default send</string>
+    <string name="send_steers">While the agent works, Send steers the current turn. Touch and hold it to queue.</string>
+    <string name="send_queues">While the agent works, Send queues. Touch and hold it to steer the current turn.</string>
     <string name="security">Security</string>
     <string name="biometrics">biometrics</string>
     <string name="screen_lock">screen lock</string>

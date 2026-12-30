@@ -81,6 +81,20 @@ class OpenChatTest {
     assertEquals(listOf("offline"), reports)
   }
 
+  @Test
+  fun aSteeredMessageIsShownAsWaitingOnlyWhereTheTurnTakesNone() {
+    val chat = open()
+    library.says(NOTHING_NEW.copy(now = now().copy(running = true)))
+    settle()
+    chat.send(steer = true)
+    library.says(NOTHING_NEW.copy(now = now().copy(running = true, steers = true)))
+    chat.changed()
+    settle()
+    chat.writing.set("again")
+    chat.send(steer = true)
+    assertEquals(listOf(true, false), writing.sending.map { it.queues })
+  }
+
   /** The app may end at any time, and what is kept is all that is left then. */
   @Test
   fun aMessageOnItsWayIsKeptAndShown() {

@@ -76,6 +76,7 @@ import dev.condr.companion.model.Edit
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.completing
 import dev.condr.companion.model.fileName
+import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.agents.AgentMarks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -143,8 +144,14 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
                 Box(Modifier.padding(vertical = 14.dp)) {
                   if (writing.typed.text.isEmpty()) {
                     Text(
-                      if (running) stringResource(R.string.queue_message)
-                      else stringResource(R.string.how_can_i_help),
+                      stringResource(
+                        when {
+                          !running -> R.string.how_can_i_help
+                          now?.steers == true && LocalStores.current.preferences.steers ->
+                            R.string.steer_agent
+                          else -> R.string.queue_message
+                        },
+                      ),
                       style = MaterialTheme.typography.bodyLarge,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                       maxLines = 1,
@@ -330,7 +337,10 @@ private fun RunsWithButton(chat: OpenChat, agent: AgentView?, open: () -> Unit) 
   }
 }
 
-/** Sends; interrupts while the Agent works and nothing is written; a long press offers to steer. */
+/**
+ * Sends, into the Turn under way or not as Settings has it; interrupts while the Agent works and
+ * nothing is written; a long press offers both ways to send.
+ */
 @Composable
 private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith?) -> Unit) {
   val haptics = LocalHapticFeedback.current
@@ -345,6 +355,7 @@ private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith?) -
   var sentAt by remember { mutableLongStateOf(0) }
   val label = stringResource(if (interrupts) R.string.interrupt else R.string.send)
   val steers = sends && now.steers && !editing
+  val steersFirst = LocalStores.current.preferences.steers
 
   fun send(steer: Boolean) {
     menu = false
@@ -375,7 +386,7 @@ private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith?) -
         onClick = {
           // The second tap of a double tap on Send lands on Stop, or on what was put aside.
           if (SystemClock.uptimeMillis() - sentAt > SETTLES) {
-            if (interrupts) chat.interrupt() else send(steer = false)
+            if (interrupts) chat.interrupt() else send(steersFirst)
           }
         },
       )

@@ -75,6 +75,23 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Default Send", selection: $preferences.steers) {
+                        Text("Steer").tag(true)
+                        Text("Queue").tag(false)
+                    }
+                } header: {
+                    Text("Chat")
+                } footer: {
+                    preferences.steers
+                        ? Text(
+                            "While the agent works, Send steers the current turn. Touch and hold it to queue."
+                        )
+                        : Text(
+                            "While the agent works, Send queues. Touch and hold it to steer the current turn."
+                        )
+                }
+
+                Section {
                     Toggle(
                         "Lock with \(lock.method)",
                         isOn: Binding(

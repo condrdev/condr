@@ -19,7 +19,7 @@ pub(super) struct Queued {
     /// Its place in line, which it keeps when it comes back.
     pub(super) position: i64,
     pub(super) command: Option<Command>,
-    /// Into the Turn under way.
+    /// Into the Turn under way, or the one that is about to begin.
     pub(super) steer: bool,
     /// Its row is in the store.
     pub(super) written: bool,
@@ -158,15 +158,17 @@ impl Queue {
 
     /// The next to go once the store has it: a steered one, which no pause holds, if the
     /// Turn under way `can_steer`, else the first.
-    pub(super) fn next(&mut self, can_steer: bool) -> Option<&Queued> {
-        if let Some(index) = self.messages.iter().position(|m| m.steer && m.written) {
-            if can_steer {
-                return self.messages.get(index);
-            }
-            // Into that Turn or none.
-            self.messages[index].steer = false;
+    pub(super) fn next(&self, can_steer: bool) -> Option<&Queued> {
+        let mut messages = self.messages.iter();
+        let steered = messages.find(|m| can_steer && m.steer && m.written);
+        steered.or_else(|| self.messages.front().filter(|_| self.is_due()))
+    }
+
+    /// The Turn that messages were to join takes none, and a later one is not it.
+    pub(super) fn steer_none(&mut self) {
+        for message in &mut self.messages {
+            message.steer = false;
         }
-        self.is_due().then(|| &self.messages[0])
     }
 
     /// Whether the first waits for nothing but the Agent.
@@ -197,6 +199,7 @@ impl Queue {
     }
 
     pub(super) fn pause(&mut self, reason: PauseReason) {
+        self.steer_none();
         self.pause = Some(reason);
         self.changed = true;
     }
@@ -278,7 +281,7 @@ mod tests {
         ids.map(|id| u128::from_be_bytes(*id.as_bytes())).collect()
     }
 
-    fn next(queue: &mut Queue, can_steer: bool) -> Option<MessageId> {
+    fn next(queue: &Queue, can_steer: bool) -> Option<MessageId> {
         queue.next(can_steer).map(|queued| queued.id)
     }
 
@@ -325,14 +328,14 @@ mod tests {
         let mut queue = of([1, 2]);
         let first = MessageId::from_u128(1);
         queue.get_mut(first).unwrap().written = false;
-        assert_eq!(next(&mut queue, false), None, "nothing passes it");
+        assert_eq!(next(&queue, false), None, "nothing passes it");
         queue.get_mut(first).unwrap().written = true;
-        assert_eq!(next(&mut queue, false), Some(first));
+        assert_eq!(next(&queue, false), Some(first));
         queue.pause(PauseReason::Interrupted);
-        assert_eq!(next(&mut queue, false), None);
+        assert_eq!(next(&queue, false), None);
         // A new message lets it run, from its front.
         queue.add(message(3), Place::Last).unwrap();
-        assert_eq!(next(&mut queue, false), Some(first));
+        assert_eq!(next(&queue, false), Some(first));
     }
 
     #[test]
@@ -341,10 +344,14 @@ mod tests {
         queue.pause(PauseReason::Interrupted);
         let second = MessageId::from_u128(2);
         queue.get_mut(second).unwrap().steer = true;
-        assert_eq!(next(&mut queue, true), Some(second));
-        // That Turn is over, and a later one is not it.
-        assert_eq!(next(&mut queue, false), None);
-        assert_eq!(next(&mut queue, true), None);
+        assert_eq!(next(&queue, false), None, "it waits for one that takes it");
+        assert_eq!(next(&queue, true), Some(second));
+        queue.steer_none();
+        assert_eq!(next(&queue, true), None);
+        // What stops the Turn stops what was to join it.
+        queue.get_mut(second).unwrap().steer = true;
+        queue.pause(PauseReason::Interrupted);
+        assert_eq!(next(&queue, true), None);
     }
 
     #[test]

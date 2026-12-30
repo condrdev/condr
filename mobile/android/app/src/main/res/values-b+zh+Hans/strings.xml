@@ -294,6 +294,7 @@
     <string name="model_takes_no_images">这个模型不支持图片</string>
     <string name="how_can_i_help">有什么可以帮助你？</string>
     <string name="queue_message">排队一条消息</string>
+    <string name="steer_agent">插话</string>
     <string name="interrupt">中断</string>
     <string name="add">添加</string>
     <string name="commands_and_skills">命令和 Skill</string>
@@ -417,6 +418,9 @@
     <string name="columns">竖屏约 %1$d 列</string>
     <string name="language">语言</string>
     <string name="language_system">跟随系统</string>
+    <string name="default_send">默认发送</string>
+    <string name="send_steers">Agent 工作时，发送会在当前这一轮插话。长按可改为排队。</string>
+    <string name="send_queues">Agent 工作时，发送会排队。长按可改为在当前这一轮插话。</string>
     <string name="security">安全</string>
     <string name="biometrics">生物识别</string>
     <string name="screen_lock">屏幕锁定</string>

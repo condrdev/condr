@@ -23,9 +23,12 @@ impl ChatModel {
             .is_none_or(|problem| problem.kind.can_write())
     }
 
-    /// Whether a message can join the Turn under way. A command never does.
+    /// Whether a message can join the Turn under way, or the one its Agent is about to begin.
+    /// A command never does.
     pub fn steers(&self) -> bool {
-        self.state.turn.is_some() && self.offer.abilities.steer
+        // With neither a Turn nor a subagent at work, a message is on its way to the Agent.
+        let begins = self.state.working && self.state.subagents.is_empty();
+        self.offer.abilities.steer && (self.state.turn.is_some() || begins)
     }
 
     /// Whether a Request holds the Agent up until it is answered, as far as this build knows.

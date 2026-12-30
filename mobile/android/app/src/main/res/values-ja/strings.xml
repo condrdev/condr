@@ -294,6 +294,7 @@
     <string name="model_takes_no_images">このモデルは画像に対応していません</string>
     <string name="how_can_i_help">何をお手伝いしましょうか？</string>
     <string name="queue_message">メッセージをキューに追加</string>
+    <string name="steer_agent">Agentに割り込む</string>
     <string name="interrupt">中断</string>
     <string name="add">追加</string>
     <string name="commands_and_skills">コマンドとSkill</string>
@@ -417,6 +418,9 @@
     <string name="columns">縦向きで約%1$d列</string>
     <string name="language">言語</string>
     <string name="language_system">システム</string>
+    <string name="default_send">デフォルトの送信方法</string>
+    <string name="send_steers">Agentの作業中、送信は現在のターンに割り込みます。長押しするとキューに追加できます。</string>
+    <string name="send_queues">Agentの作業中、送信はキューに追加します。長押しすると現在のターンに割り込めます。</string>
     <string name="security">セキュリティ</string>
     <string name="biometrics">生体認証</string>
     <string name="screen_lock">画面ロック</string>

@@ -818,6 +818,11 @@ chat:
       zh-CN: 有什么可以帮助你？
       zh-TW: 有什麼可以幫助你？
       ja: 何をお手伝いしましょうか？
+    steer:
+      en: Steer the agent
+      zh-CN: 插话
+      zh-TW: 插話
+      ja: Agentに割り込む
     queue:
       en: Queue a message
       zh-CN: 排队一条消息

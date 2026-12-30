@@ -2,7 +2,8 @@ use super::*;
 use condr_core::chat::{
     ChatAbilities, ChatPhase, ChatProblem, ChatProblemKind, Editing, EntryContent, EntryStatus,
     Marker, MarkerKind, MessageId, MessagePart, Origin, PauseReason, QueuedMessage, RequestKind,
-    RequestState, Sender, ToolCall, ToolCategory, ToolDiff, TurnOutcome, UserMessage,
+    RequestState, RunningSubagent, Sender, ToolCall, ToolCategory, ToolDiff, TurnOutcome,
+    UserMessage,
 };
 use condr_core::protocol::encode_chat_request;
 use condr_core::{GitChangeStatus, GitDiffStat};
@@ -476,6 +477,17 @@ fn a_message_joins_a_turn_under_way_where_its_agent_lets_it() {
         model.offer.abilities.steer = steer;
         assert_eq!(model.steers(), steers);
     }
+    // Or the one about to begin, which work that outlasts a Turn is not.
+    let mut model = ChatModel::default();
+    model.offer.abilities.steer = true;
+    model.state.working = true;
+    assert!(model.steers());
+    let title = String::new();
+    model.state.subagents = vec![RunningSubagent {
+        entry: EntryId::new("s"),
+        title,
+    }];
+    assert!(!model.steers());
 }
 
 #[test]

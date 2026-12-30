@@ -9189,6 +9189,94 @@
           }
         }
       }
+    },
+    "Steer the agent" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agentに割り込む"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插話"
+          }
+        }
+      }
+    },
+    "Default Send" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルトの送信方法"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认发送"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設傳送"
+          }
+        }
+      }
+    },
+    "While the agent works, Send steers the current turn. Touch and hold it to queue." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agentの作業中、送信は現在のターンに割り込みます。長押しするとキューに追加できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 工作时，发送会在当前这一轮插话。长按可改为排队。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 工作時，傳送會在目前這一輪插話。長按可改為排入佇列。"
+          }
+        }
+      }
+    },
+    "While the agent works, Send queues. Touch and hold it to steer the current turn." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agentの作業中、送信はキューに追加します。長押しすると現在のターンに割り込めます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 工作时，发送会排队。长按可改为在当前这一轮插话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 工作時，傳送會排入佇列。長按可改為在目前這一輪插話。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

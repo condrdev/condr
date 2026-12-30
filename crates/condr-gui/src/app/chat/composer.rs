@@ -1,7 +1,8 @@
 //! What is written to a Chat (ADR 0115): a text that grows, with files and `@` references as
-//! pieces in it, images above it and a row of buttons below. Enter queues and Cmd/Ctrl+Enter steers, the
-//! button interrupts while a Turn runs, and while a permission request or a plan waits what
-//! is sent answers that. Sending takes only what was sent.
+//! pieces in it, images above it and a row of buttons below. While a Turn runs Enter steers and
+//! Cmd/Ctrl+Enter queues, or the other way round, and the button interrupts until something is
+//! written; while a permission request or a plan waits what is sent answers that. Sending takes
+//! only what was sent.
 
 use super::back::Edit;
 use super::completion::Completion;
@@ -25,6 +26,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -38,6 +40,40 @@ const MIN_LINES: usize = 2;
 const MAX_LINES: usize = 12;
 /// A file past this is not read to see whether it is an image that can be sent.
 const MAX_READ_BYTES: u64 = 128 * 1024 * 1024;
+
+/// What Enter does with a message while the Agent works; Cmd/Ctrl+Enter does the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) enum DefaultSend {
+    #[default]
+    Steer,
+    Queue,
+}
+
+impl DefaultSend {
+    pub(in crate::app) const ALL: [Self; 2] = [Self::Steer, Self::Queue];
+
+    /// As `[client] default_send` writes it.
+    pub(in crate::app) fn as_str(self) -> &'static str {
+        match self {
+            Self::Steer => "steer",
+            Self::Queue => "queue",
+        }
+    }
+
+    pub(in crate::app) fn from_str(value: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|send| send.as_str() == value)
+            .unwrap_or_default()
+    }
+
+    pub(in crate::app) fn label(self) -> Cow<'static, str> {
+        match self {
+            Self::Steer => t!("settings.default_send.steer"),
+            Self::Queue => t!("settings.default_send.queue"),
+        }
+    }
+}
 
 pub(super) struct Composer {
     pub(super) input: Entity<TextareaState>,
@@ -412,6 +448,9 @@ impl ChatView {
         let placeholder: SharedString = match refused.filter(|_| self.composer.edit.is_none()) {
             Some((_, RequestKind::PlanReview { .. })) => t!("chat.composer.plan"),
             Some(_) => t!("chat.composer.deny", agent = agent),
+            None if self.model.steers() && self.facts.default_send == DefaultSend::Steer => {
+                t!("chat.composer.steer")
+            }
             None if self.model.state().working => t!("chat.composer.queue"),
             None => t!("chat.composer.message"),
         }
@@ -451,8 +490,9 @@ impl ChatView {
     }
 
     /// Sends what is written: as the answer to a permission request or a plan that waits,
-    /// else as a message, which steers the Turn under way when asked and possible.
-    pub(super) fn submit(&mut self, steer: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// else as a message, which joins the Turn under way or queues as Settings has it, or with
+    /// `other` the other way.
+    pub(super) fn submit(&mut self, other: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_send(cx) {
             return;
         }
@@ -480,8 +520,9 @@ impl ChatView {
             }
             return;
         }
-        let steer = steer && self.model.steers() && !self.is_command(&text);
-        self.send(parts, steer, cx);
+        // The Server queues what has no Turn to join.
+        let steer = (self.facts.default_send == DefaultSend::Steer) != other;
+        self.send(parts, steer && !self.is_command(&text), cx);
     }
 
     fn interrupt(&mut self, cx: &mut Context<Self>) {
@@ -873,7 +914,8 @@ impl ChatView {
         let theme = cx.theme();
         let view = cx.weak_entity();
         // What the Agent is at goes on until the edited message is sent.
-        let button = if running && self.composer.edit.is_none() {
+        let interrupts = running && self.composer.edit.is_none() && self.composer.is_empty(cx);
+        let button = if interrupts {
             Button::new("chat-interrupt")
                 .debug_selector(|| "chat-interrupt".into())
                 .child(div().size(rems(0.625)).rounded(px(2.)).bg(theme.foreground))

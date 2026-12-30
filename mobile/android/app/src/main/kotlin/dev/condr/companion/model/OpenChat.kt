@@ -192,7 +192,8 @@ class OpenChat(
   private fun send(parts: List<ChatPart>, steer: Boolean) {
     if (parts.isEmpty()) return
     val waits = now?.running == true || queue?.messages?.isNotEmpty() == true
-    val message = writing.sends(parts, queues = waits && !steer)
+    // The Server queues what has no Turn to join.
+    val message = writing.sends(parts, queues = waits && !(steer && now?.steers == true))
     sendings += 1
     moving {
       try {

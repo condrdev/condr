@@ -1203,6 +1203,7 @@ impl Chat {
     }
 
     fn turn_over(&mut self, outcome: TurnOutcome, detail: Option<String>) {
+        self.queue.steer_none();
         // The Turn had them, or the adapter said that it did not.
         let (had, sent): (Vec<_>, Vec<_>) = std::mem::take(&mut self.sent)
             .into_iter()
@@ -1848,7 +1849,7 @@ impl Chat {
             _ => Place::Last,
         };
         let message = Queued {
-            steer: steer && command.is_none(),
+            steer: steer && command.is_none() && self.has_turn_ahead(),
             replaces,
             ..Queued::new(id, sender, parts, command, self.now.clock)
         };
@@ -1999,19 +2000,31 @@ impl Chat {
         Ok(message.parts)
     }
 
-    /// Sends a queued message into the Turn under way.
+    /// Sends a queued message into the Turn under way, or the one about to begin.
     pub(super) fn steer(&mut self, id: MessageId) -> Result<(), Failure> {
         let can_steer = self.can_steer();
+        // The Agent has not begun on the message before it, whose Turn it then joins.
+        let begins = self.talk.turn.is_none()
+            && !self.sent.is_empty()
+            && self.interrupted.is_none()
+            && self.talk.conversation.offer().abilities.steer;
         let message = self.queue.get_mut(id).ok_or_else(not_queued)?;
         let refuse = |reason: &str| Err(Failure::new(kind::CANNOT_STEER, reason));
         if message.command.is_some() || message.replaces.is_some() {
             return refuse("a command, or what takes another's place, does not join a Turn");
         }
-        if !can_steer {
+        if !can_steer && !begins {
             return refuse("no Turn is under way that a message can join");
         }
         message.steer = true;
         Ok(())
+    }
+
+    /// Whether a message sent now has a Turn to join: the one under way, or the one that what
+    /// is before it is about to begin; none that is being stopped.
+    fn has_turn_ahead(&self) -> bool {
+        let waits = self.queued() > 0 && !self.queue.is_paused();
+        self.interrupted.is_none() && (self.talk.turn.is_some() || !self.sent.is_empty() || waits)
     }
 
     fn can_steer(&self) -> bool {
@@ -2492,9 +2505,12 @@ impl Chat {
     fn due(&mut self) -> Option<MessageId> {
         loop {
             let can_steer = self.can_steer();
+            if !can_steer && self.talk.turn.is_some() {
+                self.queue.steer_none();
+            }
             let next = self.queue.next(can_steer)?;
             let id = next.id;
-            if next.steer {
+            if can_steer && next.steer {
                 return Some(id);
             }
             let own = next.command.clone().filter(|c| *c != Command::Agent);

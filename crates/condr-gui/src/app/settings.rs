@@ -844,7 +844,7 @@ impl SettingsView {
                 &self.code_theme,
                 cx,
             ),
-            SettingsPageId::TerminalAndChat => terminal_and_chat_page(&self.owner),
+            SettingsPageId::TerminalAndChat => terminal_and_chat_page(&self.owner, cx),
             SettingsPageId::Sidebar => sidebar_page(&self.owner),
             SettingsPageId::ExternalApps => external_apps_page(&self.owner, settings, cx),
             SettingsPageId::Notifications => notifications_page(&self.owner),

@@ -115,8 +115,9 @@ struct ChatComposer: View {
     }
 
     private var prompt: LocalizedStringKey {
-        room.queuesMessages && writer.editing == nil
-            ? "Queue a message" : "How can I help you?"
+        guard room.queuesMessages, writer.editing == nil else { return "How can I help you?" }
+        return preferences.steers && room.now?.steers == true
+            ? "Steer the agent" : "Queue a message"
     }
 
     private var settings: some View {
@@ -168,7 +169,7 @@ struct ChatComposer: View {
             .accessibilityIdentifier("interrupt")
         } else if room.now?.steers == true, writer.isReady, !editing {
             Menu {
-                Button("Queue", systemImage: "clock") { submit() }
+                Button("Queue", systemImage: "clock") { submit(steer: false) }
                 Button("Steer", systemImage: "bolt") { submit(steer: true) }
             } label: {
                 SendMark(symbol: "arrow.up", ready: true)
@@ -192,12 +193,13 @@ struct ChatComposer: View {
         }
     }
 
-    private func submit(steer: Bool = false) {
+    /// Sends what is written, into the Turn under way or not; as Settings has it without a word.
+    private func submit(steer: Bool? = nil) {
         if writer.opensMenu() { return openAgent() }
         // The first message fixes the Agent, which a new Chat gets from now on.
         if room.now?.empty == true { preferences.lastAgent = agent.kind }
         sends += 1
-        writer.send(steer: steer)
+        writer.send(steer: steer ?? preferences.steers)
     }
 
     private func openAgent() {

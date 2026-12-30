@@ -1080,7 +1080,7 @@ fn text_typed_after_sending_is_kept() {
     show(window, &view, pane, &sample);
 
     window.simulate_input("one");
-    window.simulate_keystrokes("enter");
+    window.simulate_keystrokes(&format!("{SECONDARY}-enter"));
     window.simulate_input("two");
     let sent: Vec<_> = asked(&received)
         .into_iter()
@@ -1103,7 +1103,7 @@ fn text_typed_after_sending_is_kept() {
     assert_eq!(written(window, &view, pane), text("one\ntwo"));
 
     // Steered into the Turn under way.
-    window.simulate_keystrokes(&format!("{SECONDARY}-enter"));
+    window.simulate_keystrokes("enter");
     assert!(matches!(
         &asked(&received)[..],
         [ChatRequest::SendChatMessage(message)] if message.steer
@@ -1121,6 +1121,50 @@ fn text_typed_after_sending_is_kept() {
         asked(&received)[..],
         [ChatRequest::InterruptChat(_)]
     ));
+}
+
+/// Enter steers or queues as Settings has it, and Cmd/Ctrl+Enter does the other; the button
+/// does what Enter does once something is written. A command always queues.
+#[test]
+fn enter_does_with_a_message_what_settings_say() {
+    use crate::app::chat::DefaultSend;
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    sample.user("Go on");
+    show(window, &view, pane, &sample);
+    let steered = || match &asked(&received)[..] {
+        [ChatRequest::SendChatMessage(message)] => message.steer,
+        other => panic!("one message is sent: {other:?}"),
+    };
+    let other = format!("{SECONDARY}-enter");
+    for (default, steers) in [(DefaultSend::Steer, true), (DefaultSend::Queue, false)] {
+        window.update(|_, cx| view.update(cx, |this, cx| this.set_default_send(default, cx)));
+        window.run_until_parked();
+        window.simulate_input("one");
+        window.simulate_keystrokes("enter");
+        assert_eq!(steered(), steers, "{default:?}");
+        window.simulate_input("two");
+        window.simulate_keystrokes(&other);
+        assert_eq!(steered(), !steers, "{default:?}");
+        window.simulate_input("three");
+        draw(window);
+        assert!(!shows(window, "chat-interrupt"));
+        click(window, "chat-send");
+        assert_eq!(steered(), steers, "{default:?}");
+        draw(window);
+        assert!(shows(window, "chat-interrupt"), "nothing is written");
+    }
+    for keys in ["enter", &other] {
+        window.simulate_input("/compact ");
+        window.simulate_keystrokes(keys);
+        assert!(!steered(), "a command queues");
+    }
 }
 
 /// A message can be stopped before its Agent began on it, which may be never.

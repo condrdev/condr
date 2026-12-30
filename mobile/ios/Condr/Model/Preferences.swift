@@ -31,6 +31,11 @@ final class Preferences {
         didSet { defaults.set(opensChat, forKey: Keys.opensChat) }
     }
 
+    /// Whether Send steers while a Chat's Agent works, rather than queue (ADR 0115).
+    var steers: Bool {
+        didSet { defaults.set(steers, forKey: Keys.steers) }
+    }
+
     private let defaults: UserDefaults
 
     private enum Keys {
@@ -38,6 +43,7 @@ final class Preferences {
         static let phoneName = "phone.name"
         static let lastAgent = "agent.last"
         static let opensChat = "agent.opensChat"
+        static let steers = "chat.steers"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -46,5 +52,6 @@ final class Preferences {
         phoneName = defaults.string(forKey: Keys.phoneName) ?? "iPhone"
         lastAgent = defaults.string(forKey: Keys.lastAgent)
         opensChat = defaults.object(forKey: Keys.opensChat) as? Bool ?? true
+        steers = defaults.object(forKey: Keys.steers) as? Bool ?? true
     }
 }

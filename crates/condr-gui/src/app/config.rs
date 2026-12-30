@@ -14,8 +14,8 @@ use condr_host::{SavedServer, load_saved_servers, save_saved_servers};
 use super::open_in::{CustomEditor, FileManager};
 use super::syntax::CodeTheme;
 use super::{
-    Appearance, Condr, Endpoint, FontSetting, Fonts, OpensAs, OptionAsMeta, SidebarEntries,
-    UpdateChannel,
+    Appearance, Condr, DefaultSend, Endpoint, FontSetting, Fonts, OpensAs, OptionAsMeta,
+    SidebarEntries, UpdateChannel,
 };
 use crate::fonts::FontUse;
 use std::collections::BTreeMap;
@@ -35,6 +35,8 @@ const AUTO_CHECK_KEY: &str = "auto_check";
 const CHANNEL_KEY: &str = "channel";
 /// `[client] new_tab_opens`: a terminal or a Chat (ADR 0115).
 const NEW_TAB_OPENS_KEY: &str = "new_tab_opens";
+/// `[client] default_send`: whether Enter steers or queues while a Chat's Agent works (ADR 0115).
+const DEFAULT_SEND_KEY: &str = "default_send";
 /// `[client] editor`: the "Open in" target used last, and so the default for a project
 /// without its own choice.
 const EDITOR_KEY: &str = "editor";
@@ -100,6 +102,7 @@ pub(super) struct LoadedConfig {
     pub option_as_meta: OptionAsMeta,
     pub copy_on_select: bool,
     pub new_tab_opens: OpensAs,
+    pub default_send: DefaultSend,
 }
 
 impl LoadedConfig {
@@ -301,6 +304,10 @@ impl LoadedConfig {
             new_tab_opens: value(NEW_TAB_OPENS_KEY)
                 .and_then(toml::Value::as_str)
                 .map(OpensAs::from_str)
+                .unwrap_or_default(),
+            default_send: value(DEFAULT_SEND_KEY)
+                .and_then(toml::Value::as_str)
+                .map(DefaultSend::from_str)
                 .unwrap_or_default(),
             default_editor: nonempty_string(value(EDITOR_KEY)).map(str::to_owned),
             custom_editors,
@@ -563,6 +570,13 @@ impl Condr {
         let opens = self.new_tab_opens;
         self.save_config(cx, move |path| {
             write_client_value(path, NEW_TAB_OPENS_KEY, toml_edit::value(opens.as_str()))
+        });
+    }
+
+    pub(super) fn save_default_send(&mut self, cx: &mut Context<Self>) {
+        let send = self.default_send;
+        self.save_config(cx, move |path| {
+            write_client_value(path, DEFAULT_SEND_KEY, toml_edit::value(send.as_str()))
         });
     }
 
@@ -982,6 +996,26 @@ mod tests {
         };
         assert_eq!(write(OpensAs::Chat.as_str()), OpensAs::Chat);
         assert_eq!(write("a later build's"), OpensAs::Terminal);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn enter_steers_by_default_and_what_it_does_round_trips() {
+        let directory = std::env::temp_dir().join(format!(
+            "condr-client-default-send-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let path = directory.join("config.toml");
+        fs::create_dir_all(&directory).unwrap();
+
+        assert_eq!(read_config(&path).default_send, DefaultSend::Steer);
+        let write = |value: &str| {
+            write_client_value(&path, DEFAULT_SEND_KEY, toml_edit::value(value)).unwrap();
+            read_config(&path).default_send
+        };
+        assert_eq!(write(DefaultSend::Queue.as_str()), DefaultSend::Queue);
+        assert_eq!(write("a later build's"), DefaultSend::Steer);
         fs::remove_dir_all(directory).unwrap();
     }
 

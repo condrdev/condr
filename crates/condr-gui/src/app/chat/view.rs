@@ -3,7 +3,7 @@
 //! view of its own that Condr notifies only when something of this Chat changed, so its new
 //! text draws nothing else again, and nothing else draws it.
 
-use super::composer::Composer;
+use super::composer::{Composer, DefaultSend};
 use super::device::BY;
 use super::folds::Folds;
 use super::images::ChatImages;
@@ -59,6 +59,7 @@ pub(in crate::app) struct ChatFacts {
     pub(in crate::app) connected: bool,
     /// What its rows' heights go by.
     pub(in crate::app) fonts: Fonts,
+    pub(in crate::app) default_send: DefaultSend,
 }
 
 /// A message on its way.
@@ -484,7 +485,7 @@ impl ChatView {
             id: message.id,
             parts: message.parts.clone(),
             replaces: message.replaces.clone(),
-            queued: busy && !message.steer && message.replaces.is_none(),
+            queued: busy && !(message.steer && self.model.steers()) && message.replaces.is_none(),
             answered: false,
         });
         let key = self.key;

@@ -61,8 +61,8 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 
 在当前 Tab 的任意位置按 `Cmd + L`（macOS）或 `Ctrl + L`（Windows 与 Linux）即可跳到输入框。终端中的 `Ctrl + L` 仍用于清屏，详见 [Pane 布局与导航](/zh-cn/docs/reference/keybindings/#pane-布局与导航)。
 
-- **排队**：Agent 工作时，按 `Enter` 将消息排入下一轮，按 `Cmd + Enter`（macOS）或 `Ctrl + Enter`（Windows 与 Linux）将消息发送到当前这一轮。只有 Claude Code 与 Codex 能在一轮当中接收消息，其他 Agent 会将消息排入队列。排队的消息列在输入框上方，可 **立即发送**（Send now）或 **撤回**（Take back）。输入框为空时按 `↑` 撤回最后一条排队的消息，没有排队的消息时调出以前发送的内容。
-- **中断**：Agent 工作时，在输入框中按 `Esc`（与 CLI 自身的终端界面相同），或点击由发送按钮变成的 **中断**（Interrupt）。
+- **插话与排队**：Agent 工作时，按 `Enter` 在当前这一轮插话，Agent 在下一步读到消息；按 `Cmd + Enter`（macOS）或 `Ctrl + Enter`（Windows 与 Linux）则将消息排入下一轮。可在 **设置 › 终端与对话**（Settings › Terminal & Chat）的 **默认发送**（Default send）中对调。只有 Claude Code 与 Codex 能在一轮当中接收消息，其他 Agent 会将消息排入队列；命令始终排队。排队的消息列在输入框上方，可 **立即发送**（Send now）或 **撤回**（Take back）。输入框为空时按 `↑` 撤回最后一条排队的消息，没有排队的消息时调出以前发送的内容。
+- **中断**：Agent 工作时，在输入框中按 `Esc`（与 CLI 自身的终端界面相同），或在输入框为空时点击由发送按钮变成的 **中断**（Interrupt）。
 - **队列暂停**：中断、一轮失败或 Server 重启后，队列暂停，消息不会丢失。点击 **继续**（Continue）或发送新消息后恢复。
 - **命令**：输入 `/` 列出该 Agent 的命令与 Skill。`/clear` 在同一个 Pane 中开始新的会话，`/model` 打开模型列表，`/effort` 与 `/fast` 打开带思考强度滑块和开关的菜单。`/fast on` 与 `/effort ultracode` 不经菜单直接打开，后面加 `off` 则关闭。
 - **文件**：输入 `@` 引用 Workspace 中的文件或文件夹，不列出被 Git 忽略的文件。

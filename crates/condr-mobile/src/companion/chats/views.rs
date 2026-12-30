@@ -460,7 +460,8 @@ pub struct ChatNow {
     /// There is something to interrupt: a Turn, a message its Agent has not begun on, or a
     /// subagent that outlasts its Turn.
     pub working: bool,
-    /// Whether a message can join the Turn under way: not while a Request holds it.
+    /// Whether a message can join the Turn under way, or the one about to begin: not while a
+    /// Request holds it.
     pub steers: bool,
     /// Whether the conversation can go to a terminal now.
     pub hands_over: bool,

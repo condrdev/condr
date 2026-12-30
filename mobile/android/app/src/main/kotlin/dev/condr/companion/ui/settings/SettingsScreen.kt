@@ -160,6 +160,22 @@ fun SettingsScreen() {
       SectionHeader(stringResource(R.string.terminal))
       Group { TextSize(preferences) }
 
+      SectionHeader(stringResource(R.string.chat))
+      Group {
+        val steer = stringResource(R.string.steer)
+        val queue = stringResource(R.string.queue)
+        ChoiceRow(
+          stringResource(R.string.default_send),
+          if (preferences.steers) steer else queue,
+          listOf(true to steer, false to queue),
+        ) {
+          preferences.steers = it
+        }
+      }
+      Footer(
+        stringResource(if (preferences.steers) R.string.send_steers else R.string.send_queues),
+      )
+
       SectionHeader(stringResource(R.string.security))
       Group {
         Row(

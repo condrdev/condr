@@ -243,7 +243,8 @@ impl Chat {
     }
 
     /// Sends a message, which waits its turn while the Agent works, unless `steer` puts it
-    /// into the Turn under way. One sent past a Request that waits queues and refuses
+    /// into the Turn under way, or the one about to begin; the Server queues what can join
+    /// neither. One sent past a Request that waits queues and refuses
     /// nothing. If the connection ends before the answer it is sent once more after the
     /// phone has caught up, and the Server takes it once.
     pub fn send(&self, parts: Vec<ChatPart>, steer: bool) -> Result<ChatSent, MobileError> {

@@ -120,11 +120,14 @@ struct PreferencesTests {
         let preferences = Preferences(defaults: defaults)
         #expect(preferences.fontSize == 12.5)
         #expect(preferences.phoneName == "iPhone")
+        #expect(preferences.steers)
         preferences.fontSize = 14
         preferences.phoneName = "Rocky's iPhone"
+        preferences.steers = false
         let again = Preferences(defaults: defaults)
         #expect(again.fontSize == 14)
         #expect(again.phoneName == "Rocky's iPhone")
+        #expect(!again.steers)
     }
 }
 

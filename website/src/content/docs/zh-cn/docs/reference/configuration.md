@@ -21,7 +21,7 @@ Condr 的配置分为三个层级：
 | 页面 | 分区 | 内容 |
 | :--- | :--- | :--- |
 | **外观**（Appearance） | 应用 | 界面语言、主题（**跟随系统**、**浅色**、**深色**）、界面字体、终端和代码字体、深色与浅色模式各自的终端配色（界面颜色由此推导），以及 Preview Pane 与 Diff Pane 的语法高亮 |
-| **终端与对话**（Terminal & Chat） | 应用 | 新建 Tab 时打开终端还是对话，以及终端的 **选中即复制**（Copy on select）开关 |
+| **终端与对话**（Terminal & Chat） | 应用 | 新建 Tab 时打开终端还是对话、Agent 工作时在对话中按 `Enter` 的作用，以及终端的 **选中即复制**（Copy on select）开关 |
 | **侧边栏**（Sidebar） | 应用 | 左侧边栏顶部入口（搜索、Tasks、Experts、Forward Ports）的显示开关 |
 | **通知**（Notifications） | 应用 | 系统通知总开关与发送测试通知按钮 |
 | **快捷键**（Shortcuts） | 应用 | 修改或清除窗口快捷键，macOS 上配置 **将 Option 用作 Meta 键**（Option as Meta），并只读列出终端自身按键 |
@@ -77,6 +77,7 @@ fps_monitor = false
 | `keep_awake` | bool | `false` | 保持屏幕常亮并阻止系统因空闲休眠，对应侧边栏底部的图标 |
 | `keep_running_after_quit` | bool | `true` | 退出桌面应用后，本机 Server 及其终端与 Agent 继续运行；设为 `false` 时随退出一并停止 |
 | `new_tab_opens` | `terminal` / `chat` | `terminal` | **+**、其快捷键与新 Workspace 的首个 Pane 打开的内容；`chat` 仅在设备支持[对话](/zh-cn/docs/using/chats/)时生效 |
+| `default_send` | `steer` / `queue` | `steer` | Agent 工作时在[对话](/zh-cn/docs/using/chats/#消息)中按 `Enter` 是插话还是排队，对应 **设置 › 终端与对话**（Settings › Terminal & Chat）中的 **默认发送**（Default send）；`Cmd/Ctrl + Enter` 的作用相反 |
 | `fps_monitor` | bool | `false` | 在界面叠加显示实时帧率与资源占用 |
 | `editor` | string | 空 | 上次通过 **在 … 中打开**（Open in）使用的编辑器名称，作为默认编辑器（由 Condr 自动维护） |
 

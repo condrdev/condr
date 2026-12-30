@@ -21,7 +21,7 @@ Navigation has two sections. **App** holds pages for the local Client and stays 
 | Page | Section | Contents |
 | :--- | :--- | :--- |
 | **Appearance** | App | Interface language, theme (System, Light, Dark), interface font, terminal and code font, separate dark and light terminal color schemes (which derive interface colors), and syntax highlighting for the Preview Pane and Diff Pane |
-| **Terminal & Chat** | App | Whether a new Tab opens a terminal or a Chat, and the **Copy on select** switch for terminals |
+| **Terminal & Chat** | App | Whether a new Tab opens a terminal or a Chat, what `Enter` does in a Chat while its Agent works, and the **Copy on select** switch for terminals |
 | **Sidebar** | App | Visibility toggles for top entries in the left sidebar (Search, Tasks, Experts, Forward Ports) |
 | **Notifications** | App | System notifications switch and test notification button |
 | **Shortcuts** | App | Rebinding or clearing window shortcuts, configuring **Option as Meta** on macOS, and a read-only list of terminal keys |
@@ -77,6 +77,7 @@ fps_monitor = false
 | `keep_awake` | bool | `false` | Keeps the screen awake and prevents idle system sleep, matching the icon at the bottom of the sidebar |
 | `keep_running_after_quit` | bool | `true` | Keeps the local Server, with its terminals and Agents, running after the desktop app quits; `false` stops it on quit |
 | `new_tab_opens` | `terminal` / `chat` | `terminal` | What **+**, its shortcut and the first Pane of a new Workspace open; `chat` applies where the Device supports [Chats](/docs/using/chats/) |
+| `default_send` | `steer` / `queue` | `steer` | What `Enter` does in a [Chat](/docs/using/chats/#messages) while its Agent works, matching **Default send** under **Settings › Terminal & Chat**; `Cmd/Ctrl + Enter` does the other |
 | `fps_monitor` | bool | `false` | Overlays live frame rate and resource usage on the interface |
 | `editor` | string | Empty | Name of the editor last used via **Open in**, also serving as the default editor (maintained automatically by Condr) |
 

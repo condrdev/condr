@@ -62,6 +62,32 @@ settings:
     zh-CN: 新建 Tab 时打开
     zh-TW: 新增 Tab 時開啟
     ja: 新規Tabで開くもの
+  default_send:
+    title:
+      en: Default send
+      zh-CN: 默认发送
+      zh-TW: 預設傳送
+      ja: デフォルトの送信方法
+    steer:
+      en: Steer
+      zh-CN: 插话
+      zh-TW: 插話
+      ja: 割り込む
+    queue:
+      en: Queue
+      zh-CN: 排队
+      zh-TW: 排入佇列
+      ja: キューに追加
+    steers:
+      en: "While the agent works, Enter steers it. %{key} queues."
+      zh-CN: "Agent 工作时，Enter 会在当前这一轮插话。%{key} 会排队。"
+      zh-TW: "Agent 工作時，Enter 會在目前這一輪插話。%{key} 會排入佇列。"
+      ja: "Agentの作業中、Enterは現在のターンに割り込みます。%{key}はキューに追加します。"
+    queues:
+      en: "While the agent works, Enter queues. %{key} steers it."
+      zh-CN: "Agent 工作时，Enter 会排队。%{key} 会在当前这一轮插话。"
+      zh-TW: "Agent 工作時，Enter 會排入佇列。%{key} 會在目前這一輪插話。"
+      ja: "Agentの作業中、Enterはキューに追加します。%{key}は現在のターンに割り込みます。"
   copy_on_select:
     en: Copy on select
     zh-CN: 选中即复制

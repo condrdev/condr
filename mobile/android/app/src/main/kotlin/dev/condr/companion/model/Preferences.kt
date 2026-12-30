@@ -40,6 +40,7 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
   private val pushOnState = mutableStateOf(initial[PUSH_ON] ?: false)
   private val lastAgentState = mutableStateOf(initial[LAST_AGENT])
   private val opensChatState = mutableStateOf(initial[OPENS_CHAT] ?: true)
+  private val steersState = mutableStateOf(initial[STEERS] ?: true)
   /** By Pane, the last written last. */
   private val drafts: LinkedHashMap<String, Draft> =
     initial[DRAFTS]
@@ -86,6 +87,14 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
     set(value) {
       opensChatState.value = value
       write { it[OPENS_CHAT] = value }
+    }
+
+  /** Whether Send steers while a Chat's Agent works, rather than queue (ADR 0115). */
+  var steers: Boolean
+    get() = steersState.value
+    set(value) {
+      steersState.value = value
+      write { it[STEERS] = value }
     }
 
   /** What was left unsent in a Chat (ADR 0115). */
@@ -161,6 +170,7 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
     private val PHONE_NAME = stringPreferencesKey("phone.name")
     private val LAST_AGENT = stringPreferencesKey("agent.last")
     private val OPENS_CHAT = booleanPreferencesKey("agent.opensChat")
+    private val STEERS = booleanPreferencesKey("chat.steers")
     private val DRAFTS = stringPreferencesKey("chat.drafts")
     private const val MOST_DRAFTS = 50
     private val LOCK_ON = booleanPreferencesKey("lock.on")

@@ -478,6 +478,42 @@ fn a_steered_message_joins_the_turn_and_a_command_never_does() {
 }
 
 #[test]
+fn a_steered_message_joins_the_turn_that_the_one_before_it_is_about_to_begin() {
+    let text = |text: &str| vec![MessagePart::Text(text.into())];
+    // Its process is still starting, then the Agent has the first and has not begun on it.
+    let mut rig = Rig::of(AgentKind::Claude, None);
+    rig.send(1, "one").unwrap();
+    rig.send_parts(2, text("and this"), true).unwrap();
+    rig.start();
+    rig.say(json!({"type": "session", "id": "s1"}));
+    rig.say(json!({"type": "offer"}));
+    rig.say(json!({"type": "ready"}));
+    rig.send_parts(3, text("and that"), true).unwrap();
+    rig.send(4, "later").unwrap();
+    rig.send(5, "now").unwrap();
+    rig.chat.steer(MessageId::from_u128(5)).unwrap();
+    rig.settle();
+    assert_eq!(rig.given(), ["one"]);
+    rig.begin(1);
+    assert_eq!(rig.given(), ["one", "and this", "and that", "now"]);
+    rig.finish(1, "completed");
+    assert_eq!(rig.told.last().unwrap()["steer"], false);
+    rig.begin(4);
+    rig.finish(4, "completed");
+
+    // With nothing before it, it begins a Turn, and one that is stopped has none to join.
+    rig.send_parts(6, text("alone"), true).unwrap();
+    assert_eq!(rig.told.last().unwrap()["steer"], false);
+    rig.send_parts(7, text("stopped"), true).unwrap();
+    rig.chat.interrupt(user());
+    rig.settle();
+    rig.begin(6);
+    rig.finish(6, "interrupted");
+    assert_eq!(rig.given().last(), Some(&"alone"));
+    assert!(rig.chat.is_queued(MessageId::from_u128(7)));
+}
+
+#[test]
 fn a_steered_message_the_agent_never_read_is_next_in_the_queue() {
     let mut rig = Rig::running();
     rig.send(1, "one").unwrap();

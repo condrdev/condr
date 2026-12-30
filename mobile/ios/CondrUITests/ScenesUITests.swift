@@ -199,6 +199,8 @@ final class ScenesUITests: XCTestCase {
         let toggle = app.switches["Lock with Face ID"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 15))
         XCTAssertEqual(toggle.value as? String, "0")
+        // The words under it are past the end of the screen.
+        app.swipeUp()
         XCTAssertTrue(
             app.staticTexts[
                 "Anyone who can open this iPhone can open Condr and reach your computers."

@@ -294,6 +294,7 @@
     <string name="model_takes_no_images">這個模型不支援圖片</string>
     <string name="how_can_i_help">有什麼可以幫助你？</string>
     <string name="queue_message">將訊息排入佇列</string>
+    <string name="steer_agent">插話</string>
     <string name="interrupt">中斷</string>
     <string name="add">加入</string>
     <string name="commands_and_skills">指令與 Skill</string>
@@ -417,6 +418,9 @@
     <string name="columns">直向約 %1$d 欄</string>
     <string name="language">語言</string>
     <string name="language_system">系統</string>
+    <string name="default_send">預設傳送</string>
+    <string name="send_steers">Agent 工作時，傳送會在目前這一輪插話。長按可改為排入佇列。</string>
+    <string name="send_queues">Agent 工作時，傳送會排入佇列。長按可改為在目前這一輪插話。</string>
     <string name="security">安全性</string>
     <string name="biometrics">生物辨識</string>
     <string name="screen_lock">螢幕鎖定</string>

@@ -141,7 +141,8 @@ final class ChatUITests: XCTestCase {
         let field = app.descendants(matching: .any)["message"]
         becomes(field, "value CONTAINS %@", "Once the tests pass")
         XCTAssertFalse(app.buttons["interrupt"].exists, "with a text, the button sends it")
-        tap(app.buttons["send"])
+        app.buttons["send"].press(forDuration: 1)
+        tap(app.buttons["Queue"])
         XCTAssertTrue(app.buttons["interrupt"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "takeBack").count, 2)
         app.buttons["interrupt"].tap()
@@ -160,15 +161,15 @@ final class ChatUITests: XCTestCase {
         becomes(own, "value == %@", "Greyed")
     }
 
-    /// Send held down offers to send now instead of after the Turn.
-    @MainActor func testSendHeldDownSteers() {
+    /// Send goes into the Turn under way, and held down offers the queue.
+    @MainActor func testSendSteers() {
         let app = launch("working")
         let field = app.descendants(matching: .any)["message"]
         tap(field)
         field.typeText("Stop there")
-        app.buttons["send"].press(forDuration: 1)
-        tap(app.buttons["Steer"])
+        tap(app.buttons["send"])
         XCTAssertTrue(said("Stop there", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["takeBack"].exists, "it does not wait")
     }
 
     @MainActor func testChangedFilesAndTextToSelectOpenOnPagesOfTheirOwn() {
