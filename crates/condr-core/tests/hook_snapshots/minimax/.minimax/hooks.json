@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "condr agent-hook minimax prompt-submit",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "enabled": true
+}

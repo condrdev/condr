@@ -135,6 +135,48 @@ fn toml_hook_arrays_keep_the_rest_of_the_file() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// MiniMax Code runs nothing from a file that is not switched on. Condr's hook switches it
+/// on, and the person's in it, which have not run so far, stay off.
+#[test]
+fn a_hooks_file_that_was_off_is_switched_on_for_condrs_hook_alone() {
+    let (target, root) = target();
+    let agent = AgentKind::MiniMax;
+    let path = target.path(agent);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let theirs = |file: &Value| file["hooks"]["Stop"][0]["hooks"][0].clone();
+    let user = serde_json::json!({"type": "command", "command": "notify-send done"});
+    for off in [r#""note": 1"#, r#""enabled": false"#] {
+        let file = format!(r#"{{{off}, "hooks": {{"Stop": [{{"hooks": [{user}]}}]}}}}"#);
+        std::fs::write(&path, file).unwrap();
+        install(&target, agent).unwrap();
+        let installed = read(&path);
+        assert_eq!(installed["enabled"], true);
+        assert_eq!(theirs(&installed)["enabled"], false);
+        assert_eq!(theirs(&installed)["command"], user["command"]);
+        assert_eq!(state(&target, agent).unwrap(), HooksState::Installed);
+        install(&target, agent).unwrap();
+        assert_eq!(read(&path), installed);
+    }
+
+    // In a file that is on, theirs run and go on running.
+    let mut on = serde_json::json!({"enabled": true, "hooks": {"Stop": [{"hooks": [user]}]}});
+    std::fs::write(&path, on.to_string()).unwrap();
+    install(&target, agent).unwrap();
+    assert_eq!(theirs(&read(&path)), user);
+    let mut switched_off = read(&path);
+    switched_off["enabled"] = false.into();
+    std::fs::write(&path, switched_off.to_string()).unwrap();
+    assert_eq!(state(&target, agent).unwrap(), HooksState::Outdated);
+
+    // It takes a file without `hooks` for a broken one.
+    on["hooks"] = serde_json::json!({});
+    std::fs::write(&path, on.to_string()).unwrap();
+    install(&target, agent).unwrap();
+    uninstall(&target, agent).unwrap();
+    assert_eq!(read(&path), on);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn run_reports_the_state_after_each_action_and_codex_carries_its_note() {
     let (target, root) = target();

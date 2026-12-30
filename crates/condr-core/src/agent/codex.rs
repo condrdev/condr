@@ -38,6 +38,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,
             shell: HookShell::PowerShell,
+            opt_in: false,
         },
         dir: |target: &HookTarget| target.env_dir("CODEX_HOME", ".codex"),
         file: "hooks.json",

@@ -36,6 +36,7 @@ pub(super) const fn hooks(dir: fn(&HookTarget) -> PathBuf) -> HookSpec {
             events: HOOKS,
             // Git Bash runs the hooks on Windows.
             shell: HookShell::Plain,
+            opt_in: false,
         },
         dir,
         file: "settings.json",

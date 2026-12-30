@@ -32,6 +32,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             events: HOOKS,
             // PowerShell by default on Windows, but users may select Git Bash or cmd.
             shell: HookShell::PowerShellUnless("GROK_SHELL"),
+            opt_in: false,
         },
         dir: |target: &HookTarget| target.env_dir("GROK_HOME", ".grok"),
         file: "hooks/condr.json",

@@ -42,14 +42,23 @@ pub struct HookSpec {
     pub(super) note: Option<&'static str>,
 }
 
+#[cfg(feature = "runtime")]
+impl HookSpec {
+    fn opt_in(&self) -> bool {
+        matches!(self.format, HookFormat::NestedMap { opt_in: true, .. })
+    }
+}
+
 /// The four ways Condr writes an agent's hooks.
 #[derive(Debug)]
 pub(super) enum HookFormat {
     /// `{"hooks": {"<Event>": [{"hooks": [{"type": "command", …}], "matcher": …}]}}`,
     /// merged beside the person's own entries. `shell` runs the command on Windows.
+    /// `opt_in` is for a file whose hooks run only under a top-level `"enabled": true`.
     NestedMap {
         events: &'static [HookEntry],
         shell: HookShell,
+        opt_in: bool,
     },
     /// The same events as a plugin Condr owns, `{"condr": {"<Event>": […]}}` beside its
     /// `plugin.json` manifest: an entry with a matcher is a group, one without a bare

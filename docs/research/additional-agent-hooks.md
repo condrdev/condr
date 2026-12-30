@@ -393,7 +393,7 @@ OpenCode、Pi/OMP 的字段名来自各自公开 API 的类型定义，未逐一
 | CodeBuddy Code | 2.185.0 | 完整支持 | 通过 | 通过 | 见下 | — | — | — | — |
 | Mistral Vibe | 3.1.3 | 完整支持 | 通过 | 通过 | 通过 | 通过 | 通过 | 通过 | 通过（Ctrl+C 取消） |
 | Goose | 1.60.1 | 仅识别 | 不安装 | 通过 | 通过（读屏） | 状态经 OSC 7501 | — | — | — |
-| MiniMax Code | 0.7.8 | 仅识别 | 不安装 | 通过 | 通过（读屏） | 状态经 OSC 7501 | — | — | — |
+| MiniMax Code | 0.7.8 | 仅识别（后改，见文末） | 不安装 | 通过 | 通过（读屏） | 状态经 OSC 7501 | — | — | — |
 
 各 CLI 的要点：
 
@@ -403,7 +403,7 @@ OpenCode、Pi/OMP 的字段名来自各自公开 API 的类型定义，未逐一
 - **CodeBuddy Code**：Claude 格式 hooks，写入 `~/.codebuddy/settings.json`（`CODEBUDDY_CONFIG_DIR`），用户级 hooks 无需在 `/hooks` 确认。不讲 OSC 7501。新目录先问信任，答完才触发 `SessionStart`。交互模式要登录，设了 `CODEBUDDY_API_KEY` 可匿名进入，但这个 key 会拿去 codebuddy.ai 校验：首次探测通过（`5555` 正常返回），之后一直回 504 "API key verification service temporarily unavailable"，所以全量测试的 turn 失败在它的外部服务。已在真实会话里验证 hooks 安装、启动 Idle、提交 Working、`Stop` 到 Done；成功回复后的 session、resume、Blocked 尚未验证。API 出错时它触发的是 `Stop` 而非 `StopFailure`。
 - **Mistral Vibe**：`vibe` 启动器 exec 出 Rust TUI，hooks 由 `vibe-app-server` 子进程执行且没有控制终端，靠 b37fbb8d 的 `/proc` 路径找到 Pane 的终端。`~/.vibe/hooks.toml`（`VIBE_HOME`）里每条 `[[hooks]]` 需唯一 `name`，事件键为 `type`、匹配键为 `match`；`pre_agent`/`post_agent` 以 `match = "main"` 排除子 Agent，`session_start` 不给子 Agent。OSC 7501 自 3.0（`app=vibe`，仅 Unix）。中断不触发任何 hook。
 - **Goose**：子 Agent 也触发 `SessionStart`，带它自己的新 `session_id`，payload 与环境变量都没有区分字段，装 `SessionStart` 会把恢复 ID 换成子 Agent 的，故仅识别（ADR 0071）。OSC 7501 自 1.56（`app=goose`）。没有配置文件时会进入 `goose configure` 向导。
-- **MiniMax Code**：只从它自己插件系统安装的插件加载 hooks，插件状态存在它的数据库里，npm 版没有可写的本地插件目录（`plugin marketplace list` 报 "not available in this build"），故仅识别。OSC 7501 为 `app=mcode`。provider 须用 `mcode provider add … --use` 写入并设为默认，手写的配置会报 setup warning。
+- **MiniMax Code**：只从它自己插件系统安装的插件加载 hooks，插件状态存在它的数据库里，npm 版没有可写的本地插件目录（`plugin marketplace list` 报 "not available in this build"），故仅识别。OSC 7501 为 `app=mcode`。provider 须用 `mcode provider add … --use` 写入并设为默认，手写的配置会报 setup warning。（2026-12-30 更正：它也读用户自己的 `hooks.json`，已改级别，见文末。）
 
 未接入：Gemini CLI、Kiro、Factory Droid、Devin、Amp、Auggie 需要各自账号或 key；Crush 没有交互式首条提示参数；Cline CLI 与 Hermes 的 hooks 可能在后台 hub 进程里执行，需要先做实验；iFlow 已停服，OpenHands CLI、Continue、Aider 已停止维护；TRAE CLI 的 hooks 没有文档。
 
@@ -433,3 +433,15 @@ macOS 上用真的 Condr Server 和未登录的 1.2.7 测过，两版都是：�
 - **OSC 7501**：不发。
 
 macOS 上用真的 Condr Server、真的 0.1.18 和本机假模型测过：安装插件、启动、一轮对话、会话 ID、命令权限与提问显示 Blocked、前台与后台子 Agent、Server 重启后恢复会话。因为共用的插件有改动，OpenCode 1.19.6、2.7.0 与 Kilo Code 7.11.3 也用同一脚本测过；OpenCode 2.x 的插件形式不同，不加载这份插件，状态来自 OSC 7501。`script/agent-e2e` 已加入它的配置，整套还没有跑过，Linux 与 Windows 也没有。
+
+## MiniMax Code 的 hooks（2026-12-30）
+
+11 月说它只从插件加载 hooks，是漏看了：它也读 `~/.minimax/hooks.json`（`MINIMAX_DATA_DIR`；`--profile <名字>` 时是 `~/.minimax-<名字>`，Condr 不装那里），npm 包里 0.7.8 就有，README 和更新日志都没提。对照的是 0.9.4 的代码。级别改为经自身上报完整支持。
+
+- **格式**：Claude 格式，但顶层 `enabled` 为 `true` 才运行，没写算关。它自己的设置在一个关着的文件里加 hook 时，会打开文件，并给原有的每条写上 `"enabled": false`，Condr 照做。没有 `hooks` 对象的文件算坏的，所以卸载后留下空的 `hooks`。单条超时 1 到 10 秒，文件不超过 256 KiB。
+- **事件**：子 Agent 结束触发 `SubagentStop`，其中的工具事件带 `agent_id`；`SessionStart` 与 `UserPromptSubmit` 都不给子 Agent。中断和失败什么都不触发；提问（`ask_user`）时这一轮已经 `Stop` 了，回答是新的一轮。所以状态只看 OSC 7501，除下面说的两处外它都报对。
+- **会话 ID**：只装 `UserPromptSubmit`。侧聊（`/btw`、`/side`）用自己的会话 ID 触发 `SessionStart`，回到主会话时不再触发；下一条消息的 `UserPromptSubmit` 带的才是主会话的。`mcode --session <id>` 接受这个 ID。
+- **环境**：hook 在自己的会话里运行（`setsid`），没有控制终端，环境变量只留 `PATH`、`HOME` 等十几个，没有 `CONDR_ENV`。`condr agent-hook` 因此改为：没有这个变量时，上面有 Condr 的 Server 也算在 Pane 里。Windows 上由 cmd 运行。
+- **它的问题**：取消它的提问后，0.9.4 报 `working` 就不再更新，直到下一条消息。用 `--session` 打开会话时，还没加载完就报 idle，这时发去的提示词会丢，测试脚本会重发。
+
+macOS 上用真的 Condr Server 和本机假模型测过 0.7.8、0.8.9 与 0.9.4：安装、启动、`--wait`、会话 ID、子 Agent、侧聊来回、Server 重启后恢复；权限、提问、中断和失败只在 0.9.4 上测过。Linux 上（容器里没有 `ps`）用这份代码编的 `condr`、0.9.4 和假模型跑完了 `script/agent-e2e` 的各步：除 blocked 外都通过，那一步的 `echo probe > blocked-probe` 它在询问模式下也直接放行。Windows 没有跑过。

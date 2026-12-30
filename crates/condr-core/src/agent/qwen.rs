@@ -33,6 +33,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,
             shell: HookShell::Plain,
+            opt_in: false,
         },
         dir: |target: &HookTarget| target.env_dir("QWEN_HOME", ".qwen"),
         file: "settings.json",

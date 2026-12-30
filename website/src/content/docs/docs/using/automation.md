@@ -72,7 +72,7 @@ When running an Agent inside a sandbox, ensure the sandbox allows access to the 
   ```
 
 :::note
-`agent start`, `agent wait` and `--wait` require the Agent to report state (either a version supporting the Program Status Protocol, or installed Hooks; see [Agent integrations](/docs/using/agents/#state-sources-and-hooks)). Recognition-only Agents (Goose, MiniMax Code) cause wait commands to return `agent_reports_no_state` immediately; other Agents that have not yet reported state cause wait commands to time out.
+`agent start`, `agent wait` and `--wait` require the Agent to report state (either a version supporting the Program Status Protocol, or installed Hooks; see [Agent integrations](/docs/using/agents/#state-sources-and-hooks)). Recognition-only Agents (Goose) cause wait commands to return `agent_reports_no_state` immediately; other Agents that have not yet reported state cause wait commands to time out.
 :::
 
 ### Chats

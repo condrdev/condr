@@ -163,8 +163,11 @@ pub fn install(target: &HookTarget, agent: AgentKind) -> io::Result<PathBuf> {
                 }
                 root["version"] = json!(1);
             }
+            strip_ours(hooks_map(&mut root)?, agent, target);
+            if hooks.opt_in() {
+                switch_on(&mut root);
+            }
             let map = hooks_map(&mut root)?;
-            strip_ours(map, agent, target);
             for entry in *events {
                 let items = map
                     .entry(entry.native)
@@ -237,6 +240,8 @@ pub fn uninstall(target: &HookTarget, agent: AgentKind) -> io::Result<PathBuf> {
                 .get("hooks")
                 .and_then(Value::as_object)
                 .is_some_and(serde_json::Map::is_empty)
+                // MiniMax Code takes a file of its own without `hooks` for a broken one.
+                && !hooks.opt_in()
             {
                 root.as_object_mut()
                     .expect("read_config checked")
@@ -401,12 +406,34 @@ fn map_state(
         .collect();
     expected.sort_by(|a, b| a.0.cmp(&b.0));
     found.sort_by(|a, b| a.0.cmp(&b.0));
-    let version_ok = !matches!(hooks.format, HookFormat::FlatList { .. }) || root["version"] == 1;
-    Ok(if found == expected && version_ok {
+    let read = match hooks.format {
+        HookFormat::FlatList { .. } => root["version"] == 1,
+        _ => !hooks.opt_in() || root["enabled"] == true,
+    };
+    Ok(if found == expected && read {
         HooksState::Installed
     } else {
         HooksState::Outdated
     })
+}
+
+/// Turns on a file that was off, as MiniMax Code does when a hook is added in its own
+/// settings: the hooks already there have not run so far, and still do not.
+fn switch_on(root: &mut Value) {
+    if root["enabled"] == true {
+        return;
+    }
+    root["enabled"] = json!(true);
+    let groups = root["hooks"].as_object_mut().into_iter().flatten();
+    for group in groups
+        .filter_map(|(_, groups)| groups.as_array_mut())
+        .flatten()
+    {
+        let hooks = group.get_mut("hooks").and_then(Value::as_array_mut);
+        for hook in hooks.into_iter().flatten().filter_map(Value::as_object_mut) {
+            hook.insert("enabled".to_owned(), json!(false));
+        }
+    }
 }
 
 fn hooks_map(root: &mut Value) -> io::Result<&mut serde_json::Map<String, Value>> {

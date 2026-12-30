@@ -48,6 +48,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             events: HOOKS,
             // Git Bash runs the hooks on Windows.
             shell: HookShell::Plain,
+            opt_in: false,
         },
         dir: config_dir,
         file: "settings.json",

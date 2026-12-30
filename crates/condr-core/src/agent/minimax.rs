@@ -1,9 +1,10 @@
-//! MiniMax Code, recognized only in a terminal (ADR 0035, ADR 0071).
+//! MiniMax Code, fully supported through its own reports (ADR 0071).
 
+use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
 use super::{
-    AcpSpec, AgentKind, AgentSpec, AgentSupport, ChatInterface, ChatProtocol, ChatSpec,
-    InitialPrompt,
+    AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface, ChatProtocol,
+    ChatSpec, InitialPrompt,
 };
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -28,12 +29,33 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         oldest: [0, 9, 3],
         hands_over: false,
     }),
-    support: AgentSupport::RecognitionOnly(
-        "MiniMax Code loads hooks only from plugins its own plugin system has installed, which Condr cannot add to: its state shows only as MiniMax Code reports it to the terminal, and its conversations do not resume",
-    ),
+    // Its hooks say nothing of a Turn interrupted or failed, and end one that waits for an
+    // answer, so they only name the conversation; the state is what it reports itself.
+    support: AgentSupport::ProgramStatus(HookSpec {
+        format: HookFormat::NestedMap {
+            events: HOOKS,
+            // cmd, which runs a quoted path as it is.
+            shell: HookShell::Plain,
+            opt_in: true,
+        },
+        dir: |target: &HookTarget| target.env_dir("MINIMAX_DATA_DIR", ".minimax"),
+        file: "hooks.json",
+        question_tool: None,
+        adjust: None,
+        prompt_ids: false,
+        reply: None,
+        enable: None,
+        note: Some(
+            "Requires MiniMax Code 0.7.8 or newer, which reports its own state; its hook only names the conversation, and installing it switches on its hooks file, where hooks that were off stay off",
+        ),
+    }),
     install_url: "https://github.com/MiniMax-AI/minimax-code",
     skills: SkillsFolder::Shared,
 };
+
+/// Not `SessionStart`: a side chat (`/btw`) starts a session of its own, and nothing starts
+/// again on the way back. A subagent fires neither.
+const HOOKS: &[HookEntry] = &[entry("UserPromptSubmit", AgentEventKind::PromptSubmit)];
 
 const ACP: AcpSpec = AcpSpec {
     agent: AgentKind::MiniMax,

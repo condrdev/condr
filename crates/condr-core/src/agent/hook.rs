@@ -374,6 +374,64 @@ exit "$status"
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// The agent and the hook of the test below: a session of its own, without the Pane's
+    /// variables, as MiniMax Code runs one.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "invoked by the bare-environment regression below"]
+    fn bare_hook_fixture() {
+        if std::env::var_os("CONDR_HOOK_TEST_AGENT").is_none() {
+            assert!(report::run("minimax", "prompt-submit"));
+            return;
+        }
+        let mut hook = std::process::Command::new(std::env::current_exe().unwrap());
+        hook.args(["--exact", "agent::hook::tests::bare_hook_fixture"])
+            .args(["--ignored", "--nocapture"])
+            .env_remove("CONDR_HOOK_TEST_AGENT")
+            .env_remove(IN_PANE)
+            .stdin(std::process::Stdio::piped());
+        let mut hook = crate::process_tree::without_terminal(&mut hook)
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(
+            &mut hook.stdin.take().unwrap(),
+            br#"{"hook_event_name":"UserPromptSubmit","session_id":"mvs_1"}"#,
+        )
+        .unwrap();
+        assert!(hook.wait().unwrap().success());
+    }
+
+    /// A hook that got neither the Pane's variables nor its terminal still reports there.
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_without_the_panes_variables_knows_the_server_above_it() {
+        let pty = portable_pty::native_pty_system()
+            .openpty(portable_pty::PtySize::default())
+            .unwrap();
+        let root = std::env::temp_dir().join(format!("condr-bare-hook-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("server"),
+            r#"bash -c 'exec -a mcode "$0" --exact agent::hook::tests::bare_hook_fixture --ignored --nocapture' "$HOOK_TEST_EXE"; exit $?"#,
+        )
+        .unwrap();
+        let mut server = portable_pty::CommandBuilder::new("/bin/bash");
+        server.args(["-c", "exec -a condr bash server"]);
+        server.cwd(&root);
+        server.env("HOOK_TEST_EXE", std::env::current_exe().unwrap());
+        server.env("CONDR_HOOK_TEST_AGENT", "1");
+        let mut server = pty.slave.spawn_command(server).unwrap();
+        drop(pty.slave);
+        let mut output = Vec::new();
+        // A PTY whose last writer left may end in an error instead of an end.
+        let _ =
+            std::io::Read::read_to_end(&mut pty.master.try_clone_reader().unwrap(), &mut output);
+        let output = String::from_utf8_lossy(&output);
+        assert!(server.wait().unwrap().success(), "{output}");
+        assert!(output.contains("mvs_1"), "{output}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// The two processes of the test below: an agent in a session without a terminal, as a
     /// Chat's is, and the hook it runs.
     #[cfg(unix)]

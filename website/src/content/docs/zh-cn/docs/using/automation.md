@@ -72,7 +72,7 @@ Condr Skill 向 Agent 提供使用 `condr` 命令行工具的操作说明。
   ```
 
 :::note
-`agent start`、`agent wait` 与 `--wait` 的前提是 Agent 能够上报状态（使用支持 Program Status Protocol 的版本，或已安装 Hook，参见 [Agent 集成](/zh-cn/docs/using/agents/#状态来源与-hook)）。仅识别级别的 Agent（Goose、MiniMax Code）会使等待命令立即返回 `agent_reports_no_state` 错误；其他尚未上报状态的 Agent 会使等待命令超时。
+`agent start`、`agent wait` 与 `--wait` 的前提是 Agent 能够上报状态（使用支持 Program Status Protocol 的版本，或已安装 Hook，参见 [Agent 集成](/zh-cn/docs/using/agents/#状态来源与-hook)）。仅识别级别的 Agent（Goose）会使等待命令立即返回 `agent_reports_no_state` 错误；其他尚未上报状态的 Agent 会使等待命令超时。
 :::
 
 ### 对话

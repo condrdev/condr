@@ -23,7 +23,12 @@ pub fn run(agent: &str, event: &str) -> bool {
         // The status still travels only over OSC.
         let _ = writeln!(std::io::stdout().lock(), "{reply}");
     }
-    if std::env::var_os(super::IN_PANE).is_none_or(|value| value != "1") {
+    let ancestors = Ancestors::of(agent);
+    // MiniMax Code starts its hooks without the Pane's variables; the Server above them
+    // says the same.
+    if std::env::var_os(super::IN_PANE).is_none_or(|value| value != "1")
+        && ancestors.pane_process.is_none()
+    {
         return false;
     }
     let input = HookInput::read();
@@ -35,7 +40,6 @@ pub fn run(agent: &str, event: &str) -> bool {
         .flatten();
     // An agent an agent runs (Claude Code calling `claude -p` from its Bash tool) has
     // the same hooks and the same terminal; its turns are not this Pane's.
-    let ancestors = Ancestors::of(agent);
     if ancestors.nested {
         return false;
     }

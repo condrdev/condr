@@ -481,6 +481,11 @@ def main(kind):
             # prompt; replace with a readiness signal once Condr has one.
             time.sleep(5)
         condr("agent", "prompt", pane, RESUMED[0])
+        # Lost as the first one above: MiniMax Code reports Idle while it loads the conversation.
+        if watch(pane, until=("working", "blocked"), seconds=20)[-1] == "timeout":
+            step("ready", None, "the prompt sent once it reported Idle after the restart was "
+                 "lost; sent it again")
+            condr("agent", "prompt", pane, RESUMED[0])
         trace = watch(pane, RESUMED[1])
         again = agent_in(pane)["session_id"]
         remembered = answered(trace, pane, RESUMED[1])

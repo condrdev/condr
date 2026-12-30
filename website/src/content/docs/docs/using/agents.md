@@ -12,14 +12,15 @@ Condr supports only Agents with official integrations, grouped into three levels
 | Level | State source | Conversation recovery | `agent wait` | Agents |
 | :--- | :--- | :--- | :--- | :--- |
 | Fully supported | Program Status Protocol (OSC 7501) or Hooks (OSC 777); distinguishes subagents from the main Agent | Supported (with Hooks installed) | Supported | Claude Code, Codex, OpenCode, Pi, Oh My Pi, Antigravity CLI, Grok Build, Cursor CLI, GitHub Copilot CLI, Qwen Code, Kilo Code, CodeBuddy Code, Mistral Vibe, Qoder CLI, Qoder CLI CN, MiMo Code |
-| Fully supported through its own reports | Program Status Protocol (OSC 7501) only; Hooks record the session ID only | Supported (with Hooks installed) | Supported | Kimi Code (2.4 and newer) |
-| Recognition only | Process detection only; no Hooks installed; shows Unknown unless the Agent reports via Program Status Protocol | Not supported | Not supported | Goose, MiniMax Code |
+| Fully supported through its own reports | Program Status Protocol (OSC 7501) only; Hooks record the session ID only | Supported (with Hooks installed) | Supported | Kimi Code (2.4 and newer), MiniMax Code (0.7.8 and newer) |
+| Recognition only | Process detection only; no Hooks installed; shows Unknown unless the Agent reports via Program Status Protocol | Not supported | Not supported | Goose |
 
 Level-specific exceptions:
 
 - **Cursor CLI and Antigravity CLI**: their Hooks lack permission-prompt events, so they do not show as Blocked when waiting for approval. Antigravity CLI still shows as Blocked when asking a question and waiting for a reply.
 - **Kimi Code**: its Hooks cannot distinguish subagent turns from the main Agent's turns, so Condr uses OSC 7501 reports exclusively for state and installs Hooks only to record the session ID. Before the Agent reports, or when reports cannot reach Condr (such as in older versions), its state shows as Unknown.
-- **Goose and MiniMax Code**: the sidebar shows their icon while running and removes it on exit, and both support `condr agent start` and `condr agent prompt` without `--wait`. Running `condr agent wait` or `condr agent prompt --wait` returns `agent_reports_no_state` immediately instead of timing out. Goose's Hooks open subagent sessions in the same way as the main Agent, and MiniMax Code loads Hooks only from plugins installed through its own plugin system. Both can report state themselves through the Program Status Protocol, which Condr displays.
+- **MiniMax Code**: its Hooks do not report interrupted or failed turns, so Condr uses OSC 7501 reports exclusively for state and installs a Hook only to record the session ID when a message is sent. MiniMax Code runs the Hooks in `~/.minimax/hooks.json` only while its `enabled` is `true`. If the file is off during installation, Condr turns it on and marks each Hook already in it as disabled, so those still do not run. After one of its questions is canceled, MiniMax Code keeps reporting Working until the next message.
+- **Goose**: the sidebar shows its icon while running and removes it on exit, and it supports `condr agent start` and `condr agent prompt` without `--wait`. Running `condr agent wait` or `condr agent prompt --wait` returns `agent_reports_no_state` immediately instead of timing out. Goose's Hooks open subagent sessions in the same way as the main Agent. It can report state itself through the Program Status Protocol, which Condr displays.
 
 ## State sources and Hooks
 

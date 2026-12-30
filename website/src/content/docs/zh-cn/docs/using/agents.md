@@ -12,14 +12,15 @@ Condr 仅对官方提供集成的 Agent 提供支持，按其在终端中的状�
 | 级别 | 状态来源 | 会话恢复 | `agent wait` | Agent 列表 |
 | :--- | :--- | :--- | :--- | :--- |
 | 完整支持 | Program Status Protocol（OSC 7501）或 Hook（OSC 777）；能区分子 Agent 与主 Agent | 支持（安装 Hook 后） | 支持 | Claude Code、Codex、OpenCode、Pi、Oh My Pi、Antigravity CLI、Grok Build、Cursor CLI、GitHub Copilot CLI、Qwen Code、Kilo Code、CodeBuddy Code、Mistral Vibe、Qoder CLI、Qoder CLI CN、MiMo Code |
-| 经自身上报完整支持 | 仅 Program Status Protocol（OSC 7501）；Hook 仅记录会话 ID | 支持（安装 Hook 后） | 支持 | Kimi Code（2.4 及以上版本） |
-| 仅识别 | 仅进程识别，不安装 Hook；除非 Agent 自行通过 Program Status Protocol 上报，否则显示为 Unknown | 不支持 | 不支持 | Goose、MiniMax Code |
+| 经自身上报完整支持 | 仅 Program Status Protocol（OSC 7501）；Hook 仅记录会话 ID | 支持（安装 Hook 后） | 支持 | Kimi Code（2.4 及以上版本）、MiniMax Code（0.7.8 及以上版本） |
+| 仅识别 | 仅进程识别，不安装 Hook；除非 Agent 自行通过 Program Status Protocol 上报，否则显示为 Unknown | 不支持 | 不支持 | Goose |
 
 各级别的例外情况如下：
 
 - **Cursor CLI 与 Antigravity CLI**：Hook 缺少权限弹框事件，等待授权时不会显示为 Blocked；Antigravity CLI 主动提问等待回复时仍会正常显示为 Blocked。
 - **Kimi Code**：Hook 无法区分子 Agent 与主 Agent 的轮次，因此 Condr 仅依据 OSC 7501 上报显示状态，安装 Hook 仅用于记录会话 ID。在 Agent 上报之前，或其上报无法到达 Condr 时（例如较旧版本），状态显示为 Unknown。
-- **Goose 与 MiniMax Code**：运行时侧边栏显示图标，退出后消失，支持通过 `condr agent start` 启动与不带 `--wait` 的 `condr agent prompt`；执行 `condr agent wait` 与 `condr agent prompt --wait` 会直接返回 `agent_reports_no_state` 错误而不等待超时。Goose 的 Hook 为子 Agent 开启会话的方式与主 Agent 相同，无法区分；MiniMax Code 仅从自身插件系统安装的插件加载 Hook。两者均可通过 Program Status Protocol 自行上报状态，Condr 会据此显示。
+- **MiniMax Code**：Hook 不报告中断或失败的轮次，因此 Condr 仅依据 OSC 7501 上报显示状态，安装 Hook 仅用于在发送消息时记录会话 ID。MiniMax Code 只在 `~/.minimax/hooks.json` 的 `enabled` 为 `true` 时运行其中的 Hook；安装时该文件若未启用，Condr 会将其启用，并把其中原有的 Hook 逐条设为停用，它们仍不会运行。取消它的提问后，MiniMax Code 会一直上报 Working，直到下一条消息。
+- **Goose**：运行时侧边栏显示图标，退出后消失，支持通过 `condr agent start` 启动与不带 `--wait` 的 `condr agent prompt`；执行 `condr agent wait` 与 `condr agent prompt --wait` 会直接返回 `agent_reports_no_state` 错误而不等待超时。Goose 的 Hook 为子 Agent 开启会话的方式与主 Agent 相同，无法区分；它可通过 Program Status Protocol 自行上报状态，Condr 会据此显示。
 
 ## 状态来源与 Hook
 
