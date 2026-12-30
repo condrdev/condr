@@ -336,6 +336,9 @@ impl RuntimeState {
             return;
         };
         let content = slot.chat.content();
+        if let (Some(process), Some(session)) = (&slot.process, &content.session_id) {
+            process.writes_to(content.agent, session);
+        }
         let snapshot = slot.chat.snapshot();
         let sending = std::mem::take(&mut slot.sending);
         for (id, respond) in sending {
@@ -1021,6 +1024,14 @@ impl Chats {
         let images: Vec<String> = parked.chat.needed_images().map(str::to_owned).collect();
         let directory = self.images.clone();
         self.off_lock(move |_, _| images::drop_files(&directory, pane, &images));
+    }
+
+    /// The processes that have the conversation or had it last, a closed Chat's too.
+    fn writers(&self, agent: AgentKind, session_id: &str) -> Vec<Arc<ChatProcess>> {
+        let processes = self.processes.iter().filter_map(Weak::upgrade);
+        processes
+            .filter(|process| process.is_writer_of(agent, session_id))
+            .collect()
     }
 
     fn sweep_images(&self) {

@@ -3,7 +3,7 @@
 
 use super::adapter::parse_line;
 use crate::poison::OrAbort;
-use condr_core::{ProcessIdentity, ProcessTree, end_left_behind};
+use condr_core::{AgentKind, ProcessIdentity, ProcessTree, end_left_behind};
 use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Read, Write as _};
 use std::process::{ChildStderr, Command, Stdio};
@@ -56,6 +56,8 @@ impl LastErrors {
 pub(in crate::server) struct ChatProcess {
     state: Mutex<State>,
     input: Mutex<Option<mpsc::Sender<String>>>,
+    /// The conversation it writes to, once that has an ID.
+    conversation: Mutex<Option<(AgentKind, String)>>,
 }
 
 enum State {
@@ -90,6 +92,7 @@ impl ChatProcess {
         Ok(Arc::new(Self {
             state: Mutex::new(State::Runs(tree)),
             input: Mutex::new(Some(input)),
+            conversation: Mutex::default(),
         }))
     }
 
@@ -97,6 +100,7 @@ impl ChatProcess {
         Arc::new(Self {
             state: Mutex::new(State::LeftBehind(process)),
             input: Mutex::new(None),
+            conversation: Mutex::default(),
         })
     }
 
@@ -106,6 +110,15 @@ impl ChatProcess {
             State::LeftBehind(process) => Some(*process),
             State::Ended(_) => None,
         }
+    }
+
+    pub(super) fn writes_to(&self, agent: AgentKind, session_id: &str) {
+        *self.conversation.lock().or_abort() = Some((agent, session_id.to_owned()));
+    }
+
+    pub(super) fn is_writer_of(&self, agent: AgentKind, session_id: &str) -> bool {
+        let conversation = self.conversation.lock().or_abort();
+        matches!(&*conversation, Some((kind, id)) if *kind == agent && id == session_id)
     }
 
     /// Gives `hear` what it writes, a step at a time, and calls `exited` with the last of

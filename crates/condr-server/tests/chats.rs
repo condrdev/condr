@@ -1429,6 +1429,39 @@ fn a_past_conversation_opens_once_where_it_belongs_and_goes_on_there() {
     );
 }
 
+/// Its process takes its time to end, and has the conversation until then.
+#[test]
+fn a_conversation_whose_chat_closed_a_moment_ago_opens_again() {
+    // The others do not tell that someone has a conversation.
+    let tells = |chat: &ChatSpec| !on_acp(chat);
+    side_by_side(tells, |kind| {
+        let server = Server::with(kind, |command| {
+            command.env("CONDR_FAKE_AGENT", "stubborn");
+        });
+        let mut client = server.connect();
+        let pane = server.chat(&mut client);
+        ask(&mut client, pane, "scenario answer");
+        let left = process(&server.starts()[0]["pid"]);
+        let open = ConversationOpen {
+            agent: kind,
+            session_id: agent(&mut client, pane).agent.session_id.unwrap(),
+            folder: server.work.clone(),
+            workspace: None,
+            in_terminal: false,
+            here: false,
+        };
+        let close = LayoutCommand::ClosePane { pane_id: pane };
+        client.layout(close).unwrap().unwrap();
+        let again = call!(client, OpenConversation(open)).unwrap();
+        assert!(!again.already_open);
+        assert_eq!(
+            ask(&mut client, again.pane, "scenario short").0,
+            TurnOutcome::Completed
+        );
+        assert_ne!(ProcessIdentity::of(left.pid), Some(left));
+    });
+}
+
 /// Over ACP the CLI alone has them, a page at a time, and each image with its conversation.
 #[test]
 fn past_conversations_over_acp_come_from_the_cli_and_are_told_again() {

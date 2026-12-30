@@ -172,15 +172,20 @@ fn only_writer(
     agent: AgentKind,
     session: &str,
 ) -> Result<(), ChatProblem> {
-    let other = state
-        .lock()
-        .or_abort()
-        .conversation_pane(agent, session, Some(pane));
+    let (other, leaving) = {
+        let state = state.lock().or_abort();
+        let other = state.conversation_pane(agent, session, Some(pane));
+        (other, state.chats.writers(agent, session))
+    };
     if other.is_some() {
         return Err(ChatProblem {
             pane: other,
             ..problem(ChatProblemKind::HeldElsewhere, "")
         });
+    }
+    // No Chat has it, so these are ending already, a closed one's for instance.
+    for process in leaving {
+        let _ = process.end();
     }
     match protocol.holder(session) {
         Some(pid) => Err(problem(
