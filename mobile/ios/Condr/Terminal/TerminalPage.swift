@@ -62,6 +62,8 @@ struct TerminalPage: View {
             .toolbar { toolbar(pane, workspace: workspace, device: device) }
             .toolbarVisibility(.hidden, for: .tabBar)
             .environment(\.colorScheme, .dark)
+            // The bar and the status bar over it follow the system otherwise, dark on dark.
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: keyTick)
             // The grid settles after the keyboard, a rotation or a pinch; one Resize then,
             // not one per frame of the animation (ADR 0041).

@@ -227,7 +227,8 @@ struct DeviceScreen: View {
                             .foregroundStyle(.secondary)
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+                    // The card a row is on, though clear, rounds what is nearer its corner off.
+                    .listRowInsets(EdgeInsets(top: 14, leading: 4, bottom: 4, trailing: 4))
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -241,7 +242,7 @@ struct DeviceScreen: View {
                 }
             }
         }
-        .contentMargins(.top, 8, for: .scrollContent)
+        .contentMargins(.top, statuses.isEmpty ? 8 : 0, for: .scrollContent)
     }
 
 }

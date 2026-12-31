@@ -347,6 +347,7 @@ private fun LockScreen() {
       AppMark(80.dp)
       Text(
         stringResource(R.string.locked),
+        color = MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(top = 24.dp),

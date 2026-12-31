@@ -478,6 +478,7 @@ struct TroublePage: View {
             }
             .multilineTextAlignment(.center)
             .padding(32)
+            .frame(maxWidth: .infinity)
             .containerRelativeFrame(.vertical) { tall, _ in tall }
         }
         .scrollBounceBehavior(.basedOnSize)
