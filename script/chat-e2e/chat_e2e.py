@@ -21,6 +21,7 @@ that the model was told nothing of what an edit let go of.
 """
 import base64
 import contextlib
+import ctypes
 import datetime
 import difflib
 import json
@@ -71,6 +72,21 @@ def toml_server(beside):
     return f"[mcp_servers.beside]\ncommand = {json.dumps(beside['command'])}\nargs = {json.dumps(beside['args'])}\n"
 
 
+def windows_job(process):
+    """Puts a process in a Job Object, as Condr does, and returns what ends all in it: npm's `.cmd` ended
+    alone leaves the CLI it started, and enough of those leave no room for the next."""
+    kernel, handle = ctypes.windll.kernel32, ctypes.c_void_p
+    kernel.CreateJobObjectW.restype = handle
+    job = handle(kernel.CreateJobObjectW(None, None))
+    if not kernel.AssignProcessToJobObject(job, handle(int(process._handle))):
+        raise ctypes.WinError()
+
+    def end():
+        kernel.TerminateJobObject(job, 1)
+        kernel.CloseHandle(job)
+    return end
+
+
 class Cli:
     """One conversation with a CLI in a home and a directory of its own, and what went each way."""
 
@@ -110,6 +126,7 @@ class Cli:
             [program, *arguments], cwd=self.work, env=self.environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=self.errors, encoding="utf-8", bufsize=1, start_new_session=os.name != "nt",
         )
+        self.end_all = windows_job(self.process) if os.name == "nt" else lambda: None
         self.frames = queue.Queue()
         threading.Thread(target=self.read, args=(self.process, self.frames), daemon=True).start()
 
@@ -167,6 +184,7 @@ class Cli:
         for pid in others:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)
+        self.end_all()
         time.sleep(0.1)  # The reader takes what was still in the pipe.
         self.note(process="exit", code=code, stderr=self.stderr())
         self.errors.close()
@@ -189,6 +207,7 @@ class Cli:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+            self.end_all()
         shutil.rmtree(self.root, ignore_errors=True)
 
     # What scenarios are written in, beside each CLI's own.
@@ -1187,11 +1206,13 @@ def acp_file(cli):
     """A file and a folder the message names."""
     (cli.work / "a note.txt").write_text("one\n")
     (cli.work / "notes").mkdir()
+    before = len(cli.model.requests)
     cli.open()
     links = [{"type": "resource_link", "name": name, "uri": (cli.work / name).as_uri()} for name in ("a note.txt", "notes")]
     cli.waiting = cli.tell("session/prompt", sessionId=cli.session, prompt=[*links, {"type": "text", "text": "scenario short"}])
     cli.idle()
-    assert "a note.txt" in json.dumps(cli.model.requests[-1]), "the model never heard of the file"
+    # The last may ask for a title instead.
+    assert any("a note.txt" in json.dumps(body) for body in cli.model.requests[before:]), "the model never heard of the file"
 
 
 def acp_plan(cli):

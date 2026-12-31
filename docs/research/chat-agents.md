@@ -12,7 +12,7 @@
 | Codex | `app-server` | 0.165.0、0.177.4、0.180.0 | 0.165 | 通过 | macOS、Linux、Windows 通过 |
 | OpenCode | ACP v1 | 2.6.7 | 2.6.7 | 通过 | 不通过：终端不报会话 ID，后台服务留着 |
 | Grok Build | ACP v1 | 1.0.116、1.0.120 | 1.0.116 | 通过 | macOS、Linux、Windows 通过 |
-| Oh My Pi | ACP v1 | 19.8.14 | 19.8.14 | 通过 | 不通过：终端退出后 MCP 服务器还在 |
+| Oh My Pi | ACP v1 | 19.8.14、19.9.1 | 19.8.14 | 通过 | 不通过：终端退出后 MCP 服务器还在 |
 | Antigravity CLI | ACP v1 | 1.6.4 | 1.6.4 | 通过 | macOS、Linux、Windows 通过 |
 | Qwen Code | ACP v1 | 0.34.0 | 0.34.0 | 通过（macOS） | macOS 通过，等 Linux 和 Windows |
 | Kimi Code | ACP v1 | 2.11.1、2.12.0 | 2.11.1 | 通过（macOS） | macOS 通过，等 Linux 和 Windows |
@@ -127,5 +127,6 @@ Copilot、Goose、Vibe、Kilo 在这一阶段之后逐个开。Cursor 和 Pi 没
 
 - 用真账号、真模型。
 - Qoder CLI 的 Chat：发消息之后的一切只有代码为证，见上面。
-- Qwen Code、Kimi Code、CodeBuddy Code、MiMo Code 和 MiniMax Code 在 Linux 和 Windows 上：加进了每天的 `chat.yml`，还没跑过。
+- Qwen Code、Kimi Code、CodeBuddy Code、MiMo Code 和 MiniMax Code 在 Windows 上跑完全部剧本。2026-12-31 的 `chat.yml` 里，脚本每跑一个剧本就留下一个 CLI 进程，越跑越慢，到 60 分钟的上限也没轮到 MiniMax Code；脚本改好之后，只在一台 Windows 11 上跑过 CodeBuddy Code 和 MiMo Code 的 `answer`、`command`，都通过。Qwen Code 的 `busy` 和 `interrupt-command` 那次在 Windows 上没过，原因没查。
+- 同一次在 Linux 上，Qwen Code、MiMo Code 和 MiniMax Code 全过；CodeBuddy Code 的 `subagent-background` 少一条工具调用的 `completed`，原因没查；Kimi Code 差在 2.12.0，已经重录，还没在 Linux 上再跑。
 - OpenCode、Grok Build、Oh My Pi 更早的版本里，哪一个是第一个能用的。

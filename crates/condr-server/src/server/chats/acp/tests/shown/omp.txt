@@ -41,7 +41,7 @@ user says: scenario short
 answer: Hello from the fake model.
 -- Completed
 user says: /compact
-answer: Soft compacted. Tokens: 1700 -> 10340 (saved -8640).
+answer: Soft compacted. Tokens: 1700 -> 10379 (saved -8679).
 -- Completed
 user says: scenario short
 answer: Hello from the fake model.
@@ -50,7 +50,7 @@ Read again:
 - user says: scenario short
 - -- Completed
 - user says: /compact
-- answer: Soft compacted. Tokens: 1700 -> 10340 (saved -8640).
+- answer: Soft compacted. Tokens: 1700 -> 10379 (saved -8679).
 
 # cut
 
@@ -101,9 +101,9 @@ Read again:
 # gone
 
 
-ConversationGone: ACP session not found: 00000000-0000-7000-8000-c0de00000002
+ConversationGone: Session not found: 00000000-0000-7000-8000-c0de00000002
 
-ConversationGone: ACP session not found: 00000000-0000-7000-8000-c0de00000002
+ConversationGone: Session not found: 00000000-0000-7000-8000-c0de00000002
 
 # image
 
@@ -119,12 +119,12 @@ Read again:
 
 -- Interrupted
 user says: scenario interrupt-answer
-answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wordword word word word word word word word word word word word word word word word word word word word word word word word
+answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wordword word word word word word word word word word word word word word word word word word word word word word word word word word word word word
 
 Read again:
 - -- Interrupted
 + -- Unknown
-- answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wordword word word word word word word word word word word word word word word word word word word word word word word word
+- answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wordword word word word word word word word word word word word word word word word word word word word word word word word word word word word word
 
 # interrupt-command
 
@@ -289,7 +289,7 @@ Read again:
 user says: scenario subagent
 Subagent task: Say hello -> Background task SayHello complete.
 may Subagent task: Say hello = Allowed
-Other wait: wait -> ## Completed (1)//### SayHello [task] — completed/Label: SayHello/Delivery: delivered by this wait — it finished while you were waiting./```/<task-result id="SayHello" agent="task" status="completed" model="fake/fake-model:high" duration="177ms">/<output>/The subagent's report./</output>/</task-result>//SayHello is now idle — message it via `write agent://SayHello` to follow up; transcript at history://SayHello/```
+Other wait: wait -> ## Completed (1)//### SayHello [task] — completed/Label: SayHello/Delivery: delivered by this wait — it finished while you were waiting./```/<task-result id="SayHello" agent="task" status="completed" model="fake/fake-model:high" duration="163ms">/<output>/The subagent's report./</output>/</task-result>//SayHello is now idle — message it via `write agent://SayHello` to follow up; transcript at history://SayHello/```
 answer: The subagent is back.
 
 Read again:
@@ -304,16 +304,16 @@ user says: scenario subagent-background
 Subagent task: Say hello -> Background task SayHello complete.
 may Subagent task: Say hello = Allowed
 answer: It works in the background.
-marker Notice: Background job SayHello finished after 167ms: SayHello
+marker Notice: Background job SayHello finished after 177ms: SayHello
 answer: It works in the background.
 
 Read again:
 - Subagent task: Say hello -> Background task SayHello complete.
 - may Subagent task: Say hello = Allowed
 + Subagent task: Say hello -> Spawned agent `SayHello` (job `SayHello`)./read proc:// lists jobs/services; read proc://<id> inspects status/output without consuming delivery; write proc://<id>/kill with empty `content` cancels/stops./Job IDs are process-local; delivered results expire shortly (~30s), unconsumed results within ~5min. Agent output/transcripts remain readable at agent://<id> / history://<id>. write agent://<id> messages a live agent.
-- marker Notice: Background job SayHello finished after 167ms: SayHello
+- marker Notice: Background job SayHello finished after 177ms: SayHello
 + -- Completed
-+ user says: Background job SayHello finished after 167ms: SayHello
++ user says: Background job SayHello finished after 177ms: SayHello
 
 # thinking
 
