@@ -173,11 +173,14 @@ impl Server {
         below.filter_map(ProcessIdentity::of).collect()
     }
 
-    /// Every process the CLIs were or started that still runs.
+    /// Every process the CLIs were or started that still runs. One asked for its version ends at
+    /// once, and Windows soon gives its number to another.
     fn processes(&self) -> Vec<ProcessIdentity> {
         let log = self.log();
         let pids = log.iter().flat_map(|line| {
-            let own = line["args"].is_array().then_some(&line["pid"]);
+            let args = line["args"].as_array();
+            let own = args.filter(|args| !args.contains(&json!("--version")));
+            let own = own.map(|_| &line["pid"]);
             own.into_iter().chain(line.get("started"))
         });
         pids.filter_map(|pid| ProcessIdentity::of(pid.as_u64().unwrap() as u32))
