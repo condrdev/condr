@@ -13,6 +13,7 @@ use super::rows::{Row, difference, rows};
 use super::texts::{Places, Texts};
 use crate::app::settings::{FontSetting, Fonts};
 use crate::app::{Condr, ConnectionKey};
+use crate::widgets::spinner::spinner;
 use condr_client::chat::{ChatChanges, ChatModel, Received};
 use condr_core::chat::{
     ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId,
@@ -31,6 +32,10 @@ use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
+
+/// How long a conversation may take to come back before the Chat says so: one that is there
+/// sooner would only flash.
+const RESTORING_AFTER: Duration = Duration::from_millis(200);
 
 /// The widest the conversation runs, in rems.
 pub(super) const COLUMN: f32 = 47.;
@@ -110,6 +115,9 @@ pub(in crate::app) struct ChatView {
     on_page: bool,
     /// Draws the time a Turn has run each second.
     clock: Option<Task<()>>,
+    /// Waits, and then says, that the conversation is being restored.
+    restoring: Option<Task<()>>,
+    pub(in crate::app) says_restoring: bool,
     /// The rows built since the last look, for the tests that count them.
     #[cfg(feature = "test-support")]
     pub(in crate::app) rows_built: Vec<usize>,
@@ -205,6 +213,8 @@ impl ChatView {
             on_page: false,
             focus_handle,
             clock: None,
+            restoring: None,
+            says_restoring: false,
             #[cfg(feature = "test-support")]
             rows_built: Vec::new(),
             #[cfg(feature = "test-support")]
@@ -325,6 +335,7 @@ impl ChatView {
             }
         }
         self.sync_clock(cx);
+        self.sync_restoring(cx);
         cx.notify();
     }
 
@@ -396,6 +407,28 @@ impl ChatView {
                         return;
                     }
                 }
+            }));
+        }
+    }
+
+    /// Its conversation, freed while its Agent was idle or never read, is on its way.
+    fn is_restoring(&self) -> bool {
+        self.model.state().history == ChatHistory::Loading
+            && self.model.problem().is_none()
+            && self.watch_failed.is_none()
+    }
+
+    fn sync_restoring(&mut self, cx: &mut Context<Self>) {
+        if !self.is_restoring() {
+            self.restoring = None;
+            self.says_restoring = false;
+        } else if self.restoring.is_none() {
+            self.restoring = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(RESTORING_AFTER).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.says_restoring = true;
+                    cx.notify();
+                });
             }));
         }
     }
@@ -783,6 +816,17 @@ impl ChatView {
                 .size_0(),
             )
             .vertical_scrollbar(&self.list)
+            .when(self.says_restoring && self.is_restoring(), |this| {
+                this.child(
+                    self.dim_line(cx)
+                        .debug_selector(|| "chat-restoring".into())
+                        .absolute()
+                        .inset_0()
+                        .justify_center()
+                        .child(spinner(cx.theme().muted_foreground).size_3p5())
+                        .child(t!("chat.history.restoring")),
+                )
+            })
             .when(away, |this| {
                 this.child(
                     h_flex()

@@ -1058,7 +1058,14 @@ pub(super) fn chats(
     sample.state.empty = false;
     sample.state.history = ChatHistory::Loading;
     stage.show(cx, &sample);
-    stage.shot(cx, "49d-chat-loading");
+    let pane = stage.pane;
+    wait(cx, "the Chat says it is restored", |app| {
+        let chat = view.read(app).chat_view(1, pane);
+        chat.is_some_and(|chat| chat.read(app).says_restoring)
+    });
+    settle(cx, window);
+    stage.shot(cx, "49d-chat-restoring");
+    stage.light(cx, "49d-chat-restoring-light");
     let mut sample = done(false);
     sample.state.history = ChatHistory::Dropped;
     sample.entries.drain(..7);
@@ -1072,7 +1079,6 @@ pub(super) fn chats(
     // The Server behind the window has no such Chat, and says so when the page is asked for.
     sample.earlier = true;
     stage.show(cx, &sample);
-    let pane = stage.pane;
     wait(cx, "the earlier page is refused", |app| {
         let chat = view.read(app).chat_view(1, pane);
         chat.is_some_and(|chat| chat.read(app).earlier_failed.is_some())

@@ -648,6 +648,43 @@ settings:
       zh-CN: 提示符跳转和长命令提醒。
       zh-TW: 提示字元跳轉與長命令提醒。
       ja: プロンプト移動と長時間コマンドの通知。
+    chat_idle:
+      en: End idle Agents after
+      zh-CN: 结束空闲的 Agent
+      zh-TW: 結束閒置的 Agent
+      ja: 待機中のAgentを終了
+    chat_idle_description:
+      en: Frees memory. The conversation is restored when you open the Chat again.
+      zh-CN: 释放内存，再次打开时恢复会话。
+      zh-TW: 釋放記憶體，再次開啟時恢復對話。
+      ja: メモリを解放し、再び開いたときに会話を復元します。
+    chat_idle_never:
+      en: Never
+      zh-CN: 从不
+      zh-TW: 永不
+      ja: しない
+    chat_idle_minutes:
+      one:
+        en: '%{count} minute'
+        zh-CN: '%{count} 分钟'
+        zh-TW: '%{count} 分鐘'
+        ja: '%{count}分'
+      other:
+        en: '%{count} minutes'
+        zh-CN: '%{count} 分钟'
+        zh-TW: '%{count} 分鐘'
+        ja: '%{count}分'
+    chat_idle_hours:
+      one:
+        en: '%{count} hour'
+        zh-CN: '%{count} 小时'
+        zh-TW: '%{count} 小時'
+        ja: '%{count}時間'
+      other:
+        en: '%{count} hours'
+        zh-CN: '%{count} 小时'
+        zh-TW: '%{count} 小時'
+        ja: '%{count}時間'
     startup:
       en: Startup
       zh-CN: 启动

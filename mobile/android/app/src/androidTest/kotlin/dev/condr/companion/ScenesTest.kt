@@ -267,6 +267,16 @@ class ScenesTest {
   }
 
   @Test
+  fun aConversationThatComesBackSaysSo() {
+    chat("restoring") {
+      compose.waitUntil(5_000) {
+        compose.onAllNodesWithTag("restoring").fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithTag("message").assertIsDisplayed()
+    }
+  }
+
+  @Test
   fun modelAloneOpensItsChoicesAndIsNotSent() {
     chat("done") {
       compose.onNodeWithTag("message").performTextInput("/model")

@@ -178,6 +178,7 @@
     <string name="sender_member">Teamのメンバー</string>
     <string name="sender_condr">Condr</string>
     <string name="sender_unknown">不明な送信者</string>
+    <string name="history_restoring">会話を復元中</string>
     <string name="history_loading">以前の内容を読み込み中</string>
     <string name="history_not_loaded">以前の内容を読み込めませんでした</string>
     <string name="history_unreadable">以前の内容を読み取れませんでした</string>

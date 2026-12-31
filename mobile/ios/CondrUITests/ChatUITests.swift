@@ -229,6 +229,13 @@ final class ChatUITests: XCTestCase {
             app.descendants(matching: .any)["message"], "value == %@", "Show a placeholder instead")
     }
 
+    @MainActor func testAConversationThatComesBackSaysSo() {
+        let app = launch("restoring")
+        let restoring = app.descendants(matching: .any)["restoring"]
+        XCTAssertTrue(restoring.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["message"].isHittable)
+    }
+
     /// An Agent cannot go back past what it shortened, but another Chat can begin there.
     @MainActor func testAMessageFromBeforeACompactionIsNotEdited() {
         let app = launch("marks")

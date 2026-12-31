@@ -29,6 +29,7 @@ impl RuntimeState {
             default_shell: condr_core::default_shell_program(),
             proxy: condr_core::ProxySetting::load(config_path.as_deref()),
             shell_integration: load_shell_integration(config_path.as_deref()),
+            chat_idle_minutes: Some(load_chat_idle_minutes(config_path.as_deref())),
         };
         let shell_integration_dir = install_shell_integration();
         let launch = ShellLaunch {

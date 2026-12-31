@@ -14,7 +14,7 @@ nonisolated enum DemoChatState: String {
     case done, editing, text, failed, lost, unconfirmed, marks
     /// A Turn of a great many steps.
     case many
-    case empty, trust, missing, signin, old, held, gone, failedstart, updating
+    case empty, trust, missing, signin, old, held, gone, failedstart, updating, restoring
 
     static var launched: DemoChatState {
         UserDefaults.standard.string(forKey: "chat").flatMap(DemoChatState.init(rawValue:)) ?? .asks
@@ -873,6 +873,10 @@ nonisolated extension DemoChat {
         case .updating:
             var state = working()
             state.now.updating = true
+            return state
+        case .restoring:
+            var state = State(now: now(.starting))
+            state.now.earlier = .loading
             return state
         }
     }

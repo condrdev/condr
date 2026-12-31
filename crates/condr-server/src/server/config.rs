@@ -120,6 +120,24 @@ pub(super) fn save_shell_integration(path: &std::path::Path, on: bool) -> io::Re
     )
 }
 
+/// `[server.chat] idle_minutes` (ADR 0115): 0 never ends an idle Agent.
+pub(super) fn load_chat_idle_minutes(path: Option<&std::path::Path>) -> u32 {
+    path.and_then(|path| {
+        let value = condr_core::read_config_value(path, &["server", "chat"], "idle_minutes");
+        value.ok()??.as_integer()?.try_into().ok()
+    })
+    .unwrap_or(DEFAULT_CHAT_IDLE_MINUTES)
+}
+
+/// Writes `[server.chat] idle_minutes` back, keeping the rest of the file.
+pub(super) fn save_chat_idle_minutes(path: &std::path::Path, minutes: u32) -> io::Result<()> {
+    condr_core::update_config_values(
+        path,
+        &["server", "chat"],
+        [("idle_minutes", Some(toml_edit::value(i64::from(minutes))))],
+    )
+}
+
 /// `[server] worktree_root` from the Server's `config.toml`, as written: `condr_core::worktree_destination`
 /// expands a leading `~` and resolves a relative path against each repository. `None`
 /// (unset, blank, missing or malformed file) puts each checkout in `<repo>.worktrees/<branch>`

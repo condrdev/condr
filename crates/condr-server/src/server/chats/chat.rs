@@ -36,7 +36,6 @@ const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long an Agent says nothing before what it began by itself is taken as over, where its
 /// protocol does not tell.
 const QUIET: Duration = Duration::from_secs(15);
-const IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// How many commands Condr carried out itself a wait may still ask about.
 const KEPT_DONE: usize = 100;
 /// How many messages' ids `/clear` keeps, for one that is sent again.
@@ -634,6 +633,8 @@ impl Chat {
     /// Someone opened it, or something is due: starts its process, unless one is there or a
     /// problem has to be dealt with first.
     pub(super) fn wake(&mut self) {
+        // Looking at it is using it.
+        self.busy = self.now.awake;
         match self.process {
             _ if self.held => {}
             Process::Ending => self.again = true,
@@ -1713,8 +1714,8 @@ impl Chat {
         }
     }
 
-    /// Time passed.
-    pub(super) fn tick(&mut self) {
+    /// Time passed. Its process ends once it was idle for `idle`; `None` is for ever.
+    pub(super) fn tick(&mut self, idle: Option<Duration>) {
         let now = self.now.awake;
         let Process::Running(running) = &self.process else {
             return;
@@ -1753,7 +1754,7 @@ impl Chat {
             }
             if self.is_busy() || !self.background.is_empty() {
                 self.busy = now;
-            } else if past(self.busy, IDLE_TIMEOUT) {
+            } else if idle.is_some_and(|idle| past(self.busy, idle)) {
                 self.end();
             }
         }

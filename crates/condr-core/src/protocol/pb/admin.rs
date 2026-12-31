@@ -15,6 +15,7 @@ pub(super) fn encode_settings(settings: &ServerSettings) -> super::ServerSetting
         default_shell: settings.default_shell.clone(),
         proxy: Some(encode_proxy(&settings.proxy)),
         shell_integration: settings.shell_integration,
+        chat_idle_minutes: settings.chat_idle_minutes,
     }
 }
 
@@ -24,6 +25,7 @@ pub(super) fn decode_settings(settings: super::ServerSettings) -> WireResult<Ser
         default_shell: settings.default_shell,
         proxy: decode_proxy(settings.proxy)?,
         shell_integration: settings.shell_integration,
+        chat_idle_minutes: settings.chat_idle_minutes,
     })
 }
 
@@ -70,6 +72,7 @@ pub(super) fn encode_server_setting(setting: &ServerSetting) -> set_server_setti
         ServerSetting::ProxyMode(mode) => Setting::ProxyMode(encode_proxy_mode(*mode)),
         ServerSetting::ProxyUrl(url) => Setting::ProxyUrl(url.clone()),
         ServerSetting::ShellIntegration(on) => Setting::ShellIntegration(*on),
+        ServerSetting::ChatIdleMinutes(minutes) => Setting::ChatIdleMinutes(*minutes),
     }
 }
 
@@ -85,6 +88,7 @@ pub(super) fn decode_server_setting(
         }
         Setting::ProxyUrl(url) => ServerSetting::ProxyUrl(url),
         Setting::ShellIntegration(on) => ServerSetting::ShellIntegration(on),
+        Setting::ChatIdleMinutes(minutes) => ServerSetting::ChatIdleMinutes(minutes),
     })
 }
 

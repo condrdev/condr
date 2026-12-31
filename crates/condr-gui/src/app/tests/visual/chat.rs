@@ -378,6 +378,44 @@ fn an_earlier_page_that_does_not_come_says_why_and_is_asked_for_once() {
     assert!(!shows(window, "chat-earlier-failed"));
 }
 
+/// ADR 0115, "The process": a conversation that was let go says so while it comes back, once
+/// that takes longer than a glance, and no more when it is there or cannot come.
+#[test]
+fn a_conversation_that_comes_back_says_so_once_it_takes_a_while() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.state.empty = false;
+    sample.state.history = ChatHistory::Loading;
+    let chat = show(window, &view, pane, &sample);
+    let wait = |window: &mut VisualTestContext| {
+        window.executor().advance_clock(Duration::from_millis(200));
+        window.run_until_parked();
+        shows(window, "chat-restoring")
+    };
+    assert!(!shows(window, "chat-restoring"), "it would only flash");
+    assert!(wait(window));
+    assert!(
+        shows(window, "chat-composer"),
+        "a message can be written meanwhile"
+    );
+    let problem = ChatProblem::new(ChatProblemKind::StartFailed, "it is broken");
+    sample.state.phase = ChatPhase::Problem(problem);
+    deliver(window, &chat, sample.update());
+    assert!(!wait(window), "it says what is wrong instead");
+    sample.state.phase = ChatPhase::Starting;
+    deliver(window, &chat, sample.update());
+    assert!(wait(window));
+    sample.state.history = ChatHistory::Whole;
+    sample.turn(TurnOutcome::Completed, 5);
+    sample.user("Look again");
+    deliver(window, &chat, sample.update());
+    assert!(!wait(window));
+}
+
 /// ADR 0115, "Starting one": an empty Chat says where it is unless that is the Root
 /// Directory, outside the Workspace too.
 #[test]

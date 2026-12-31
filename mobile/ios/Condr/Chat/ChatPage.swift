@@ -66,6 +66,8 @@ struct ChatPage: View {
                             ProgressView()
                         } else if room.now?.empty == true, room.isEmpty {
                             empty
+                        } else if room.isRestoring {
+                            Restoring()
                         }
                     }
             }
@@ -291,6 +293,28 @@ private struct Conversation: View {
             title: localized("Fork from Here"),
             image: UIImage(systemName: "arrow.triangle.branch")
         ) { _ in session.fork(row) }
+    }
+}
+
+/// The conversation is on its way: said only once it takes a while, or it would flash.
+private struct Restoring: View {
+    @State private var late = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+            Text("Restoring conversation")
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .opacity(late ? 1 : 0)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("restoring")
+        .allowsHitTesting(false)
+        .task {
+            try? await Task.sleep(for: .milliseconds(200))
+            late = true
+        }
     }
 }
 

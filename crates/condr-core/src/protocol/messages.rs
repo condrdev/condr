@@ -599,7 +599,13 @@ pub struct ServerSettings {
     pub proxy: crate::ProxySetting,
     /// Whether new shells get Condr's shell integration (ADR 0055).
     pub shell_integration: bool,
+    /// How many minutes the Agent of a Chat may be idle before its process ends (ADR 0115);
+    /// 0 is for ever. `None` from a Server that has no such setting.
+    pub chat_idle_minutes: Option<u32>,
 }
+
+/// [`ServerSettings::chat_idle_minutes`] unless someone changed it.
+pub const DEFAULT_CHAT_IDLE_MINUTES: u32 = 60;
 
 /// One field of [`ServerSettings`] a Client sets.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -613,6 +619,8 @@ pub enum ServerSetting {
     ProxyUrl(String),
     /// Applies to shells started from now on.
     ShellIntegration(bool),
+    /// Applies at once, to Agents that are idle already too.
+    ChatIdleMinutes(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -147,7 +147,7 @@ impl Rig {
 
     fn after(&mut self, seconds: u64) {
         self.chat.now.awake += Duration::from_secs(seconds);
-        self.chat.tick();
+        self.chat.tick(Some(Duration::from_secs(3600)));
         self.settle();
     }
 

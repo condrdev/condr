@@ -304,6 +304,17 @@ shell_integration = true
 
 在 **设置 › 通用** 中修改默认 Shell 会立即对后续新建的 Pane 生效，无需重启 Server。
 
+### `[server.chat]` 对话
+
+```toml
+[server.chat]
+idle_minutes = 180
+```
+
+| 键 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `idle_minutes` | 整数 | `60` | 对话中 [空闲的 Agent](/zh-cn/docs/using/chats/#运行与重启) 保留进程的分钟数；`0` 表示从不结束 |
+
 ## 整机配置项
 
 不带 `client` 或 `server` 前缀的配置表由本机所有 Condr 进程共用。在图形界面中，这类设置与 Server 设置一样通过该设备的 Server 修改。

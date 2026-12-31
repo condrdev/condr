@@ -153,7 +153,7 @@ pub(super) fn file_name(path: &str) -> &str {
 }
 
 impl ChatView {
-    fn dim_line(&self, cx: &App) -> Div {
+    pub(super) fn dim_line(&self, cx: &App) -> Div {
         h_flex()
             .gap_1p5()
             .min_w_0()

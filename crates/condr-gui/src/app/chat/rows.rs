@@ -84,7 +84,7 @@ pub(super) fn rows(
     sending: &[MessageId],
 ) -> Vec<Row> {
     let mut rows = Vec::new();
-    if model.has_earlier() || model.state().history == ChatHistory::Loading {
+    if model.has_earlier() {
         rows.push(Row::Earlier);
     } else if matches!(
         model.state().history,

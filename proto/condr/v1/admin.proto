@@ -46,6 +46,8 @@ message SetServerSettings {
     ProxyMode proxy_mode = 3;
     string proxy_url = 4;
     bool shell_integration = 5;
+    // As `ServerSettings.chat_idle_minutes`.
+    uint32 chat_idle_minutes = 6;
   }
 }
 
@@ -154,6 +156,9 @@ message ServerSettings {
   // Whether new shells get Condr's shell integration (ADR 0055); false from a Server
   // that has none.
   bool shell_integration = 4;
+  // How long the Agent of a Chat may be idle before its process ends (ADR 0115); 0 is for
+  // ever. Absent from a Server that has no such setting.
+  optional uint32 chat_idle_minutes = 5;
 }
 
 message ServerLogRecord {

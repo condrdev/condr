@@ -275,6 +275,7 @@ fn store_setting(requester: &Requester, setting: ServerSetting) -> Result<bool, 
         ServerSetting::ProxyMode(mode) => (mode.as_str(), "proxy"),
         ServerSetting::ProxyUrl(url) => (url.as_str(), "proxy"),
         ServerSetting::ShellIntegration(_) => ("", "shell integration"),
+        ServerSetting::ChatIdleMinutes(_) => ("", "idle Agents"),
     };
     if value.len() > MAX_SETTING_BYTES {
         return refuse(
@@ -311,6 +312,7 @@ fn store_setting(requester: &Requester, setting: ServerSetting) -> Result<bool, 
             ServerSetting::ProxyMode(mode) => settings.proxy.mode = *mode,
             ServerSetting::ProxyUrl(url) => settings.proxy.url.clone_from(url),
             ServerSetting::ShellIntegration(on) => settings.shell_integration = *on,
+            ServerSetting::ChatIdleMinutes(minutes) => settings.chat_idle_minutes = Some(*minutes),
         }
         if settings == state.settings {
             return Ok(false);
@@ -323,6 +325,7 @@ fn store_setting(requester: &Requester, setting: ServerSetting) -> Result<bool, 
             ServerSetting::ProxyMode(mode) => save_proxy(&path, "mode", mode.as_str()),
             ServerSetting::ProxyUrl(url) => save_proxy(&path, "url", url),
             ServerSetting::ShellIntegration(on) => save_shell_integration(&path, *on),
+            ServerSetting::ChatIdleMinutes(minutes) => save_chat_idle_minutes(&path, *minutes),
         };
         if let Err(error) = saved {
             return refuse(

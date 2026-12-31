@@ -304,6 +304,17 @@ shell_integration = true
 
 Changing the default shell under **Settings › General** takes effect immediately for new Panes without restarting the Server.
 
+### `[server.chat]` Chats
+
+```toml
+[server.chat]
+idle_minutes = 180
+```
+
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `idle_minutes` | integer | `60` | Minutes an [idle Agent](/docs/using/chats/#running-and-restarting) in a Chat keeps its process; `0` never ends it |
+
 ## Machine-wide keys
 
 Tables without a `client` or `server` prefix are shared by every Condr process on the machine. In Settings, they are modified through that machine's Server in the same way as Server settings.

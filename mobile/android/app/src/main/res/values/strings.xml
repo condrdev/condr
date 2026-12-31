@@ -199,6 +199,7 @@
     <string name="sender_member">Team member</string>
     <string name="sender_condr">Condr</string>
     <string name="sender_unknown">Unknown sender</string>
+    <string name="history_restoring">Restoring conversation</string>
     <string name="history_loading">Loading earlier content</string>
     <string name="history_not_loaded">Earlier content could not be loaded</string>
     <string name="history_unreadable">Earlier content could not be read</string>

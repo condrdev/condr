@@ -345,6 +345,7 @@ fn the_proxy_setting_round_trips_and_an_older_or_newer_peer_reads_as_system() {
             url: "http://proxy:8080".into(),
         },
         shell_integration: true,
+        chat_idle_minutes: Some(0),
     };
     let changed = SessionEvent::ServerSettingsChanged {
         settings: settings.clone(),
@@ -359,6 +360,7 @@ fn the_proxy_setting_round_trips_and_an_older_or_newer_peer_reads_as_system() {
                 default_shell: String::new(),
                 proxy,
                 shell_integration: false,
+                chat_idle_minutes: None,
             },
         )),
     };
@@ -375,12 +377,14 @@ fn the_proxy_setting_round_trips_and_an_older_or_newer_peer_reads_as_system() {
             panic!("settings stay settings");
         };
         assert_eq!(settings.proxy, ProxySetting::default());
+        assert_eq!(settings.chat_idle_minutes, None, "it has no such setting");
     }
 
     for setting in [
         ServerSetting::Shell("fish".into()),
         ServerSetting::ProxyMode(ProxyMode::None),
         ServerSetting::ProxyUrl("https://proxy".into()),
+        ServerSetting::ChatIdleMinutes(180),
     ] {
         let message = ClientMessage::SetServerSettings {
             server_id: crate::protocol::ServerId(1),

@@ -335,6 +335,38 @@ fn an_idle_process_ends_after_an_hour_and_the_next_message_starts_it_again() {
 }
 
 #[test]
+fn a_chat_someone_just_looked_at_is_not_idle() {
+    let mut chats = Chats::new("chat-idle-looked-at");
+    let pane = chats.open();
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let process = chats.process();
+    chats.after(3500);
+    assert_eq!(chats.shown(pane).phase, ChatPhase::Ready);
+    chats.after(200);
+    thread::sleep(Duration::from_millis(2500));
+    assert!(!is_gone(process));
+}
+
+#[test]
+fn how_long_an_agent_may_be_idle_is_a_setting_that_applies_at_once() {
+    let mut chats = Chats::new("chat-idle-setting");
+    let set = |chats: &Chats, minutes| {
+        let mut state = chats.fixture.handle.state.lock().unwrap();
+        state.settings.chat_idle_minutes = Some(minutes);
+    };
+    set(&chats, 0);
+    let (pane, _) = talked(&mut chats);
+    let process = chats.process();
+    chats.after(30 * 24 * 3600);
+    thread::sleep(Duration::from_millis(2500));
+    assert!(!is_gone(process), "0 is for ever");
+    set(&chats, 180);
+    until(|| is_gone(process));
+    assert_eq!(chats.agent_state(pane), AgentState::Done);
+}
+
+#[test]
 fn an_interrupt_not_obeyed_ends_the_process() {
     let mut chats = Chats::new("chat-stubborn");
     let pane = chats.open();

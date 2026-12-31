@@ -39,7 +39,7 @@ use super::super::{
     font_family_is_dirty, font_size, reset_code_theme, select_appearance, select_code_theme,
     select_font_family, select_font_size, select_server_shell, select_settings_device,
     select_settings_page, selected_appearance, selected_code_theme, server_listen, server_shell,
-    set_proxy_mode, set_proxy_url, set_server_listen, step_font_size,
+    set_chat_idle, set_proxy_mode, set_proxy_url, set_server_listen, step_font_size,
 };
 use crate::app::config;
 use crate::app::gui_state;

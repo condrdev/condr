@@ -2980,3 +2980,46 @@ fn settings_hides_the_rows_topping_the_sidebar() {
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("settings-content").is_some());
 }
+
+/// ADR 0115: how long the Agent of a Chat may be idle is each Device's own, and left out for
+/// a Server that has no such setting.
+#[test]
+fn how_long_an_agent_may_be_idle_is_set_on_its_device() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            let mut older = ServerConnection::new(
+                2,
+                "Older device".into(),
+                Endpoint::local(std::env::temp_dir().join("condr-settings-older.sock")),
+            );
+            older.status = ConnectionStatus::Connected;
+            this.connections.push(older);
+            this.open_settings(window, cx);
+        });
+    });
+    window.run_until_parked();
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    let shown = |window: &mut VisualTestContext, device| {
+        window.update(|_, cx| {
+            select_settings_device(&settings_view, device, cx);
+            select_settings_page(&settings_view, SettingsPageId::General, cx);
+        });
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("setting-chat-idle").is_some()
+    };
+    assert!(!shown(window, 2));
+    assert!(shown(window, 1));
+    let minutes = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let connection = view.read(app).connection(1).unwrap();
+            connection.model.settings().chat_idle_minutes
+        })
+    };
+    assert_eq!(minutes(window), Some(60));
+    window.update(|_, cx| set_chat_idle(&settings_view, 0, cx));
+    assert!(wait_until_event_driven(window, |window| minutes(window) == Some(0)));
+}

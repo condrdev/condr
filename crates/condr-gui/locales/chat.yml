@@ -110,6 +110,11 @@ chat:
       zh-TW: 未知的傳送者
       ja: 不明な送信者
   history:
+    restoring:
+      en: Restoring conversation
+      zh-CN: 正在恢复会话
+      zh-TW: 正在恢復對話
+      ja: 会話を復元中
     loading:
       en: Loading earlier content
       zh-CN: 正在载入以前的内容

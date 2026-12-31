@@ -51,12 +51,14 @@ import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.devices.ItemText
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.condr_mobile.ChatEarlier
 import uniffi.condr_mobile.ChatEditing
+import uniffi.condr_mobile.ChatPhase
 import uniffi.condr_mobile.ChatRowContent
 
 /** How many rows from the first one on the page before it is asked for. */
@@ -225,8 +227,11 @@ fun ConversationList(
             ?.let { RowMenu(it, chat, select, fork) { held = null } }
         }
       }
-      if (earlier !is ChatEarlier.Nothing) item(key = "earlier") { Earlier(earlier, chat) }
+      if (earlier !is ChatEarlier.Nothing && earlier !is ChatEarlier.Loading)
+        item(key = "earlier") { Earlier(earlier, chat) }
     }
+    if (earlier is ChatEarlier.Loading && chat.now?.phase !is ChatPhase.Problem)
+      Restoring(Modifier.align(Alignment.Center))
     if (!following) {
       SmallFloatingActionButton(
         onClick = {
@@ -311,6 +316,29 @@ private fun RowMenu(
       }
     }
   }
+}
+
+/** The conversation is on its way: said only once it takes a while, or it would flash. */
+@Composable
+private fun Restoring(modifier: Modifier) {
+  var late by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    delay(200)
+    late = true
+  }
+  if (late)
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = modifier.testTag("restoring"),
+    ) {
+      CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+      Text(
+        stringResource(R.string.history_restoring),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
 }
 
 /** What stands before the first row. */

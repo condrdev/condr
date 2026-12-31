@@ -48,13 +48,13 @@ use client::*;
 use condr_client::{DeviceKey, TcpEndpoint};
 use condr_core::protocol::{
     AdminRequest, Answer, BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientHandshake,
-    ClientMessage, DiffBase, FramingError, LayoutCommand, LayoutResult, MAX_BOOTSTRAP_BATCHES,
-    MAX_BOOTSTRAP_TOTAL_SIZE, MAX_CHUNK_PAYLOAD_SIZE, MAX_FRAME_SIZE, MIN_CLIENT_PROTOCOL,
-    PROTOCOL_VERSION, PairingStep, PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata,
-    PaneTerminalSnapshot, Refusal, RuntimeEpoch, ServerId, ServerMessage, ServerSetting,
-    ServerSettings, ServerStatus, SessionBootstrap, SessionEvent, SessionId, SessionOverview,
-    TerminalFrameChunk, Welcome, WirePaneFrame, WorkspaceGitSnapshot, encode_bootstrap_record,
-    frame_terminal_batch, terminal_batch_overhead,
+    ClientMessage, DEFAULT_CHAT_IDLE_MINUTES, DiffBase, FramingError, LayoutCommand, LayoutResult,
+    MAX_BOOTSTRAP_BATCHES, MAX_BOOTSTRAP_TOTAL_SIZE, MAX_CHUNK_PAYLOAD_SIZE, MAX_FRAME_SIZE,
+    MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION, PairingStep, PaneAgentSnapshot, PaneTerminalFrame,
+    PaneTerminalMetadata, PaneTerminalSnapshot, Refusal, RuntimeEpoch, ServerId, ServerMessage,
+    ServerSetting, ServerSettings, ServerStatus, SessionBootstrap, SessionEvent, SessionId,
+    SessionOverview, TerminalFrameChunk, Welcome, WirePaneFrame, WorkspaceGitSnapshot,
+    encode_bootstrap_record, frame_terminal_batch, terminal_batch_overhead,
 };
 #[cfg(test)]
 use condr_core::protocol::{BootstrapAssembler, WorkspaceRequest};
@@ -71,8 +71,8 @@ use condr_host::{
     stable_endpoint_id,
 };
 use config::{
-    load_shell, load_shell_integration, load_worktree_root, save_proxy, save_shell,
-    save_shell_integration,
+    load_chat_idle_minutes, load_shell, load_shell_integration, load_worktree_root,
+    save_chat_idle_minutes, save_proxy, save_shell, save_shell_integration,
 };
 #[cfg(test)]
 use files::files_mutated;

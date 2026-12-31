@@ -178,6 +178,7 @@
     <string name="sender_member">Team 成員</string>
     <string name="sender_condr">Condr</string>
     <string name="sender_unknown">未知的傳送者</string>
+    <string name="history_restoring">正在恢復對話</string>
     <string name="history_loading">正在載入先前的內容</string>
     <string name="history_not_loaded">無法載入先前的內容</string>
     <string name="history_unreadable">無法讀取先前的內容</string>

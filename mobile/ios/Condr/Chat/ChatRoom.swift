@@ -175,6 +175,12 @@ final class ChatRoom {
     /// Nothing is there to read. Apart from the items, which change as text arrives: a view
     /// that asked them would be drawn again each time.
     private(set) var isEmpty = true
+    /// The conversation, let go of while its Agent was idle or never read, is on its way.
+    var isRestoring: Bool {
+        guard let now, now.earlier == .loading else { return false }
+        if case .problem = now.phase { return false }
+        return true
+    }
     /// The answers another Chat can begin with.
     private(set) var forks: Set<String> = []
     /// None until the first reading.

@@ -418,10 +418,15 @@ impl RuntimeState {
         if awake - self.chats.limits_checked >= LIMITS_INTERVAL {
             self.chats.limits_checked = awake;
             self.chats.files.forget_stale();
+            let minutes = self.settings.chat_idle_minutes;
+            let idle = match minutes.unwrap_or(DEFAULT_CHAT_IDLE_MINUTES) {
+                0 => None,
+                minutes => Some(Duration::from_secs(u64::from(minutes) * 60)),
+            };
             for pane in self.chats.slots.keys().copied().collect::<Vec<_>>() {
                 let wanted = self.chats.watches.wants(pane);
                 self.with_chat(pane, |chat| {
-                    chat.tick();
+                    chat.tick(idle);
                     if !wanted {
                         chat.free();
                     }

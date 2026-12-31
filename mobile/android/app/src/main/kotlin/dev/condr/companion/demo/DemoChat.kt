@@ -107,6 +107,7 @@ enum class DemoChatState(val id: String) {
   STUCK("stuck"),
   FAILED_START("failedstart"),
   UPDATING("updating"),
+  RESTORING("restoring"),
   UNREACHED("unreached");
 
   companion object {
@@ -1173,6 +1174,7 @@ internal object DemoTalk {
         )
       DemoChatState.UPDATING,
       DemoChatState.UNREACHED -> working().also { it.now = it.now.copy(updating = true) }
+      DemoChatState.RESTORING -> State(now(ChatPhase.Starting).copy(earlier = ChatEarlier.Loading))
     }
 
   /** One of each block an answer can have. */

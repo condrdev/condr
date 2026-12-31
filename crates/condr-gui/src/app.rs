@@ -174,7 +174,7 @@ use settings::{
     code_theme_is_dirty, color_scheme_is_dirty, font_family, font_family_is_dirty, font_size,
     reset_code_theme, select_appearance, select_code_theme, select_font_family, select_font_size,
     select_server_shell, select_settings_device, select_settings_page, selected_appearance,
-    selected_code_theme, server_listen, server_shell, set_proxy_mode, set_proxy_url,
+    selected_code_theme, server_listen, server_shell, set_chat_idle, set_proxy_mode, set_proxy_url,
     set_server_listen, step_font_size,
 };
 use startup::connect_to_server;
