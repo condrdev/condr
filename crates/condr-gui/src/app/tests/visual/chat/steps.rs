@@ -213,6 +213,58 @@ fn a_step_in_a_shared_row_opens_on_its_output() {
     assert!(shows(window, "chat-output"));
 }
 
+/// A step opens in one frame with its line, which stays where it was, on its command and its
+/// output; a long line of them scrolls sideways, though in a Request all of it is in sight.
+#[test]
+fn a_step_opens_in_one_frame_and_wraps_nothing() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let long = "echo ".repeat(200);
+    let opened = |window: &mut VisualTestContext, command: &str| {
+        let mut sample = Sample::new();
+        sample.turn(TurnOutcome::Completed, 5);
+        run(&mut sample, command);
+        let chat = show(window, &view, pane, &sample);
+        let line = window.debug_bounds("chat-step").unwrap();
+        assert!(!shows(window, "chat-step-frame"));
+        click(window, "chat-step");
+        settle(window, &chat);
+        assert_eq!(window.debug_bounds("chat-step").unwrap(), line);
+        let frame = window.debug_bounds("chat-step-frame").unwrap();
+        let text = window.debug_bounds("chat-output").unwrap();
+        assert!(frame.contains(&line.origin) && frame.contains(&line.bottom_right()));
+        assert!(frame.contains(&text.origin) && text.bottom() <= frame.bottom());
+        assert!(shows(window, "chat-given"));
+        text
+    };
+    let short = opened(window, "ls");
+    let text = opened(window, &long);
+    assert_eq!(text.size, short.size);
+
+    let given = window.debug_bounds("chat-given").unwrap();
+    assert!(given.right() > text.right());
+    window.simulate_event(ScrollEvent {
+        position: text.center(),
+        delta: ScrollDelta::Pixels(point(px(-60.), px(0.))),
+        ..Default::default()
+    });
+    draw(window);
+    let moved = window.debug_bounds("chat-given").unwrap();
+    assert_eq!(moved.left(), given.left() - px(60.));
+
+    let asked = |window: &mut VisualTestContext, command: &str| {
+        let mut sample = Sample::new();
+        sample.turn(TurnOutcome::Running, 5);
+        sample.request(permission(command, command, None));
+        show(window, &view, pane, &sample);
+        window.debug_bounds("chat-output").unwrap().size.height
+    };
+    assert!(asked(window, &long) > asked(window, "ls") * 2.);
+}
+
 /// ADR 0115, "Fluency": a subagent's thousands of steps open and close with those in sight.
 #[test]
 fn a_fold_moves_only_the_rows_in_sight() {

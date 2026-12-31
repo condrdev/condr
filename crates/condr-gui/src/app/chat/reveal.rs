@@ -28,6 +28,14 @@ impl Reveal {
     }
 }
 
+/// Cuts off above and below `bounds` alone: a frame may stand out at the sides.
+fn mask(bounds: Bounds<Pixels>, window: &Window) -> ContentMask<Pixels> {
+    let mut mask = window.content_mask();
+    mask.bounds.origin.y = bounds.origin.y;
+    mask.bounds.size.height = bounds.size.height;
+    mask
+}
+
 impl Element for Reveal {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -82,7 +90,7 @@ impl Element for Reveal {
                 AvailableSpace::MinContent,
             );
             let whole = self.child.layout_as_root(space, window, cx);
-            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            window.with_content_mask(Some(mask(bounds, window)), |window| {
                 self.child.prepaint_at(bounds.origin, window, cx)
             });
             whole.height
@@ -104,7 +112,7 @@ impl Element for Reveal {
         if self.shown >= 1. {
             return self.child.paint(window, cx);
         }
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        window.with_content_mask(Some(mask(bounds, window)), |window| {
             self.child.paint(window, cx)
         });
     }

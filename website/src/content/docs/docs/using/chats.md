@@ -42,7 +42,7 @@ Hooks and MCP servers configured in a folder run without asking. When a folder h
 
 ## Conversation
 
-- **Steps**: while the Agent works, consecutive commands, reads, searches and thoughts share a row, which shows the one in progress; each edit and subagent has a row of its own. Click a row to list its steps, and a step to open its output or diff. All of it stays in the conversation when the turn ends, and the last answer shows how long the turn took and when it ended.
+- **Steps**: while the Agent works, consecutive commands, reads, searches and thoughts share a row, which shows the one in progress; each edit and subagent has a row of its own. Click a row to list its steps, and a step to open its command and output in one frame, or its diff; long lines scroll sideways. All of it stays in the conversation when the turn ends, and the last answer shows how long the turn took and when it ended.
 - **Changed files**: a card after the answer lists the files the turn changed.
 - **To-dos and subagents**: shown beside the conversation in a wide Pane and above the text field in a narrow one.
 - **Scrolling**: the view follows new content while it is at the bottom. After scrolling up, a button leads back down and indicates when the Agent is waiting for an answer.

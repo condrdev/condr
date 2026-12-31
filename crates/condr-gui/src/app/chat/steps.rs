@@ -1,7 +1,8 @@
 //! What an Agent did (ADR 0115): an edit and a subagent have a row each, what else stands
 //! side by side shares one. While the Agent is at it a row says so and, on two lines at
 //! most, what the present step works on; then it is one line. It opens on its steps, and a
-//! step on what it was given and what came of it, a diff for an edit.
+//! step on what it was given and what came of it, in one frame with its line, or a diff for an
+//! edit.
 
 use super::entries::{INDENT, chevron, cut_note, duration_text, now_ms, path_text, running_mark};
 use super::folds::Fold;
@@ -18,7 +19,7 @@ use condr_core::chat::{
 };
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::base::{SelectableText, spring};
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -27,8 +28,14 @@ use std::borrow::Cow;
 
 /// How much of what the present step works on is looked at, more than its lines hold.
 const NOW_LENGTH: usize = 400;
-/// The most of an output that is shown before it scrolls by itself, in rems.
-const OUTPUT_MAX_HEIGHT: f32 = 12.;
+/// The most of a text that is shown before it scrolls by itself, in rems.
+const TEXT_MAX_HEIGHT: f32 = 12.;
+/// The same of a command with its output.
+const STEP_MAX_HEIGHT: f32 = 16.;
+/// How far a step's frame stands out from its line at the sides, and above and below it, so
+/// that the line stays where it is when it opens, in rems.
+const FRAME_SIDE: f32 = 0.625;
+const FRAME_TOP: f32 = 0.25;
 
 /// What a step is about, beside its icon.
 struct StepLine {
@@ -83,9 +90,9 @@ impl ChatView {
             .map(|text| Reveal::new((key.clone(), "now"), now, now_box(text, cx)));
         let shown = self.folds.shown(&fold, open);
         let detail = match ids {
-            _ if shown <= 0. => Vec::new(),
+            _ if shown <= 0. => None,
             [id] => self.step_detail(id, told, window, cx),
-            ids => self.group_detail(ids, window, cx),
+            ids => Some(Detail::Under(self.group_detail(ids, window, cx))),
         };
         let row = row.on_click(cx.listener(move |this, _, _, cx| {
             if let Some(part) = alone.clone() {
@@ -93,16 +100,17 @@ impl ChatView {
             }
             this.toggle(fold.clone(), !open, cx)
         }));
-        v_flex()
+        div()
             .w_full()
             .min_w_0()
             .pl(rems(INDENT * f32::from(depth)))
-            .child(row)
-            .children(now)
-            .when(!detail.is_empty(), |this| {
-                let detail = detail_box(detail).debug_selector(|| "chat-step-detail".into());
-                this.child(Reveal::new((key, "detail"), shown, detail))
-            })
+            .child(opening(
+                key,
+                v_flex().child(row).children(now),
+                detail,
+                shown,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -250,19 +258,10 @@ impl ChatView {
                 let line = line.aria_expanded(open).child(chevron(open)).on_click(
                     cx.listener(move |this, _, _, cx| this.toggle(fold.clone(), !open, cx)),
                 );
-                let own = if shown > 0. {
-                    self.step_detail(id, false, window, cx)
-                } else {
-                    Vec::new()
-                };
-                let part = v_flex()
-                    .w_full()
-                    .min_w_0()
-                    .child(line)
-                    .when(!own.is_empty(), |this| {
-                        this.child(Reveal::new((key, "detail"), shown, detail_box(own)))
-                    });
-                detail.push(part.into_any_element());
+                let own = (shown > 0.)
+                    .then(|| self.step_detail(id, false, window, cx))
+                    .flatten();
+                detail.push(opening(key, line, own, shown, cx).into_any_element());
                 continue;
             };
             let line = line.on_click(
@@ -273,18 +272,19 @@ impl ChatView {
         detail
     }
 
-    /// What a step was given and what came of it, unless that is `told` below it.
+    /// What a step was given and what came of it, unless that is `told` below it; None when
+    /// there is nothing of either.
     fn step_detail(
         &mut self,
         id: &EntryId,
         told: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let Some(entry) = self.model.entry(id) else {
-            return Vec::new();
-        };
+    ) -> Option<Detail> {
+        let entry = self.model.entry(id)?;
+        let framed = as_tool(entry).is_some_and(|tool| tool.diffs.is_empty());
         let (places, cut) = (&self.facts.places, entry.cut);
+        let mut texts = None;
         let mut detail = Vec::new();
         let mut images = Vec::new();
         match &entry.content {
@@ -311,17 +311,35 @@ impl ChatView {
                     };
                     detail.push(diff_box(&mut self.texts, places, key, diff, window, cx));
                 }
-                let input = tool.input.trim();
-                if tool.diffs.is_empty() && shows_input(tool) {
-                    let id = format!("chat-input-{id}");
-                    detail.push(output_box(id, input, false, window, cx));
-                }
-                let output = tool.output.trim_end();
-                let said = tool.diffs.is_empty() || entry.status == EntryStatus::Failed;
-                if said && !told && !output.trim().is_empty() {
-                    let id = format!("chat-output-{id}");
-                    let grows = entry.status == EntryStatus::Running;
-                    detail.push(output_box(id, output, grows, window, cx));
+                let output = Some(tool.output.trim_end())
+                    .filter(|output| !told && !output.trim().is_empty());
+                let output_id = format!("chat-output-{id}");
+                if framed {
+                    let given = given(tool).map(|given| {
+                        let prompt = tool.category == ToolCategory::Run;
+                        let prompt = prompt.then(|| {
+                            let muted = cx.theme().muted_foreground;
+                            div().flex_none().text_color(muted).child("$ ")
+                        });
+                        h_flex()
+                            .debug_selector(|| "chat-given".into())
+                            .items_start()
+                            .children(prompt)
+                            .child(code(format!("chat-input-{id}"), given))
+                            .into_any_element()
+                    });
+                    let output = output.map(|output| code(output_id.clone(), output));
+                    let parts: Vec<_> = given.into_iter().chain(output).collect();
+                    let shape = CodeShape {
+                        wraps: false,
+                        max_height: STEP_MAX_HEIGHT,
+                        grows: entry.status == EntryStatus::Running,
+                    };
+                    texts =
+                        (!parts.is_empty()).then(|| code_area(output_id, parts, shape, window, cx));
+                } else if let Some(output) = output.filter(|_| entry.status == EntryStatus::Failed)
+                {
+                    detail.push(output_box(output_id, output, false, window, cx));
                 }
                 images.clone_from(&tool.images);
             }
@@ -343,7 +361,14 @@ impl ChatView {
         if let Some(cut) = cut {
             detail.push(cut_note(cut, cx));
         }
-        detail
+        if texts.is_none() && detail.is_empty() {
+            return None;
+        }
+        Some(if framed {
+            Detail::Framed(texts, detail)
+        } else {
+            Detail::Under(detail)
+        })
     }
 }
 
@@ -376,15 +401,67 @@ fn group_line(icon: AnyElement, text: String, failed: usize, at_work: bool, cx: 
         })
 }
 
-/// What a row or a step in one opens on, under its line.
-fn detail_box(detail: Vec<AnyElement>) -> Div {
+/// What a row or a step in one opens on.
+enum Detail {
+    /// Set in under its line.
+    Under(Vec<AnyElement>),
+    /// In one frame with its line: what it was given and gave back, and the rest below that.
+    Framed(Option<Div>, Vec<AnyElement>),
+}
+
+/// `line` and as much of what it opens on as is `shown`.
+fn opening(
+    key: SharedString,
+    line: impl IntoElement,
+    detail: Option<Detail>,
+    shown: f32,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    // As much below a frame as it takes of what is above it, so two of them do not touch.
+    let below = rems(FRAME_TOP * shown);
+    let (frame, detail) = match detail {
+        None => (None, None),
+        Some(Detail::Under(parts)) => {
+            let parts = v_flex().gap_1p5().children(parts);
+            (None, Some(parts.pt_1p5().pl(rems(INDENT))))
+        }
+        Some(Detail::Framed(texts, rest)) => {
+            // It takes no room above, so its line does not move for it.
+            let frame = div()
+                .debug_selector(|| "chat-step-frame".into())
+                .absolute()
+                .top(rems(-FRAME_TOP))
+                .bottom(below)
+                .left(rems(-FRAME_SIDE))
+                .right(rems(-FRAME_SIDE))
+                .border_1()
+                .border_color(theme.border.opacity(shown))
+                .rounded(theme.radius)
+                .bg(theme.muted.opacity(0.5 * shown));
+            let body = v_flex()
+                .mx(rems(-FRAME_SIDE))
+                // The frame's own line.
+                .px(px(1.))
+                .pb(px(1.))
+                .border_t_1()
+                .border_color(theme.border)
+                .children(texts)
+                .when(!rest.is_empty(), |this| {
+                    let rest = v_flex().gap_1p5().children(rest);
+                    this.child(rest.px(rems(FRAME_SIDE)).py_2())
+                });
+            (Some(frame), Some(div().pt(rems(FRAME_TOP)).child(body)))
+        }
+    };
     v_flex()
+        .relative()
         .w_full()
         .min_w_0()
-        .pt_1p5()
-        .pl(rems(INDENT))
-        .gap_1p5()
-        .children(detail)
+        .when(frame.is_some(), |this| this.pb(below))
+        .children(frame)
+        .child(line)
+        .children(detail.map(|detail| Reveal::new((key, "detail"), shown, detail.w_full())))
 }
 
 /// What the present step works on, under the row's line.
@@ -454,67 +531,114 @@ pub(super) fn diff_box(
         .into_any_element()
 }
 
-/// Text a tool was given or gave back, as code (ADR 0116) and as it came. One that grows
-/// stays on its end unless the person scrolled it.
+/// Text a tool was given or gave back, in a box of its own; `wraps` for one the person has to
+/// see all of.
 pub(super) fn output_box(
     id: String,
     text: &str,
-    grows: bool,
+    wraps: bool,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
+    let shape = CodeShape {
+        wraps,
+        max_height: TEXT_MAX_HEIGHT,
+        grows: false,
+    };
+    let area = code_area(id.clone(), vec![code(id, text)], shape, window, cx);
+    let theme = cx.theme();
+    area.w_full()
+        .border_1()
+        .border_color(theme.border)
+        .rounded(theme.radius)
+        .bg(theme.muted.opacity(0.5))
+        .into_any_element()
+}
+
+struct CodeShape {
+    /// Long lines wrap; else they scroll sideways.
+    wraps: bool,
+    /// What it scrolls past, in rems.
+    max_height: f32,
+    /// It stays on its end unless the person scrolled it.
+    grows: bool,
+}
+
+/// `texts` one under another as code (ADR 0116), scrolling together.
+fn code_area(
+    id: String,
+    texts: Vec<AnyElement>,
+    shape: CodeShape,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Div {
     let id = SharedString::from(id);
     let scroll = window
         .use_keyed_state(id.clone(), cx, |_, _| ScrollHandle::new())
         .read(cx)
         .clone();
-    if grows && scroll.offset().y <= px(1.) - scroll.max_offset().y {
+    if shape.grows && scroll.offset().y <= px(1.) - scroll.max_offset().y {
         scroll.scroll_to_bottom();
     }
     let theme = cx.theme();
+    let texts = v_flex().gap(theme.mono_font_size).children(texts);
+    // The Kit's track is the window's colour, which the box is not.
+    let bar = Scrollbar::new(&scroll)
+        .styles(|styles| styles.track(|track| track.bg(transparent_black())));
+    let bar = if shape.wraps {
+        bar
+    } else {
+        // A line cut off at the side does not tell that it goes on.
+        bar.mode(ScrollbarMode::Always)
+    };
     div()
         .debug_selector(|| "chat-output".into())
         .relative()
-        .w_full()
         .min_w_0()
-        .border_1()
-        .border_color(theme.border)
-        .rounded(theme.radius)
-        .bg(theme.muted.opacity(0.5))
         .font_family(theme.mono_font_family.clone())
         .text_size(theme.mono_font_size)
         .child(
             div()
                 .id(SharedString::from(format!("{id}-scroll")))
                 .w_full()
-                .max_h(rems(OUTPUT_MAX_HEIGHT))
-                .overflow_y_scroll()
+                .max_h(rems(shape.max_height))
                 .track_scroll(&scroll)
                 .pl_2p5()
-                // Clear of the Kit's scrollbar.
+                // Clear of the Kit's scrollbars.
                 .pr_4()
-                .py_2()
-                .child(SelectableText::new(id, without_escapes(text).into_owned())),
+                .pt_2()
+                .map(|this| {
+                    if shape.wraps {
+                        return this.overflow_y_scroll().pb_2().child(texts.w_full());
+                    }
+                    this.overflow_scroll()
+                        .pb_3()
+                        .whitespace_nowrap()
+                        // As wide and as high as its text, which is how far it scrolls.
+                        .flex()
+                        .items_start()
+                        .child(texts.flex_none().min_w_full())
+                }),
         )
-        // The Kit's track is the window's colour, which the box is not.
-        .child(
-            div().absolute().inset_0().child(
-                Scrollbar::vertical(&scroll)
-                    .styles(|styles| styles.track(|track| track.bg(transparent_black()))),
-            ),
-        )
-        .into_any_element()
+        .child(div().absolute().inset_0().child(bar))
 }
 
-/// Whether what a tool was given says more than its row does.
-fn shows_input(tool: &ToolCall) -> bool {
-    let input = tool.input.trim();
-    match tool.category {
-        // The row has the first line of the command.
-        ToolCategory::Run => input.lines().count() > 1 || input.chars().count() > 80,
-        ToolCategory::Other => !input.is_empty() && input != tool.title.trim(),
-        _ => false,
-    }
+/// Text as it came, to select in.
+fn code(id: String, text: &str) -> AnyElement {
+    let text = without_escapes(text).into_owned();
+    SelectableText::new(SharedString::from(id), text).into_any_element()
+}
+
+/// What a tool was given: a command always, whose line may be cut short; for the others, when
+/// it says more than their line does.
+fn given(tool: &ToolCall) -> Option<&str> {
+    let given = match tool.category {
+        ToolCategory::Run => command(tool).trim(),
+        ToolCategory::Other => tool.input.trim(),
+        _ => "",
+    };
+    let told = tool.category != ToolCategory::Run && given == tool.title.trim();
+    (!given.is_empty() && !told).then_some(given)
 }
 
 fn step_text(entry: &Entry) -> StepLine {

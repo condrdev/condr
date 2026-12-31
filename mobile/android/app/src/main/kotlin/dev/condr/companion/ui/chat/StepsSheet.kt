@@ -477,7 +477,7 @@ private fun StepPage(
     val sideways = remember(id) { Sideways() }
     val across = remember(id) { Across() }
     LazyColumn(Modifier.fillMaxWidth().testTag("step")) {
-      framed("input", text.inputParts)
+      framed("input", text.inputParts, sideways.of("input"))
       text.title?.let { title ->
         item(key = "title") {
           Text(
@@ -527,7 +527,7 @@ private fun StepPage(
           )
         }
       itemsIndexed(text.outputParts, key = { index, _ -> "output $index" }) { _, part ->
-        Mono(part)
+        Mono(part, across = sideways.of("output"))
       }
       items(content.steps, key = { "step ${it.id}" }) { StepRow(it) { open(it.id) } }
       content.cut?.let { cut ->
@@ -546,30 +546,41 @@ private fun StepPage(
 }
 
 /** A command in one frame, which its `parts` share. */
-fun LazyListScope.framed(key: String, parts: List<String>) =
+fun LazyListScope.framed(key: String, parts: List<String>, across: Across? = null) =
   itemsIndexed(parts, key = { index, _ -> "$key $index" }) { index, part ->
-    Mono(part, framed = true, first = index == 0, last = index == parts.lastIndex)
+    Mono(part, across, framed = true, first = index == 0, last = index == parts.lastIndex)
   }
 
-/** Output as it is, or a command in a frame, which its parts share. */
+/**
+ * Output as it is, or a command in a frame, which its parts share. Its long lines scroll `across`,
+ * or wrap without one.
+ */
 @Composable
-fun Mono(text: String, framed: Boolean = false, first: Boolean = true, last: Boolean = true) {
+fun Mono(
+  text: String,
+  across: Across? = null,
+  framed: Boolean = false,
+  first: Boolean = true,
+  last: Boolean = true,
+) {
   val top = if (first) 12.dp else 0.dp
   val bottom = if (last) 12.dp else 0.dp
+  val place =
+    if (framed)
+      Modifier.fillMaxWidth()
+        .padding(horizontal = MARGIN)
+        .padding(top = top / 2, bottom = bottom / 2)
+        .background(
+          MaterialTheme.colorScheme.surface,
+          RoundedCornerShape(top, top, bottom, bottom),
+        )
+        .padding(start = 12.dp, end = 12.dp, top = top, bottom = bottom)
+    else Modifier.fillMaxWidth().padding(horizontal = MARGIN)
   Text(
     text,
     style = mono(),
-    modifier =
-      if (framed)
-        Modifier.fillMaxWidth()
-          .padding(horizontal = MARGIN)
-          .padding(top = top / 2, bottom = bottom / 2)
-          .background(
-            MaterialTheme.colorScheme.surface,
-            RoundedCornerShape(top, top, bottom, bottom),
-          )
-          .padding(start = 12.dp, end = 12.dp, top = top, bottom = bottom)
-      else Modifier.fillMaxWidth().padding(horizontal = MARGIN),
+    softWrap = across == null,
+    modifier = if (across == null) place else with(across) { place.moved() },
   )
 }
 

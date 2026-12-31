@@ -346,6 +346,6 @@ fn a_chat_follows_the_font_sizes() {
     resize(window, FontUse::Interface, 21.);
     let [larger, padded] = measure(window);
     assert!((larger - button * 1.5).abs() < 1., "{larger} from {button}");
-    // Only the space around the output's one line grew, which is 8 px at either side.
-    assert!((padded - output - 8.).abs() < 1., "{padded} from {output}");
+    // Only the space around the output's one line grew, which is 8 px above it and 12 below.
+    assert!((padded - output - 10.).abs() < 1., "{padded} from {output}");
 }

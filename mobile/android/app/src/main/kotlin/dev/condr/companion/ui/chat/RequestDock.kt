@@ -282,6 +282,7 @@ fun LazyListScope.permission(
   across: Across,
 ) {
   val input = content.input.trimEnd()
+  // It wraps: whoever allows it has seen all of it.
   framed("asked", parts)
   for ((index, diff) in content.diffs.withIndex()) {
     item(key = "file $index") { DiffFile(diff) }

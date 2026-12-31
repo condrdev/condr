@@ -282,13 +282,9 @@ impl ChatView {
                     body.push(diff_box(texts, places, key, diff, window, cx));
                 }
                 if diffs.is_empty() && !what.is_empty() {
-                    body.push(output_box(
-                        format!("chat-asked-{id}"),
-                        what,
-                        false,
-                        window,
-                        cx,
-                    ));
+                    // Whoever allows it has seen all of it.
+                    let id = format!("chat-asked-{id}");
+                    body.push(output_box(id, what, true, window, cx));
                 }
                 let muted = cx.theme().muted_foreground;
                 let line = |text: &str| {
