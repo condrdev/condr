@@ -337,8 +337,8 @@ impl ChatView {
     }
 
     /// Has the picture for the image `id` here, as if it had been fetched.
-    #[cfg(target_os = "macos")]
-    pub(in crate::app) fn put_image(&mut self, id: &str, file: Vec<u8>) {
+    #[cfg(any(test, target_os = "macos"))]
+    pub(in crate::app) fn put_image(&mut self, id: &str, file: Vec<u8>, cx: &mut Context<Self>) {
         let Ok(prepared) = super::images::prepare(file) else {
             panic!("the picture can be opened");
         };
@@ -346,6 +346,7 @@ impl ChatView {
             id.into(),
             std::sync::Arc::new(prepared.file),
             prepared.thumb,
+            cx,
         );
     }
 }

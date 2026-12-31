@@ -145,6 +145,11 @@ fn find(home: &Home, session: &str) -> io::Result<Option<PathBuf>> {
 
 /// Each line, without holding more of the file than one.
 fn lines(file: &Path, mut each: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+    lines_until(file, |line| each(line).map(|()| false))
+}
+
+/// The lines up to the one for which `each` says that it is enough.
+fn lines_until(file: &Path, mut each: impl FnMut(&[u8]) -> io::Result<bool>) -> io::Result<()> {
     let mut file = BufReader::new(File::open(file)?);
     let mut line = Vec::new();
     loop {
@@ -152,7 +157,9 @@ fn lines(file: &Path, mut each: impl FnMut(&[u8]) -> io::Result<()>) -> io::Resu
         if file.read_until(b'\n', &mut line)? == 0 {
             return Ok(());
         }
-        each(&line)?;
+        if each(&line)? {
+            return Ok(());
+        }
     }
 }
 
@@ -642,15 +649,18 @@ pub(super) fn image(
     let subagents = subagents(&file.with_extension("").join("subagents"));
     let mut found = None;
     for file in std::iter::once(&file).chain(subagents.values()) {
-        lines(file, |line| {
+        if found.is_some() {
+            break;
+        }
+        lines_until(file, |line| {
             let named = line
                 .windows(entry.len().max(1))
                 .any(|it| it == entry.as_bytes());
-            if found.is_some() || !named {
-                return Ok(());
+            if !named {
+                return Ok(false);
             }
             let Ok(row) = serde_json::from_slice::<Value>(line) else {
-                return Ok(());
+                return Ok(false);
             };
             let content = &row["message"]["content"];
             let steered = &row["attachment"];
@@ -675,7 +685,7 @@ pub(super) fn image(
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
                 found = Some((text(source, "media_type").to_owned(), bytes));
             }
-            Ok(())
+            Ok(found.is_some())
         })?;
     }
     Ok(found)

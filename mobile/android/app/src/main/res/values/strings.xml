@@ -313,6 +313,7 @@
     <string name="question_skip">Skip</string>
     <string name="question_next">Next</string>
     <string name="question_submit">Submit</string>
+    <string name="images_less">Show less</string>
     <string name="image">Image</string>
     <string name="image_not_shown">The image could not be opened: %1$s</string>
     <string name="image_unreadable">%1$s is not an image that can be opened</string>

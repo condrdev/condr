@@ -203,10 +203,10 @@ struct ConversationTests {
             case .line(.foot(let answer, let foot)): "foot \(answer) \(foot.endedAt ?? 0)"
             case .line(.earlier): "earlier"
             case .line(.note): "note"
-            case .line(.row(.message(_, let parts, _, _, _, _, _, _))): parts.text
-            case .line(.row(.steps)): "steps"
-            case .line(.row(.files)): "files"
-            case .line(.row(.outcome)): "outcome"
+            case .line(.row(.message(_, let parts, _, _, _, _, _, _), _)): parts.text
+            case .line(.row(.steps, _)): "steps"
+            case .line(.row(.files, _)): "files"
+            case .line(.row(.outcome, _)): "outcome"
             case .line: "other"
             }
         }
@@ -229,7 +229,8 @@ struct ConversationTests {
     private let steps = ChatRowContent.steps(
         line: .group(
             kind: .run, purpose: nil, counts: [ChatStepCount(kind: .run, tool: "", count: 2)],
-            failed: 0), atWork: false, status: .completed, waits: false, now: nil, only: nil)
+            failed: 0), atWork: false, status: .completed, waits: false, now: nil, only: nil,
+        images: [])
     private let files = ChatRowContent.files(turn: "t", files: [], added: 0, deleted: 0)
 
     @Test func aTurnEndsBelowItsFilesAndLeavesItsStepsWhereTheyWere() {

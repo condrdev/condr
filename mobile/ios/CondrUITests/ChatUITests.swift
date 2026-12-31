@@ -92,6 +92,50 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Files"].waitForNonExistence(timeout: 5), "the menu closed")
     }
 
+    /// A row of steps shows a line of what they gave, then all of it, and each opens with those
+    /// beside it.
+    @MainActor func testAnImageOpensAndLeadsToThoseBesideIt() {
+        let app = launch("images")
+        let picture = { (name: String) in app.buttons[name] }
+        tap(app.buttons["moreImages"])
+        XCTAssertTrue(picture("light.png").waitForExistence(timeout: 5))
+        XCTAssertFalse(picture("gone.png").exists, "one that is gone opens nothing")
+        tap(app.buttons["fewerImages"])
+        XCTAssertTrue(picture("light.png").waitForNonExistence(timeout: 5))
+
+        tap(picture("before.png"))
+        let large = { (name: String) in app.images.matching(identifier: "largeImage")[name] }
+        XCTAssertTrue(large("before.png").waitForExistence(timeout: 10), app.debugDescription)
+        app.swipeLeft()
+        becomes(large("after.png"), "isHittable == true")
+        // Brought near, a swipe moves it instead of leaving it.
+        large("after.png").doubleTap()
+        keep(app, "near")
+        app.swipeLeft(velocity: .slow)
+        XCTAssertTrue(app.staticTexts["2 / 5"].exists)
+        large("after.png").doubleTap()
+        app.swipeLeft()
+        XCTAssertTrue(app.staticTexts["3 / 5"].waitForExistence(timeout: 5))
+        keep(app, "phone")
+        app.swipeLeft()
+        let gone = NSPredicate(format: "label CONTAINS 'it was removed'")
+        XCTAssertTrue(app.staticTexts.matching(gone).firstMatch.waitForExistence(timeout: 5))
+        keep(app, "gone")
+        tap(app.navigationBars.buttons["Close"])
+        tap(picture("after.png"))
+        becomes(large("after.png"), "isHittable == true")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(large("after.png").waitForNonExistence(timeout: 5), "a pull closes it")
+        becomes(picture("after.png"), "isHittable == true")
+    }
+
+    @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Several questions are answered one after the other, and one can be passed over.
     @MainActor func testQuestionsAreAnsweredOneAfterTheOther() {
         let app = launch("several")

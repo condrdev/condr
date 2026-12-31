@@ -3,7 +3,8 @@
 
 use super::views::*;
 use condr_client::chat::{
-    ByTurn, ChatModel, Group, Run, StepSort, StepsLine, as_tool, command, steps_line, steps_status,
+    ByTurn, ChatModel, Group, Run, StepSort, StepsLine, as_tool, command, steps_images, steps_line,
+    steps_status,
 };
 use condr_core::GitDiffStat;
 use condr_core::chat::{
@@ -208,6 +209,7 @@ fn steps_row(run: &Run<'_>, model: &ChatModel) -> ChatRowContent {
             [entry] => Some(entry.id.to_string()),
             _ => None,
         },
+        images: steps_images(entries).iter().map(Into::into).collect(),
     }
 }
 

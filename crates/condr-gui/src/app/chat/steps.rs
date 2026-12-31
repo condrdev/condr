@@ -2,7 +2,7 @@
 //! side by side shares one. While the Agent is at it a row says so and, on two lines at
 //! most, what the present step works on; then it is one line. It opens on its steps, and a
 //! step on what it was given and what came of it, in one frame with its line, or a diff for an
-//! edit.
+//! edit. The images it gave are below the row, open or not.
 
 use super::entries::{INDENT, chevron, cut_note, duration_text, now_ms, path_text, running_mark};
 use super::folds::Fold;
@@ -11,7 +11,9 @@ use super::texts::{Places, TextKey, Texts, markdown_view};
 use super::view::ChatView;
 use crate::app::diff_pane::patch_text;
 use crate::widgets::git_marks::diff_stat;
-use condr_client::chat::{StepSort, StepsLine, as_tool, command, steps_line, steps_status};
+use condr_client::chat::{
+    StepSort, StepsLine, as_tool, command, steps_images, steps_line, steps_status,
+};
 use condr_core::GitDiffStat;
 use condr_core::chat::{
     Entry, EntryContent, EntryId, EntryStatus, TodoItem, TodoStatus, ToolCall, ToolCategory,
@@ -23,6 +25,7 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use relative_path::RelativePathBuf;
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -68,17 +71,22 @@ impl ChatView {
         let fold = Fold::Step(first.id.clone());
         // One more may come to share the row, where this one is open as it is here.
         let alone = (ids.len() == 1).then(|| Fold::Part(first.id.clone()));
+        let images = steps_images(&entries);
+        // Its only step has nothing to say but the image below it.
+        let bare = matches!(entries[..], [entry] if is_bare(entry));
+        let file = bare.then(|| self.file_read(first)).flatten();
         let hover = cx.theme().foreground;
         let row = self
             .row_line(&entries, at_work, cx)
             .id(key.clone())
             .debug_selector(|| "chat-step".into())
-            .role(Role::Button)
-            .aria_expanded(open)
             .w_full()
-            .cursor_pointer()
-            .hover(move |style| style.text_color(hover))
-            .child(chevron(open));
+            .when(!bare || file.is_some(), |this| {
+                this.role(Role::Button)
+                    .cursor_pointer()
+                    .hover(move |style| style.text_color(hover))
+            })
+            .when(!bare, |this| this.aria_expanded(open).child(chevron(open)));
         // What it works on goes with a move once it does no longer.
         let motion = cx.theme().motion_tokens().spring_control;
         let to = if at_work && !open { 1. } else { 0. };
@@ -94,16 +102,25 @@ impl ChatView {
             [id] => self.step_detail(id, told, window, cx),
             ids => Some(Detail::Under(self.group_detail(ids, window, cx))),
         };
-        let row = row.on_click(cx.listener(move |this, _, _, cx| {
-            if let Some(part) = alone.clone() {
-                this.folds.set(part, !open);
-            }
-            this.toggle(fold.clone(), !open, cx)
-        }));
+        let row = match file {
+            Some(file) => row.on_click(
+                cx.listener(move |this, _, window, cx| this.show_file(file.clone(), window, cx)),
+            ),
+            None if bare => row,
+            None => row.on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(part) = alone.clone() {
+                    this.folds.set(part, !open);
+                }
+                this.toggle(fold.clone(), !open, cx)
+            })),
+        };
+        let indent = INDENT * f32::from(depth);
+        let room = self.column_width(window) - indent - INDENT;
+        let images = self.image_strip(ids[0].as_str(), images, room, false, cx);
         div()
             .w_full()
             .min_w_0()
-            .pl(rems(INDENT * f32::from(depth)))
+            .pl(rems(indent))
             .child(opening(
                 key,
                 v_flex().child(row).children(now),
@@ -111,7 +128,16 @@ impl ChatView {
                 shown,
                 cx,
             ))
+            .children(images.map(|images| div().pt_1p5().pl(rems(INDENT)).child(images)))
             .into_any_element()
+    }
+
+    /// The file of the Workspace that a step read.
+    fn file_read(&self, entry: &Entry) -> Option<RelativePathBuf> {
+        as_tool(entry)
+            .filter(|tool| tool.category == ToolCategory::Read)
+            .filter(|_| entry.status != EntryStatus::Failed)
+            .and_then(|tool| self.facts.places.file(&tool.title))
     }
 
     /// The line of a row: its only step, thoughts aside, or how many there were of each sort.
@@ -237,10 +263,7 @@ impl ChatView {
             let Some(entry) = self.model.entry(id) else {
                 continue;
             };
-            let file = as_tool(entry)
-                .filter(|tool| tool.category == ToolCategory::Read)
-                .filter(|_| entry.status != EntryStatus::Failed)
-                .and_then(|tool| self.facts.places.file(&tool.title));
+            let (file, bare) = (self.file_read(entry), is_bare(entry));
             let key = SharedString::from(format!("chat-part-{id}"));
             let fold = Fold::Part(id.clone());
             let open = self.folds.open(&fold, thoughts);
@@ -250,8 +273,13 @@ impl ChatView {
                 .step_line(entry, cx)
                 .id(key.clone())
                 .debug_selector(|| "chat-part".into())
+                .w_full();
+            if bare && file.is_none() {
+                detail.push(line.into_any_element());
+                continue;
+            }
+            let line = line
                 .role(Role::Button)
-                .w_full()
                 .cursor_pointer()
                 .hover(move |style| style.text_color(hover));
             let Some(file) = file else {
@@ -286,7 +314,6 @@ impl ChatView {
         let (places, cut) = (&self.facts.places, entry.cut);
         let mut texts = None;
         let mut detail = Vec::new();
-        let mut images = Vec::new();
         match &entry.content {
             EntryContent::Thought { text } => {
                 if !text.trim().is_empty() {
@@ -341,22 +368,8 @@ impl ChatView {
                 {
                     detail.push(output_box(output_id, output, false, window, cx));
                 }
-                images.clone_from(&tool.images);
             }
             _ => {}
-        }
-        if !images.is_empty() {
-            let images: Vec<AnyElement> = images
-                .iter()
-                .map(|image| self.image_chip(image, cx))
-                .collect();
-            detail.push(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .children(images)
-                    .into_any_element(),
-            );
         }
         if let Some(cut) = cut {
             detail.push(cut_note(cut, cx));
@@ -461,7 +474,10 @@ fn opening(
         .when(frame.is_some(), |this| this.pb(below))
         .children(frame)
         .child(line)
-        .children(detail.map(|detail| Reveal::new((key, "detail"), shown, detail.w_full())))
+        .children(detail.map(|detail| {
+            let detail = detail.w_full().debug_selector(|| "chat-step-detail".into());
+            Reveal::new((key, "detail"), shown, detail)
+        }))
 }
 
 /// What the present step works on, under the row's line.
@@ -639,6 +655,17 @@ fn given(tool: &ToolCall) -> Option<&str> {
     };
     let told = tool.category != ToolCategory::Run && given == tool.title.trim();
     (!given.is_empty() && !told).then_some(given)
+}
+
+/// Whether a step gave images and nothing else to open it for.
+fn is_bare(entry: &Entry) -> bool {
+    as_tool(entry).is_some_and(|tool| {
+        !tool.images.is_empty()
+            && tool.diffs.is_empty()
+            && tool.output.trim().is_empty()
+            && given(tool).is_none()
+            && entry.cut.is_none()
+    })
 }
 
 fn step_text(entry: &Entry) -> StepLine {

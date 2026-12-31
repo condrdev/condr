@@ -4,7 +4,7 @@ import UIKit
 
 /// A row SwiftUI draws: one of the conversation's, or one the app adds to it.
 nonisolated enum ChatLine: Hashable, Sendable {
-    case row(ChatRowContent)
+    case row(ChatRowContent, allImages: Bool)
     /// Copy, how long its Turn took and when it ended, under the answer that ended it.
     case foot(answer: String, ChatFoot)
     /// What there is before the first row.
@@ -21,8 +21,8 @@ nonisolated enum ChatLine: Hashable, Sendable {
     var sizing: AnyHashable {
         switch self {
         case .foot: "foot"
-        case .row(.steps(_, _, _, _, nil, _)): "steps"
-        case .row(.running): "running"
+        case .row(.steps(_, _, _, _, nil, _, let images), _) where images.isEmpty: "steps"
+        case .row(.running, _): "running"
         case .step: "step"
         default: self
         }
@@ -49,11 +49,12 @@ actor ChatReader {
 
     init(_ chat: Chat) { self.chat = chat }
 
-    func read(_ style: ChatStyle, notLoaded: String?) -> ChatReading {
+    func read(_ style: ChatStyle, notLoaded: String?, spread: Set<String>) -> ChatReading {
         let changes = chat.take()
         take(changes, style)
         return ChatReading(
-            items: conversation(order, rows, texts: texts, now: now, notLoaded: notLoaded),
+            items: conversation(
+                order, rows, texts: texts, now: now, notLoaded: notLoaded, spread: spread),
             forks: Set(
                 rows.compactMap { id, content in
                     if case .answer(_, _, _, let foot?) = content, foot.forks { id } else { nil }
@@ -97,7 +98,7 @@ actor ChatReader {
 /// The conversation as the list shows it, first to last.
 nonisolated func conversation(
     _ order: [String], _ rows: [String: ChatRowContent], texts: [String: LaidText], now: ChatNow?,
-    notLoaded: String? = nil
+    notLoaded: String? = nil, spread: Set<String> = []
 ) -> [ChatItem] {
     var items: [ChatItem] = []
     if let earlier = now?.earlier, earlier != .nothing, !order.isEmpty {
@@ -115,7 +116,7 @@ nonisolated func conversation(
     /// What the row above leaves free below it, being as tall as a finger needs.
     func spare() -> CGFloat {
         switch items.last?.body {
-        case .line(.foot), .line(.row(.steps)): 8
+        case .line(.foot), .line(.row(.steps, _)): 8
         default: 0
         }
     }
@@ -142,7 +143,10 @@ nonisolated func conversation(
             case .steps, .running: 8
             default: 16
             }
-        items.append(ChatItem(ChatItem.ID(row: id), gap: gap - spare(), .row(content)))
+        items.append(
+            ChatItem(
+                ChatItem.ID(row: id), gap: gap - spare(),
+                .row(content, allImages: spread.contains(id))))
     }
     close()
     if !items.isEmpty { items[0].gap = 8 }
@@ -206,8 +210,6 @@ final class ChatRoom {
     /// Bumped to bring the conversation to its end.
     private(set) var follow = 0
     var following = true
-    /// Images as they were decoded, by id.
-    private(set) var images: [String: UIImage] = [:]
 
     @ObservationIgnored let chat: Chat
     @ObservationIgnored let writer: ChatWriter
@@ -220,6 +222,14 @@ final class ChatRoom {
     @ObservationIgnored private var loadsEarlier = false
     /// Why the page before the first row did not come, which is not asked for again by itself.
     @ObservationIgnored private var notLoaded: String?
+    /// The rows that show all their images, not only a line of them.
+    @ObservationIgnored private var spread: Set<String> = []
+    /// Images as they were decoded, by id. Those longest out of sight go first.
+    @ObservationIgnored private let images = {
+        let images = NSCache<NSString, UIImage>()
+        images.totalCostLimit = 64 << 20
+        return images
+    }()
 
     init(_ ref: PaneRef, chat: Chat, writer: ChatWriter, alerts: Alerts) {
         self.ref = ref
@@ -262,7 +272,7 @@ final class ChatRoom {
             repeat {
                 stale = false
                 guard let style else { break }
-                take(await reader.read(style, notLoaded: notLoaded))
+                take(await reader.read(style, notLoaded: notLoaded, spread: spread))
             } while stale
             reading = false
         }
@@ -409,44 +419,49 @@ final class ChatRoom {
 
     // MARK: Images
 
-    /// An image of the conversation, fetched once.
+    /// Shows all of a row's images, or one line of them again.
+    func spreadImages(of row: String) {
+        if spread.remove(row) == nil { spread.insert(row) }
+        refresh()
+    }
+
+    func known(_ image: ChatImage) -> UIImage? { images.object(forKey: image.id as NSString) }
+
+    /// An image of the conversation, fetched as it comes into sight.
     func image(_ image: ChatImage) async -> UIImage? {
-        if let known = images[image.id] { return known }
+        if let known = known(image) { return known }
         // As large as a row shows it, not as it came: a conversation may have many.
         let small = try? await move { chat -> UIImage? in
             let whole = UIImage(data: try chat.image(id: image.id))
             return whole?.preparingThumbnail(of: fitting(whole?.size ?? .zero, within: 700))
         }
         guard let small else { return nil }
-        images[image.id] = small
+        keep(small, as: image.id)
         return small
     }
 
-    /// Where they are while the system's viewer shows them.
+    /// Where they are while one is shown large.
     nonisolated private static let opened = URL.temporaryDirectory.appending(path: "chat-images")
 
     /// Removes those an app that ended meanwhile left there.
     nonisolated static func sweep() { try? FileManager.default.removeItem(at: opened) }
 
-    /// An image as it came, in a file of its own for the system's viewer.
-    func file(of image: ChatImage) async -> URL? {
-        do {
-            return try await move { chat in
-                let folder = Self.opened.appending(path: UUID().uuidString)
-                try FileManager.default.createDirectory(
-                    at: folder, withIntermediateDirectories: true)
-                let kind = image.mime.split(separator: "/").last.map(String.init) ?? "png"
-                let file = folder.appending(path: "\(localized("Image")).\(kind)")
-                try chat.image(id: image.id).write(to: file)
-                return file
-            }
-        } catch {
-            alerts.report(localized("The image could not be opened: \(error.words)"))
-            return nil
+    /// An image as it came, in a file of its own, which can be shared.
+    func file(of image: ChatImage) async throws -> URL {
+        try await move { chat in
+            let folder = Self.opened.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let kind = image.mime.split(separator: "/").last.map(String.init) ?? "png"
+            let file = folder.appending(path: "\(localized("Image")).\(kind)")
+            try chat.image(id: image.id).write(to: file)
+            return file
         }
     }
 
-    func keep(_ image: UIImage, as id: String) { images[id] = image }
+    func keep(_ image: UIImage, as id: String) {
+        let pixels = image.size.width * image.size.height * image.scale * image.scale
+        images.setObject(image, forKey: id as NSString, cost: Int(pixels) * 4)
+    }
 }
 
 /// `size` made to fit in a square of `side`, its shape kept; one that fits stays as it is.

@@ -2,6 +2,7 @@
 //! speaks (ADR 0115). One adapter per protocol turns both into these; it does no IO with
 //! the process itself, so a recorded conversation tests it whole.
 
+use base64::Engine as _;
 use condr_core::chat::{
     ChatOffer, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MessageId, RequestAnswer,
     TodoItem, TurnId, TurnOutcome, Until,
@@ -239,6 +240,31 @@ impl Output {
     }
 }
 
+/// Where an image's bytes are.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::server) enum ImageSource {
+    Base64(String),
+    /// The CLI names only the file, which may be gone by now.
+    File(String),
+}
+
+impl ImageSource {
+    /// `None` once its file is gone.
+    pub(super) fn read(&self) -> io::Result<Option<Vec<u8>>> {
+        match self {
+            Self::Base64(data) => {
+                let bytes = base64::prelude::BASE64_STANDARD.decode(data);
+                bytes.map(Some).map_err(io::Error::other)
+            }
+            Self::File(path) => match std::fs::read(path) {
+                Ok(bytes) => Ok(Some(bytes)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error),
+            },
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::server) enum Event {
     /// The handshake is over and messages can go.
@@ -274,11 +300,11 @@ pub(in crate::server) enum Event {
     /// `Withdrawn`.
     Put(Box<Entry>),
     /// The image an Entry names by this id, before that Entry: for a CLI that gives it only
-    /// as it tells the conversation.
+    /// as it tells the conversation, or takes a process to give it again.
     Image {
         id: String,
         mime: String,
-        base64: String,
+        source: ImageSource,
     },
     /// `message` is the adapter's own, sent for whoever answered `request`: before the Turn it
     /// begins and its Entry.

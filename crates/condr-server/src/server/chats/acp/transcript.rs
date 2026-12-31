@@ -5,7 +5,7 @@
 //! which texts are one, so this puts them together.
 
 use super::{NO_COMMAND, tools};
-use crate::server::chats::adapter::{Event, Output};
+use crate::server::chats::adapter::{Event, ImageSource, Output};
 use crate::server::chats::entries::{Place, now, shown_path, text};
 use condr_core::chat::{
     ChatImage, Entry, EntryContent, EntryId, EntryStatus, MarkerKind, MessageId, MessagePart,
@@ -1024,7 +1024,7 @@ fn image(entry: &EntryId, index: usize, content: &Value, out: &mut Output) -> Ch
     out.event(Event::Image {
         id: image.id.clone(),
         mime: image.mime.clone(),
-        base64: text(content, "data").to_owned(),
+        source: ImageSource::Base64(text(content, "data").to_owned()),
     });
     image
 }

@@ -17,12 +17,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -35,6 +37,7 @@ import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.Writing
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.chat.ConversationList
+import dev.condr.companion.ui.chat.ImageStrip
 import dev.condr.companion.ui.chat.PieceRow
 import dev.condr.companion.ui.chat.QueueBox
 import dev.condr.companion.ui.chat.Sideways
@@ -51,6 +54,7 @@ import uniffi.condr_mobile.ChatChanges
 import uniffi.condr_mobile.ChatColumn
 import uniffi.condr_mobile.ChatEarlier
 import uniffi.condr_mobile.ChatEditing
+import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatNow
 import uniffi.condr_mobile.ChatPart
 import uniffi.condr_mobile.ChatPhase
@@ -104,6 +108,8 @@ class ChatRowsTest {
       rows += message("sent", (parts.single() as ChatPart.Text).text)
       return ChatSent.Delivered
     }
+
+    override fun image(id: String): ByteArray = throw MobileException.Refused("gone")
 
     override fun leave() {}
 
@@ -279,5 +285,12 @@ class ChatRowsTest {
     assertEquals(compose.activity.getString(R.string.open_link, "condr"), action.label)
     compose.runOnUiThread { action.action() }
     assertEquals(2, opened.size)
+  }
+
+  @Test
+  fun anImageTheDeviceDoesNotHaveKeepsItsPlaceAndOpensNothing() {
+    open(Library(pages = 0)) { ImageStrip(listOf(ChatImage("a", "image/png", "a.png", 1u)), it) }
+    compose.waitForIdle()
+    compose.onNodeWithContentDescription("a.png").assertIsDisplayed().assertHasNoClickAction()
   }
 }

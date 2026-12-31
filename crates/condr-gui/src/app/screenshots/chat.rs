@@ -71,7 +71,9 @@ impl Stage<'_> {
             this.put_chat(1, pane, chat, window, cx);
             let chat = this.chat_view(1, pane).unwrap().clone();
             chat.update(cx, |chat, cx| {
-                chat.put_image("flash", flash());
+                for (id, width, height) in SHOTS {
+                    chat.put_image(id, drawn(width, height), cx);
+                }
                 assert!(matches!(
                     chat.received(Ok(sample), cx).0,
                     Received::Applied(_)
@@ -136,12 +138,23 @@ impl Stage<'_> {
     }
 }
 
-fn flash() -> Vec<u8> {
+/// The images there are, by id, and how large each is. Any other is gone.
+const SHOTS: [(&str, u32, u32); 7] = [
+    ("flash", 640, 400),
+    ("window", 1440, 900),
+    ("phone", 590, 1278),
+    ("sidebar", 300, 900),
+    ("icon", 64, 64),
+    ("wide", 1600, 420),
+    ("dialog", 900, 700),
+];
+
+fn drawn(width: u32, height: u32) -> Vec<u8> {
     let mut file = std::io::Cursor::new(Vec::new());
-    RgbaImage::from_fn(640, 400, |x, y| {
+    RgbaImage::from_fn(width, height, |x, y| {
         image::Rgba([
-            (x * 200 / 640) as u8 + 40,
-            (y * 160 / 400) as u8 + 60,
+            (x * 200 / width) as u8 + 40,
+            (y * 160 / height) as u8 + 60,
             220,
             255,
         ])
@@ -185,12 +198,46 @@ const FOUND_ZH: &str = "原因是清得太早。重连后 `settle_bootstrap` 先
 清空后显示占位。更简单，但每次重连都会闪一下。\n\n我建议第一种。";
 
 fn picture() -> MessagePart {
-    MessagePart::Image(ChatImage {
-        id: "flash".into(),
+    MessagePart::Image(shot_named("flash"))
+}
+
+fn shot_named(id: &str) -> ChatImage {
+    ChatImage {
+        id: id.into(),
         mime: "image/png".into(),
-        name: Some("flash.png".into()),
+        name: Some(format!("{id}.png")),
         bytes: 48_000,
-    })
+    }
+}
+
+/// A Turn that looks at `shots` in one row and at one in a row of its own.
+fn looking(shots: &[&str]) -> Sample {
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Completed, 64);
+    let asked = sample.user("Does the new dialog look right in each of these?");
+    if let EntryContent::User(message) = &mut asked.content {
+        message.parts.insert(0, picture());
+        message
+            .parts
+            .insert(1, MessagePart::Image(shot_named("sidebar")));
+    }
+    sample.tool(ToolCategory::Run, "script/screenshots.sh", |tool| {
+        tool.exit_code = Some(0);
+    });
+    for id in shots {
+        sample.tool(ToolCategory::Read, &format!("shots/{id}.png"), |tool| {
+            tool.images = vec![ChatImage {
+                name: None,
+                ..shot_named(id)
+            }];
+        });
+    }
+    sample.answer("Four of them do. The dialog is cut off at the bottom of the last one.");
+    sample.tool(ToolCategory::Read, "shots/dialog.png", |tool| {
+        tool.images = vec![shot_named("dialog")];
+    });
+    sample.answer("With the fix it fits.");
+    sample
 }
 
 /// The first Turn, done, and the second message.
@@ -870,6 +917,30 @@ pub(super) fn chats(
     stage.light(cx, "43-chat-done-light");
     stage.show(cx, &done(true));
     in_chinese(cx, window, view, |cx| stage.shot(cx, "43c-chat-done-zh"));
+
+    // What it looked at: a line of it, all of it, one of them large, and in a light theme.
+    let shots = [
+        "window", "phone", "sidebar", "gone", "icon", "wide", "dialog",
+    ];
+    stage.show(cx, &looking(&shots));
+    stage.shot(cx, "43k-chat-images");
+    stage.light(cx, "43k-chat-images-light");
+    let click = |cx: &mut VisualTestAppContext, x: f32, y: f32| {
+        cx.simulate_click(window, point(px(x), px(y)), Modifiers::default());
+        settle(cx, window);
+    };
+    click(cx, 737., 350.);
+    stage.shot(cx, "43l-chat-images-all");
+    click(cx, 475., 350.);
+    stage.shot(cx, "43m-chat-image-large");
+    stage.light(cx, "43m-chat-image-large-light");
+    for _ in 0..3 {
+        cx.simulate_keystrokes(window, "right");
+        settle(cx, window);
+    }
+    stage.shot(cx, "43n-chat-image-gone");
+    cx.simulate_keystrokes(window, "escape");
+    settle(cx, window);
 
     // Each font larger (ADR 0116), and a menu in the interface's.
     let font = |size| FontSetting {

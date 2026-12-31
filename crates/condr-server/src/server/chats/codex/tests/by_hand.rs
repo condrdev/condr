@@ -1108,6 +1108,29 @@ user steers: [image] [image/png 9] Look [hologram]
     );
 }
 
+/// Asked for by itself, each would take a process.
+#[test]
+fn an_image_comes_with_its_entry() {
+    let images = |item: Value| -> Vec<(String, ImageSource)> {
+        let chat = read_again(item);
+        let told = chat.events.iter().filter_map(|event| match event {
+            Event::Image { id, source, .. } => Some((id.clone(), source.clone())),
+            _ => None,
+        });
+        told.collect()
+    };
+    let viewed = json!({ "type": "imageView", "id": "v", "path": "/work/a.png" });
+    let file = ImageSource::File("/work/a.png".into());
+    assert_eq!(images(viewed), [("v:0".into(), file)]);
+    let shot = json!({
+        "type": "mcpToolCall", "id": "m", "server": "browser", "tool": "shot",
+        "status": "completed", "arguments": {},
+        "result": { "content": [{ "type": "image", "mimeType": "image/png", "data": "QUJD" }] },
+    });
+    let data = ImageSource::Base64("QUJD".into());
+    assert_eq!(images(shot), [("m:0".into(), data)]);
+}
+
 #[test]
 fn what_codex_says_beside_the_conversation_is_one_line_each() {
     let mut chat = Chat::in_turn("t1");

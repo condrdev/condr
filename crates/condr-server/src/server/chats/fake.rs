@@ -2,7 +2,8 @@
 //! lines of JSON that name an [`Event`] each, and is told what an [`Adapter`] is asked.
 
 use super::adapter::{
-    Adapter, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings, Start, StartFrom,
+    Adapter, Event, ImageSource, Message, Output, Part, Past, Protocol, RecordRead, Settings,
+    Start, StartFrom,
 };
 use condr_core::ChatSpec;
 use condr_core::chat::{
@@ -239,7 +240,7 @@ impl Adapter for FakeAdapter {
             "image" => Event::Image {
                 id: text("id"),
                 mime: "image/png".into(),
-                base64: text("data"),
+                source: ImageSource::Base64(text("data")),
             },
             "sent_for" => Event::SentFor {
                 message: message().unwrap(),

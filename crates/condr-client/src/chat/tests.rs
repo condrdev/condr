@@ -1,9 +1,9 @@
 use super::*;
 use condr_core::chat::{
-    ChatAbilities, ChatPhase, ChatProblem, ChatProblemKind, Editing, EntryContent, EntryStatus,
-    Marker, MarkerKind, MessageId, MessagePart, Origin, PauseReason, QueuedMessage, RequestKind,
-    RequestState, RunningSubagent, Sender, ToolCall, ToolCategory, ToolDiff, TurnOutcome,
-    UserMessage,
+    ChatAbilities, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, Editing, EntryContent,
+    EntryStatus, Marker, MarkerKind, MessageId, MessagePart, Origin, PauseReason, QueuedMessage,
+    RequestKind, RequestState, RunningSubagent, Sender, ToolCall, ToolCategory, ToolDiff,
+    TurnOutcome, UserMessage,
 };
 use condr_core::protocol::encode_chat_request;
 use condr_core::{GitChangeStatus, GitDiffStat};
@@ -627,4 +627,50 @@ fn a_message_that_takes_anothers_place_waits_like_any_other_once_something_keeps
     let problem = ChatProblem::new(ChatProblemKind::StartFailed, "");
     model.state.phase = ChatPhase::Problem(problem);
     assert_eq!(replaces(&model), None);
+}
+
+#[test]
+fn a_rows_images_go_by_their_files_or_tools() {
+    let image = |id: &str, name: Option<&str>| ChatImage {
+        id: id.into(),
+        mime: "image/png".into(),
+        name: name.map(Into::into),
+        bytes: 1,
+    };
+    let step = |category, name: &str, title: &str, images| {
+        let EntryContent::Tool(call) = tool(category, &[]) else {
+            unreachable!()
+        };
+        EntryContent::Tool(ToolCall {
+            name: name.into(),
+            title: title.into(),
+            images,
+            ..call
+        })
+    };
+    let read =
+        |title: &str, id: &str| step(ToolCategory::Read, "Read", title, vec![image(id, None)]);
+    let shots = vec![image("c", None), image("d", Some("page.png"))];
+    let told = Told::default()
+        .entry("1", None, read("/tmp/shots/one.png", "a"))
+        .entry("2", None, tool(ToolCategory::Run, &[]))
+        .entry("3", None, read(r"C:\shots\two.png", "b"))
+        .entry(
+            "4",
+            None,
+            step(ToolCategory::Other, "screenshot", "", shots),
+        );
+    let entries: Vec<&Entry> = told.entries.iter().collect();
+    let images = steps_images(&entries);
+    let images: Vec<_> = images
+        .iter()
+        .map(|image| (image.id.as_str(), image.name.as_deref().unwrap()))
+        .collect();
+    let expected = [
+        ("a", "one.png"),
+        ("b", "two.png"),
+        ("c", "screenshot"),
+        ("d", "page.png"),
+    ];
+    assert_eq!(images, expected);
 }

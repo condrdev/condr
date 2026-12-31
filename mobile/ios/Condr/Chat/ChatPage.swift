@@ -262,7 +262,7 @@ private struct Conversation: View {
         let more: UIAction?
         switch item.body {
         case .text, .card: more = room.forks.contains(row) ? fork(row) : nil
-        case .line(.row(.message(_, let parts, _, _, _, _, false, let editing))):
+        case .line(.row(.message(_, let parts, _, _, _, _, false, let editing), _)):
             more = editing != .no && room.takesMessages ? edit(row, parts, editing) : nil
         case .line: return nil
         }

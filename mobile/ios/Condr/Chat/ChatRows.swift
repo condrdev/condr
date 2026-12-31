@@ -1,5 +1,4 @@
 import CondrKit
-import QuickLook
 import SwiftUI
 
 /// A row of a Chat's pages that SwiftUI draws: none of them grows by the second (ADR 0115).
@@ -14,7 +13,7 @@ struct ChatLineView: View {
     var body: some View {
         Group {
             switch line {
-            case .row(let content): row(content)
+            case .row(let content, let allImages): row(content, allImages)
             case .foot(let answer, let end): foot(answer, end)
             case .earlier(let earlier): self.earlier(earlier)
             case .notLoaded(let reason):
@@ -26,7 +25,7 @@ struct ChatLineView: View {
             case .step(let step): StepRow(step: step)
             case .todo(let todo): TodoRow(todo: todo)
             case .images(let images):
-                if let room { Pictures(images: images, room: room, side: 160) }
+                if let room { Pictures(images: images, room: room, size: .large) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -35,22 +34,31 @@ struct ChatLineView: View {
     }
 
     @ViewBuilder
-    private func row(_ content: ChatRowContent) -> some View {
+    private func row(_ content: ChatRowContent, _ allImages: Bool) -> some View {
         switch content {
         case .message(let message, let parts, let sender, _, _, let unconfirmed, let sending, _):
             MessageRow(
-                parts: parts, sender: sender, unconfirmed: unconfirmed, sending: sending,
-                room: room,
+                id: id, parts: parts, sender: sender, unconfirmed: unconfirmed,
+                sending: sending, allImages: allImages, room: room,
                 again: message.map { id in { room?.sendAgain(id) } }, all: { open(.text(id)) })
         case .answer: EmptyView()
-        case .steps(let line, let atWork, let status, let waits, let now, let only):
-            Button {
-                open(only.map { .step($0) } ?? .steps(id))
-            } label: {
-                StepsRow(line: line, atWork: atWork, status: status, waits: waits, now: now)
+        case .steps(let line, let atWork, let status, let waits, let now, let only, let images):
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    open(only.map { .step($0) } ?? .steps(id))
+                } label: {
+                    StepsRow(line: line, atWork: atWork, status: status, waits: waits, now: now)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("steps")
+                if !images.isEmpty, let room {
+                    Pictures(
+                        images: images, room: room, size: .step, all: allImages,
+                        spread: { room.spreadImages(of: id) }
+                    )
+                    .padding(.bottom, 8)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("steps")
         case .running(let startedAt, let held):
             RunningRow(from: startedAt, held: held)
         case .files(let turn, let files, let added, let deleted):
@@ -246,11 +254,13 @@ extension ChatRoom {
 
 /// What someone sent: at the right, on a tint.
 private struct MessageRow: View {
+    let id: String
     let parts: [ChatPart]
     let sender: ChatSender?
     let unconfirmed: Bool
     /// It is on its way.
     let sending: Bool
+    let allImages: Bool
     let room: ChatRoom?
     let again: (() -> Void)?
     let all: () -> Void
@@ -262,7 +272,9 @@ private struct MessageRow: View {
                     .padding(.trailing, 4)
             }
             if !parts.images.isEmpty, let room {
-                Pictures(images: parts.images, room: room, side: 84, trailing: true)
+                Pictures(
+                    images: parts.images, room: room, size: .message, all: allImages,
+                    spread: { room.spreadImages(of: id) })
             }
             ForEach(parts.files, id: \.self) { path in
                 Label(fileName(path), systemImage: "doc")
@@ -316,68 +328,6 @@ extension Color {
     static let bubble = Color(.systemGray5)
     /// Behind a card on a Chat's page.
     static let card = Color(.secondarySystemGroupedBackground)
-}
-
-/// Images of a message or a step, each of which opens.
-struct Pictures: View {
-    let images: [ChatImage]
-    let room: ChatRoom
-    let side: CGFloat
-    var trailing = false
-    @State private var shown: URL?
-
-    var body: some View {
-        // As many beside one another as the narrowest phone has room for.
-        let most = side > 100 ? 2 : 3
-        VStack(alignment: trailing ? .trailing : .leading, spacing: 6) {
-            ForEach(Array(stride(from: 0, to: images.count, by: most)), id: \.self) { start in
-                HStack(spacing: 6) {
-                    ForEach(images[start..<min(start + most, images.count)], id: \.id) { image in
-                        Button {
-                            Task { shown = await room.file(of: image) }
-                        } label: {
-                            Picture(image: image, room: room, side: side)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(image.name ?? localized("Image"))
-                    }
-                }
-            }
-        }
-        .quickLookPreview($shown)
-        .onChange(of: shown) { was, _ in
-            if let was { try? FileManager.default.removeItem(at: was.deletingLastPathComponent()) }
-        }
-    }
-}
-
-/// One of them, its place kept while it comes.
-struct Picture: View {
-    let image: ChatImage
-    let room: ChatRoom
-    let side: CGFloat
-    @State private var failed = false
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(Color.bubble)
-            .frame(width: side, height: side)
-            .overlay {
-                if let shown = room.images[image.id] {
-                    Image(uiImage: shown).resizable().scaledToFill()
-                } else if failed {
-                    Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary)
-                } else {
-                    ProgressView()
-                }
-            }
-            .clipShape(.rect(cornerRadius: 14, style: .continuous))
-            // Again once the phone has caught up: it may have been offline.
-            .task(id: room.updating) {
-                failed = false
-                failed = await room.image(image) == nil
-            }
-    }
 }
 
 // MARK: - Cards and lines

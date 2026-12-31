@@ -309,7 +309,12 @@ impl ChatView {
             .into_any_element()
     }
 
-    pub(super) fn render_user(&mut self, id: &EntryId, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_user(
+        &mut self,
+        id: &EntryId,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(Entry {
             content: EntryContent::User(user),
             cut,
@@ -326,7 +331,7 @@ impl ChatView {
         let pane = self.pane;
         let group = SharedString::from(format!("chat-message-{id}"));
         let actions = self.render_message_actions(id, group.clone(), cx);
-        self.message(id.as_str(), &user.parts, sender, cx)
+        self.message(id.as_str(), &user.parts, sender, window, cx)
             .group(group)
             .when_some(cut, |this, cut| this.child(cut_note(cut, cx)))
             .when(user.unconfirmed, |this| {
@@ -367,7 +372,12 @@ impl ChatView {
 
     /// A message the Server has not answered yet, or whose place in the conversation the
     /// Agent is on its way to.
-    pub(super) fn render_sending(&mut self, id: MessageId, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_sending(
+        &mut self,
+        id: MessageId,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let sending = self.sending.iter().find(|sending| sending.id == id);
         let replacing = self.model.replacing().filter(|message| message.id == id);
         let (parts, sender) = match (sending, replacing) {
@@ -376,7 +386,7 @@ impl ChatView {
             _ => return div().into_any_element(),
         };
         let sender = sender.filter(|sender| !sender.is_user_in_app());
-        self.message(&id.to_string(), &parts, sender.as_ref(), cx)
+        self.message(&id.to_string(), &parts, sender.as_ref(), window, cx)
             .opacity(0.6)
             .into_any_element()
     }
@@ -388,6 +398,7 @@ impl ChatView {
         key: &str,
         parts: &[MessagePart],
         sender: Option<&Sender>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let images: Vec<ChatImage> = parts
@@ -397,17 +408,16 @@ impl ChatView {
                 _ => None,
             })
             .collect();
-        let images: Vec<AnyElement> = images
-            .iter()
-            .map(|image| self.image_chip(image, cx))
-            .collect();
+        let wide = if self.is_narrow() { 0.94 } else { 0.82 };
+        let room = self.column_width(window) * wide;
+        let images = self.image_strip(key, images, room, true, cx);
         let (text, names) = message_text(parts);
         let theme = cx.theme();
         let named = HighlightStyle {
             color: Some(theme.link),
             ..HighlightStyle::default()
         };
-        let width = relative(if self.is_narrow() { 0.94 } else { 0.82 });
+        let width = relative(wide);
         v_flex()
             .w_full()
             .min_w_0()
@@ -425,16 +435,7 @@ impl ChatView {
                         .child(name),
                 )
             })
-            .when(!images.is_empty(), |this| {
-                this.child(
-                    h_flex()
-                        .max_w(width)
-                        .flex_wrap()
-                        .justify_end()
-                        .gap_1p5()
-                        .children(images),
-                )
-            })
+            .children(images.map(|images| div().w(width).child(images)))
             .when(!text.trim().is_empty(), |this| {
                 this.child(
                     div()

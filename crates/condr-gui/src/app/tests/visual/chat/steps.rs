@@ -2,7 +2,7 @@
 //! how one becomes the other.
 
 use super::*;
-use condr_core::chat::Entry;
+use condr_core::chat::{ChatImage, Entry};
 use gpui_kit::{Pixels, ScrollDelta, ScrollEvent};
 
 fn put(entry: &Entry) -> EntryChange {
@@ -287,4 +287,161 @@ fn a_fold_moves_only_the_rows_in_sight() {
         built.dedup();
         assert!(built.len() < 200, "{} rows", built.len());
     }
+}
+
+/// `count` files read, each an image of its own width that nothing is told of but its id.
+fn looked_at(count: u32) -> Sample {
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Completed, 20);
+    sample.user("Look at them");
+    for ix in 0..count {
+        let id = format!("shot-{ix}");
+        sample.tool(ToolCategory::Read, &format!("/shots/{id}.png"), |tool| {
+            tool.images = vec![ChatImage {
+                id,
+                mime: "image/png".into(),
+                name: None,
+                bytes: 100,
+            }];
+        });
+    }
+    sample.answer("They are fine.");
+    sample
+}
+
+/// Has the images `ids` here, each 20 pixels wider than the one before.
+fn arrive(window: &mut VisualTestContext, chat: &Entity<ChatView>, ids: std::ops::Range<u32>) {
+    window.update(|_, cx| {
+        chat.update(cx, |chat, cx| {
+            for ix in ids {
+                let mut file = std::io::Cursor::new(Vec::new());
+                image::RgbaImage::new(100 + ix * 20, 80)
+                    .write_to(&mut file, image::ImageFormat::Png)
+                    .unwrap();
+                chat.put_image(&format!("shot-{ix}"), file.into_inner(), cx);
+            }
+            cx.notify();
+        });
+    });
+    settle(window, chat);
+}
+
+fn height(window: &mut VisualTestContext, selector: &'static str) -> Pixels {
+    window.debug_bounds(selector).unwrap().size.height
+}
+
+/// The images are in sight while their row is closed, in one line until the rest is asked
+/// for, and nothing moves as they arrive.
+#[test]
+fn images_stand_below_their_closed_row_in_one_line() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let chat = show(window, &view, pane, &looked_at(9));
+    assert!(!shows(window, "chat-step-detail"));
+    let (line, answer) = (height(window, "chat-images"), top(window, "chat-answer"));
+    arrive(window, &chat, 0..9);
+    assert_eq!(height(window, "chat-images"), line);
+    assert_eq!(top(window, "chat-answer"), answer);
+    assert!(shows(window, "chat-images-more") && !shows(window, "chat-images-less"));
+
+    // The row opens on its steps, which do not show them again.
+    click(window, "chat-step");
+    settle(window, &chat);
+    assert!(shows(window, "chat-step-detail"));
+    assert_eq!(height(window, "chat-images"), line);
+
+    click(window, "chat-images-more");
+    settle(window, &chat);
+    assert!(!shows(window, "chat-images-more"));
+    assert!(height(window, "chat-images") >= line * 2.);
+    click(window, "chat-images-less");
+    settle(window, &chat);
+    assert_eq!(height(window, "chat-images"), line);
+    assert!(shows(window, "chat-images-more"));
+
+    // A few have no more to show.
+    let chat = show(window, &view, pane, &looked_at(1));
+    arrive(window, &chat, 0..1);
+    assert!(shows(window, "chat-thumb") && !shows(window, "chat-images-more"));
+    // Its one step has nothing to open but the image.
+    click(window, "chat-step");
+    settle(window, &chat);
+    assert!(!shows(window, "chat-step-detail"));
+}
+
+/// The keys and the buttons lead from an image to those beside it, those not in the line
+/// included; one the Device does not have says so and is passed.
+#[test]
+fn a_large_image_leads_to_those_beside_it() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let chat = show(window, &view, pane, &looked_at(6));
+    arrive(window, &chat, 0..5);
+    let line = window.debug_bounds("chat-images").unwrap();
+    let first = point(line.left() + px(20.), line.center().y);
+    window.simulate_click(first, Modifiers::default());
+    assert!(wait_until(window, |window| shows(
+        window,
+        "chat-image-picture"
+    )));
+    let scale = window.update(|window, _| window.scale_factor());
+    let is = |window: &mut VisualTestContext, ix: u32| {
+        let wide = px((100 + ix * 20) as f32 / scale);
+        wait_until(window, |window| {
+            draw(window);
+            let picture = window.debug_bounds("chat-image-picture");
+            picture.is_some_and(|picture| picture.size.width == wide)
+        })
+    };
+    assert!(is(window, 0));
+    window.simulate_keystrokes("left");
+    assert!(is(window, 0), "it is the first");
+    // Quicker than they come.
+    window.simulate_keystrokes("right right right");
+    assert!(is(window, 3));
+    click(window, "chat-image-next");
+    assert!(is(window, 4));
+    window.simulate_keystrokes("right");
+    assert!(wait_until(window, |window| {
+        draw(window);
+        !shows(window, "chat-image-picture") && shows(window, "chat-image-large")
+    }));
+    window.simulate_keystrokes("left");
+    assert!(is(window, 4));
+    window.simulate_keystrokes("escape");
+    assert!(wait_until(window, |window| !shows(
+        window,
+        "chat-image-large"
+    )));
+}
+
+/// What a subagent looked at is its own until its row is open.
+#[test]
+fn a_subagents_images_come_with_its_steps() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = looked_at(2);
+    let agent = sample.tool(ToolCategory::Subagent, "explore", |_| {});
+    let agent = agent.id.clone();
+    for entry in &mut sample.entries {
+        let read = matches!(&entry.content, EntryContent::Tool(tool) if !tool.images.is_empty());
+        if read {
+            entry.parent = Some(agent.clone());
+        }
+    }
+    let chat = show(window, &view, pane, &sample);
+    arrive(window, &chat, 0..2);
+    assert!(!shows(window, "chat-images"));
+    click(window, "chat-step");
+    settle(window, &chat);
+    assert!(shows(window, "chat-images"));
 }

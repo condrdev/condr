@@ -4,7 +4,7 @@
 use super::markdown::{self, Markdown};
 use super::rows::{self, Row, RowContent};
 use super::views::*;
-use condr_client::chat::{self, ChatModel};
+use condr_client::chat::{self, ChatModel, steps_images};
 use condr_core::PaneId;
 use condr_core::chat::{
     ChatUpdate, Entry, EntryChange, EntryContent, EntryId, EntryStatus, FAST_SPEED, QueuedMessage,
@@ -410,7 +410,7 @@ impl Content {
                 content.input = tool.input.clone();
                 content.output = tool.output.clone();
                 content.diffs = tool.diffs.iter().map(Into::into).collect();
-                content.images = tool.images.iter().map(Into::into).collect();
+                content.images = steps_images(&[entry]).iter().map(Into::into).collect();
             }
             EntryContent::Todo(items) => content.todo = todo(items),
             EntryContent::Request(_) => content.request = self.request(entry),

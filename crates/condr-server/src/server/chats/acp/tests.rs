@@ -7,7 +7,7 @@ mod process;
 mod scenarios;
 
 use super::super::adapter::{Adapter as _, Event, Message, Output, Part, StartFrom as Which};
-use super::super::adapter::{Settings, Start};
+use super::super::adapter::{ImageSource, Settings, Start};
 use super::super::kept::{Kept, line};
 use super::Live;
 use agent_client_protocol_schema::v1 as acp;

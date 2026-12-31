@@ -28,6 +28,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 use std::borrow::Cow;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -735,7 +736,7 @@ impl ChatView {
                         attached.image.mime = prepared.mime.into();
                         attached.image.bytes = file.len() as u64;
                         attached.state = Upload::Waiting(Arc::clone(&file));
-                        this.images.put(id.clone(), file, prepared.thumb);
+                        this.images.put(id.clone(), file, prepared.thumb, cx);
                         this.upload(id, cx);
                         this.draft_changed(cx);
                     }
@@ -844,8 +845,9 @@ impl ChatView {
             .map(|(image, status, reason, again)| {
                 let picture = self.thumb(&image.id, cx);
                 let name = super::images::image_name(&image);
-                let id = image.id;
-                let (open, retry, remove) = (id.clone(), id.clone(), id.clone());
+                let id = image.id.clone();
+                let alone: Rc<[ChatImage]> = [image].into();
+                let (retry, remove) = (id.clone(), id.clone());
                 let tile = Attachment::new()
                     .id(SharedString::from(format!("chat-attached-{id}")))
                     .small()
@@ -856,11 +858,11 @@ impl ChatView {
                         None => AttachmentMedia::new().child(Icon::new(Glyph::Image)),
                     })
                     .when(refused, |this| this.border_color(cx.theme().warning))
-                    .tooltip(reason.unwrap_or_else(|| name.clone()))
+                    .tooltip(reason.unwrap_or(name))
                     // What opens it lies over the button to try again, and would take its click.
                     .when(!again, |this| {
                         this.on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_image(open.clone(), name.clone(), window, cx)
+                            this.open_images(Rc::clone(&alone), 0, window, cx)
                         }))
                     })
                     .when(again, |this| {

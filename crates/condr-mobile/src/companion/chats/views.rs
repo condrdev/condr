@@ -93,6 +93,8 @@ pub enum ChatRowContent {
         now: Option<ChatWork>,
         /// The step there is alone, which [`super::Chat::step`] gives.
         only: Option<String>,
+        /// What the steps showed, each with a name to go by.
+        images: Vec<ChatImage>,
     },
     /// The files a Turn changed, each shown by [`super::Chat::changed_file`].
     Files {

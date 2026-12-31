@@ -704,6 +704,13 @@ impl ChatView {
         })
     }
 
+    /// How wide the conversation's column is, in rems.
+    pub(super) fn column_width(&self, window: &Window) -> f32 {
+        let gutter = self.gutter();
+        let right = self.aside_margin(window).unwrap_or(gutter);
+        ((self.width - gutter - right) / window.rem_size()).min(COLUMN)
+    }
+
     /// `child` in the conversation's column.
     pub(super) fn column(&self, child: impl IntoElement, window: &Window) -> Div {
         let gutter = self.gutter();
@@ -736,8 +743,8 @@ impl ChatView {
                 self.render_earlier(cx)
             }
             Row::HistoryNote => self.render_history_note(cx),
-            Row::User(id) => self.render_user(&id, cx),
-            Row::Sending(id) => self.render_sending(id, cx),
+            Row::User(id) => self.render_user(&id, window, cx),
+            Row::Sending(id) => self.render_sending(id, window, cx),
             Row::Answer { id, depth, last } => self.render_answer(&id, depth, last, cx),
             Row::Step {
                 entries,

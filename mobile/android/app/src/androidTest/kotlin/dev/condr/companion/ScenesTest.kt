@@ -5,7 +5,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -461,6 +464,44 @@ class ScenesTest {
       shows("Release notes for 0.3.6")
       compose.onNodeWithText("Update the interface library").performClick()
       shows("Continue in", substring = true)
+    }
+  }
+
+  @Test
+  fun aRowShowsALineOfImagesAndEachOpensWithThoseBesideIt() {
+    open("chat", "chat" to "images").use {
+      shows("no longer flickers", substring = true)
+      val conversation = compose.onNodeWithTag("conversation")
+      conversation.performScrollToNode(hasContentDescription("And 2 more"))
+      compose.onNodeWithContentDescription("light.png").assertDoesNotExist()
+      compose.onNodeWithContentDescription("And 2 more").performClick()
+      compose.onNodeWithContentDescription("light.png").assertExists()
+      conversation.performScrollToNode(hasContentDescription("Show less"))
+      compose.onNodeWithContentDescription("Show less").performClick()
+      compose.onNodeWithContentDescription("light.png").assertDoesNotExist()
+
+      conversation.performScrollToNode(hasContentDescription("before.png"))
+      compose.onNodeWithContentDescription("before.png").performClick()
+      shows("1 / 5")
+      compose.onNodeWithTag("images").performTouchInput { swipeLeft() }
+      shows("2 / 5")
+      shows("after.png")
+      // Brought near, a swipe moves it instead of leaving it.
+      compose.onNodeWithTag("images").performTouchInput { doubleClick() }
+      compose.waitForIdle()
+      compose.onNodeWithTag("images").performTouchInput { swipeLeft() }
+      shows("2 / 5")
+      compose.onNodeWithTag("images").performTouchInput { doubleClick() }
+      compose.waitForIdle()
+      compose.onNodeWithTag("images").performTouchInput { swipeLeft() }
+      shows("3 / 5")
+      compose.onNodeWithTag("images").performTouchInput { swipeLeft() }
+      shows("4 / 5")
+      shows("it was removed", substring = true)
+      compose
+        .onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("images")))
+        .performClick()
+      compose.onNodeWithTag("images").assertDoesNotExist()
     }
   }
 }

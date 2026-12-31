@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.condr.companion.R
 import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.Viewing
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.theme.tint
 import kotlinx.coroutines.Dispatchers
@@ -511,8 +512,10 @@ private fun StepPage(
           )
         }
       todo(content.todo)
-      items(content.images, key = { "image ${it.id}" }) {
-        Picture(it, chat, 480.dp, Modifier.padding(horizontal = MARGIN, vertical = 6.dp))
+      itemsIndexed(content.images, key = { _, image -> "image ${image.id}" }) { index, image ->
+        Box(Modifier.padding(horizontal = MARGIN, vertical = 6.dp)) {
+          Picture(image, chat, 200.dp, 328.dp) { chat.viewing = Viewing(content.images, index) }
+        }
       }
       pieces?.let { pieces(it, sideways) }
       for ((index, diff) in content.diffs.withIndex()) {

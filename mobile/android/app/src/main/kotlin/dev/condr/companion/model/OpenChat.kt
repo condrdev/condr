@@ -18,6 +18,7 @@ import uniffi.condr_mobile.ChatAnswer
 import uniffi.condr_mobile.ChatCommand
 import uniffi.condr_mobile.ChatDiff
 import uniffi.condr_mobile.ChatFile
+import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatInterface
 import uniffi.condr_mobile.ChatModelChoice
 import uniffi.condr_mobile.ChatNow
@@ -34,6 +35,9 @@ import uniffi.condr_mobile.MobileException
 
 /** How often the connection may drop an attachment before the person is asked. */
 private const val MOST_DROPS = 3
+
+/** The images open over the page, from the one at [at] on. */
+class Viewing(val images: List<ChatImage>, val at: Int)
 
 /**
  * The Chat on screen (ADR 0115): what the library last said of it, and what the person does in it.
@@ -84,6 +88,9 @@ class OpenChat(
   /** Moves whenever the phone has caught up, for what could not be fetched before. */
   var catchUps by mutableIntStateOf(0)
     private set
+
+  /** The page's own, since the row they were opened from may go meanwhile. */
+  var viewing: Viewing? by mutableStateOf(null)
 
   /** An edited message is on its way. */
   private var replacing by mutableStateOf(false)

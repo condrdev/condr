@@ -274,6 +274,7 @@ private fun ColumnScope.ChatBody(
       }
     null -> {}
   }
+  chat.viewing?.let { ImageViewer(it, chat) { chat.viewing = null } }
   chat.writing.edit?.let { edit ->
     edit.ends?.let { running ->
       ConfirmDialog(

@@ -2,7 +2,6 @@ package dev.condr.companion.ui.chat
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -34,19 +33,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -62,7 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.condr.companion.R
@@ -70,10 +64,8 @@ import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.LocalStores
 import kotlinx.coroutines.launch
-import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatPart
 import uniffi.condr_mobile.ChatRowContent
-import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.TurnOutcome
 
 // The conversation's rows that are not an answer's text (ADR 0115).
@@ -93,9 +85,16 @@ fun RowView(line: RowLine, chat: OpenChat, agent: String, actions: RowActions) {
       if (content.sending) SendingRow(content.parts, chat)
       else MessageRow(line, content, chat, actions)
     is ChatRowContent.Steps ->
-      StepsRow(content) {
-        val only = content.only
-        if (only != null) actions.step(only) else actions.steps(line.row.id)
+      Column {
+        StepsRow(content) {
+          val only = content.only
+          if (only != null) actions.step(only) else actions.steps(line.row.id)
+        }
+        ImageStrip(
+          content.images,
+          chat,
+          Modifier.padding(start = MARGIN, end = MARGIN, bottom = 12.dp),
+        )
       }
     is ChatRowContent.Running -> RunningRow(content)
     is ChatRowContent.Files -> FilesCard(content, actions)
@@ -155,6 +154,7 @@ private fun MessageRow(
           true
         }
       },
+      hold = { actions.hold(line.key, line.row.id, Offset.Zero) },
     )
     val id = message.message
     if (message.unconfirmed) {
@@ -189,10 +189,14 @@ private fun MessageColumn(modifier: Modifier, content: @Composable ColumnScope.(
   )
 
 @Composable
-private fun MessageParts(parts: List<ChatPart>, chat: OpenChat, modifier: Modifier = Modifier) {
-  for (part in parts.filterIsInstance<ChatPart.Image>()) {
-    Picture(part.image, chat, 176.dp, modifier.widthIn(max = 240.dp))
-  }
+private fun MessageParts(
+  parts: List<ChatPart>,
+  chat: OpenChat,
+  modifier: Modifier = Modifier,
+  hold: (() -> Unit)? = null,
+) {
+  val images = parts.filterIsInstance<ChatPart.Image>().map { it.image }
+  ImageStrip(images, chat, widest = 92.dp, atEnd = true, hold = hold)
   val text = messageText(parts, MaterialTheme.colorScheme.primary)
   if (text.isNotBlank()) MessageText(text, textModifier = modifier)
 }
@@ -216,54 +220,6 @@ fun MessageText(
       color = MaterialTheme.colorScheme.onSecondaryContainer,
       modifier = textModifier.padding(horizontal = 14.dp, vertical = 10.dp),
     )
-  }
-}
-
-/** An image of the conversation, fetched from the Device as it comes into view. */
-@Composable
-fun Picture(image: ChatImage, chat: OpenChat, height: Dp, modifier: Modifier = Modifier) {
-  val name = image.name ?: stringResource(R.string.image)
-  val shown by
-    produceState<Result<ImageBitmap>?>(
-      Pictures.known(image.id)?.let { Result.success(it) },
-      image.id,
-      chat.catchUps,
-    ) {
-      if (value?.isSuccess == true) return@produceState
-      value =
-        try {
-          Pictures.decoded(image.id, chat.image(image.id))?.let { Result.success(it) }
-            ?: Result.failure(MobileException.Invalid(name))
-        } catch (failure: MobileException) {
-          Result.failure(failure)
-        }
-    }
-  val shape = RoundedCornerShape(16.dp)
-  val picture = shown?.getOrNull()
-  val failure = shown?.exceptionOrNull()
-  when {
-    picture != null ->
-      Image(
-        picture,
-        contentDescription = name,
-        contentScale = ContentScale.Fit,
-        modifier = modifier.heightIn(max = height).clip(shape),
-      )
-    failure != null ->
-      Text(
-        stringResource(R.string.image_not_shown, failure.message ?: name),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier =
-          modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape).padding(12.dp),
-      )
-    else ->
-      Box(
-        Modifier.size(height).background(MaterialTheme.colorScheme.surfaceContainerHigh, shape),
-        contentAlignment = Alignment.Center,
-      ) {
-        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-      }
   }
 }
 

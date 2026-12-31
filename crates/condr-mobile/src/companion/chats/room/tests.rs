@@ -780,3 +780,32 @@ fn an_edited_message_stands_in_the_others_place_until_something_keeps_it() {
     app.take(&mut content);
     assert_eq!(app.order, ["entry:first", "entry:seen"]);
 }
+
+#[test]
+fn a_row_and_its_step_give_the_images_with_a_name() {
+    let mut look = edit(1, "look", "t", "/shots/one.png", 0);
+    if let EntryContent::Tool(tool) = &mut look.content {
+        tool.category = ToolCategory::Read;
+        tool.diffs.clear();
+        tool.images = vec![condr_core::chat::ChatImage {
+            id: "a".into(),
+            mime: "image/png".into(),
+            name: None,
+            bytes: 9,
+        }];
+    }
+    let (content, app) = open(whole(
+        vec![turn("t", Ended::Completed)],
+        None,
+        vec![user(0, "ask", Some("t"), "Look"), look],
+    ));
+    let ChatRowContent::Steps { images, .. } = app.row("steps:look") else {
+        panic!("it is no step");
+    };
+    let step = content.step("look").unwrap();
+    for images in [images, &step.images] {
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].id, "a");
+        assert_eq!(images[0].name.as_deref(), Some("one.png"));
+    }
+}

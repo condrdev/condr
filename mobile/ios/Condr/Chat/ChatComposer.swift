@@ -240,7 +240,7 @@ struct ChatComposer: View {
                 UploadTile(upload: upload) { writer.attachAgain(id) }
             }
         case (_, .image(let image)):
-            Picture(image: image, room: room, side: Tile.side)
+            Picture(image: image, room: room, height: Tile.side, widest: Tile.side)
                 .overlay {
                     if writer.imagesRefused {
                         RoundedRectangle(cornerRadius: Tile.corner, style: .continuous)

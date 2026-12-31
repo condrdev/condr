@@ -12,6 +12,8 @@ nonisolated enum DemoChatState: String {
     case edit, question, several, secret, plan, long
     case working, answering, queued, paused
     case done, editing, text, failed, lost, unconfirmed, marks
+    /// Steps that gave images, one of which is gone.
+    case images
     /// A Turn of a great many steps.
     case many
     case empty, trust, missing, signin, old, held, gone, failedstart, updating, restoring
@@ -51,7 +53,8 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
                         : .group(kind: steps[0].kind, purpose: nil, counts: counts, failed: failed),
                     atWork: atWork != nil,
                     status: atWork != nil ? .running : .completed,
-                    waits: false, now: atWork, only: steps.count == 1 ? steps[0].id : nil), id: id)
+                    waits: false, now: atWork, only: steps.count == 1 ? steps[0].id : nil,
+                    images: steps.flatMap { DemoChat.images(of: $0) }), id: id)
         }
 
         mutating func add(_ content: ChatRowContent, id: String? = nil) {
@@ -66,13 +69,14 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
             (now.running, now.working, now.todo, now.subagents) = (false, false, [], [])
             order.removeAll { $0 == DemoChat.present }
             for (id, row) in rows {
-                guard case .steps(_, true, _, _, _, let only) = row, var step = steps[id]?.first
+                guard case .steps(_, true, _, _, _, let only, let images) = row,
+                    var step = steps[id]?.first
                 else { continue }
                 (step.status, step.endedAt) = (status, step.startedAt.map { $0 + 24_000 })
                 steps[id] = [step]
                 rows[id] = .steps(
                     line: .step(step: step), atWork: false, status: status, waits: false, now: nil,
-                    only: only)
+                    only: only, images: images)
             }
         }
 
@@ -170,6 +174,7 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
             content.steps = [Self.looked[1], Self.edited]
         default: content.input = step.title
         }
+        content.images = Self.images(of: step)
         return content
     }
 
@@ -187,7 +192,11 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
 
     override func image(id: String) throws -> Data {
         if let known = state.withLock({ $0.images[id] }) { return known }
-        let size = CGSize(width: 900, height: 700)
+        if id == "shot-gone" { throw MobileError.Refused(message: "it was removed") }
+        // Those of a phone among those of a window.
+        let size =
+            id.hasSuffix("phone")
+            ? CGSize(width: 500, height: 900) : CGSize(width: 900, height: 700)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).pngData { context in
@@ -459,6 +468,18 @@ nonisolated extension DemoChat {
             "clippy", .run, "cargo clippy --all-targets", seconds: 11, status: .failed, exit: 101),
         step("clippy2", .run, "cargo clippy --all-targets", seconds: 9, exit: 0),
     ]
+
+    private static let shots = ["before", "after", "phone", "gone", "light"].map {
+        step("shot-\($0)", .read, "/tmp/shots/\($0).png")
+    }
+
+    /// What a step showed.
+    fileprivate static func images(of step: ChatStep) -> [ChatImage] {
+        guard step.id.hasPrefix("shot-") else { return [] }
+        return [
+            ChatImage(id: step.id, mime: "image/png", name: fileName(step.title), bytes: 8_000)
+        ]
+    }
 
     private static func count(_ kind: ChatStepKind, _ count: UInt32) -> ChatStepCount {
         ChatStepCount(kind: kind, tool: "", count: count)
@@ -831,6 +852,11 @@ nonisolated extension DemoChat {
                 .marker(kind: .processLost, text: "", by: nil),
                 .unknown(summary: "holographic_note"),
                 .unsupported(summary: "mcp/elicit: choose a colour"), editing: .compacted)
+        case .images:
+            var state = ended()
+            state.add(shots, counts: [count(.read, 5)])
+            state.add(answer)
+            return state
         case .many:
             var state = working()
             state.endTurn(.completed)

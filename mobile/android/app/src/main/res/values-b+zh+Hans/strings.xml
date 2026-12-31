@@ -289,6 +289,7 @@
     <string name="question_skip">跳过</string>
     <string name="question_next">下一题</string>
     <string name="question_submit">提交</string>
+    <string name="images_less">收起</string>
     <string name="image">图片</string>
     <string name="image_not_shown">图片打不开：%1$s</string>
     <string name="image_unreadable">%1$s 不是能打开的图片</string>

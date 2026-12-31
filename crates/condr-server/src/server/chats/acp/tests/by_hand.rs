@@ -507,7 +507,11 @@ fn an_image_comes_with_its_entry_live_and_told_again() {
     let images = |chat: &Chat| -> Vec<(String, String)> {
         let events = chat.events.iter();
         let told = events.filter_map(|event| match event {
-            Event::Image { id, base64, .. } => Some((id.clone(), base64.clone())),
+            Event::Image {
+                id,
+                source: ImageSource::Base64(data),
+                ..
+            } => Some((id.clone(), data.clone())),
             _ => None,
         });
         told.collect()

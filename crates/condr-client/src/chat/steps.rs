@@ -2,7 +2,9 @@
 //! which has its own words for it.
 
 use super::ChatModel;
-use condr_core::chat::{Entry, EntryContent, EntryStatus, RequestKind, ToolCall, ToolCategory};
+use condr_core::chat::{
+    ChatImage, Entry, EntryContent, EntryStatus, RequestKind, ToolCall, ToolCategory,
+};
 
 /// How a row is told in its one line.
 #[derive(Debug, PartialEq)]
@@ -67,6 +69,26 @@ pub fn steps_status(entries: &[&Entry]) -> EntryStatus {
     .into_iter()
     .find(|status| entries.iter().any(|entry| entry.status == *status))
     .unwrap_or(EntryStatus::Completed)
+}
+
+/// The images the steps of a row gave, in their order. One without a name of its own goes by
+/// the file that was read, or by its tool.
+pub fn steps_images(entries: &[&Entry]) -> Vec<ChatImage> {
+    let tools = entries.iter().filter_map(|entry| as_tool(entry));
+    let named = |tool: &ToolCall, image: &ChatImage| {
+        let name = match tool.category {
+            ToolCategory::Read => tool.title.trim().rsplit(['/', '\\']).next(),
+            _ => Some(&*tool.name),
+        };
+        let name = name.filter(|name| !name.is_empty()).map(str::to_owned);
+        ChatImage {
+            name: image.name.clone().or(name),
+            ..image.clone()
+        }
+    };
+    tools
+        .flat_map(|tool| tool.images.iter().map(move |image| named(tool, image)))
+        .collect()
 }
 
 /// Whether it shares a row with its neighbours, which an edit and a subagent do not.

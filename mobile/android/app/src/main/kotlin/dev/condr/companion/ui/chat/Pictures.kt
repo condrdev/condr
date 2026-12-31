@@ -14,9 +14,10 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The images a Chat shows, decoded no larger than a phone draws them and kept for a while. */
+/** The images a Chat shows small, decoded about as large as it draws them and kept for a while. */
 object Pictures {
-  private const val LONGEST = 1_600
+  private const val LONGEST = 480
+  private const val LARGE = 2_048
   private const val KEPT_BYTES = 48 * 1024 * 1024
 
   private val kept =
@@ -29,6 +30,10 @@ object Pictures {
   /** None for what is no image Android can read. */
   suspend fun decoded(id: String, bytes: ByteArray): ImageBitmap? =
     withContext(Dispatchers.Default) { decode(bytes, LONGEST) }?.also { kept.put(id, it) }
+
+  /** For the whole screen, with something left to come nearer to; not kept. */
+  suspend fun large(bytes: ByteArray): ImageBitmap? =
+    withContext(Dispatchers.Default) { decode(bytes, LARGE) }
 
   /** With its longer side between `most` and twice that, or as it is where it is shorter. */
   fun decode(bytes: ByteArray, most: Int): ImageBitmap? {

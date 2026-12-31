@@ -10,6 +10,8 @@ mod device;
 mod entries;
 mod folds;
 mod foot;
+mod image_strip;
+mod image_viewer;
 mod images;
 mod pages;
 mod pickers;

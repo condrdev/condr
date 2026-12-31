@@ -19,6 +19,8 @@ pub(super) enum Fold {
     Step(EntryId),
     /// A step on its own line in the row it shares.
     Part(EntryId),
+    /// The images of a row beyond its one line of them, by the row's key.
+    Images(String),
 }
 
 /// What the person opened and closed, and the one that is on its way there.

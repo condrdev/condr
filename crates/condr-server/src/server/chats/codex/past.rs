@@ -2,13 +2,12 @@
 //! own answers, and ends.
 
 use super::history;
-use super::items::{self, Source};
+use super::items;
 use super::transcript::started_threads;
 use super::wire::{self, HistoryItem, Item, Page, Thread, Turn};
 use super::{Codex, HELD, NOT_READ};
 use crate::server::chats::adapter::{OPENING_BYTES, Past};
 use crate::server::chats::one_off::{OneOff, below};
-use base64::Engine as _;
 use condr_core::AgentKind;
 use condr_core::chat::{EntryId, cut_text, summary_line};
 use condr_core::protocol::PastConversation;
@@ -57,6 +56,9 @@ pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<
     Ok(found)
 }
 
+/// One the Chat no longer keeps, as it keeps the newest of [`Event::Image`].
+///
+/// [`Event::Image`]: crate::server::chats::adapter::Event::Image
 pub(super) fn image(
     codex: &Codex,
     thread: &str,
@@ -101,17 +103,7 @@ pub(super) fn image(
     let Some((image, source)) = found else {
         return Ok(None);
     };
-    let bytes = match source {
-        Source::Base64(data) => base64::engine::general_purpose::STANDARD
-            .decode(data)
-            .map_err(io::Error::other)?,
-        Source::File(path) => match std::fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        },
-    };
-    Ok(Some((image.mime, bytes)))
+    Ok(source.read()?.map(|bytes| (image.mime, bytes)))
 }
 
 /// Whether the background server Codex's terminals share has the conversation, as it does for

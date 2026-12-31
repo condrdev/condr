@@ -1,6 +1,7 @@
 //! What one of Codex's items says, as an Entry's content (ADR 0115).
 
 use super::wire::{Block, Change, CommandItem, Input, Item, Kind};
+use crate::server::chats::adapter::ImageSource as Source;
 use crate::server::chats::entries::marker_summary;
 use condr_core::chat::{
     ChatImage, EntryContent, EntryId, EntryStatus, Marker, MarkerKind, MessageId, MessagePart,
@@ -288,13 +289,6 @@ pub(super) fn user(item: &Item, steered: bool) -> Option<(UserMessage, String)> 
         unconfirmed: false,
     };
     Some((message, summary))
-}
-
-/// Where an image's bytes are.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum Source {
-    Base64(String),
-    File(String),
 }
 
 /// Every image of an item, in order, with a name a Stream can ask for it by.

@@ -289,6 +289,7 @@
     <string name="question_skip">スキップ</string>
     <string name="question_next">次へ</string>
     <string name="question_submit">送信</string>
+    <string name="images_less">表示を減らす</string>
     <string name="image">画像</string>
     <string name="image_not_shown">画像を開けませんでした: %1$s</string>
     <string name="image_unreadable">%1$sは開ける画像ではありません</string>

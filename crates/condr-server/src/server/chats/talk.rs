@@ -1,7 +1,7 @@
 //! What a Chat's Agent said and did, built from an adapter's events alike whether they come
 //! from the CLI's record or from its process (ADR 0115).
 
-use super::adapter::{Event, Settings};
+use super::adapter::{Event, ImageSource, Settings};
 use super::conversation::Conversation;
 use condr_core::chat::{
     ContextUse, Entry, EntryContent, EntryId, EntryStatus, MAX_CHAT_BYTES, MAX_CHAT_IMAGE_BYTES,
@@ -37,7 +37,17 @@ pub(super) struct Talk {
 
 pub(super) struct ToldImage {
     pub(super) mime: String,
-    pub(super) base64: String,
+    pub(super) source: ImageSource,
+}
+
+impl ToldImage {
+    /// What it takes here: a file's stay where they are.
+    fn size(&self) -> usize {
+        match &self.source {
+            ImageSource::Base64(data) => data.len(),
+            ImageSource::File(path) => path.len(),
+        }
+    }
 }
 
 impl Talk {
@@ -78,7 +88,7 @@ impl Talk {
             } => self.end_turn(&id, outcome, detail, at.or(now)),
             Event::Put(entry) => self.put(*entry, actors),
             Event::Append { id, text } => self.conversation.append(&id, &text),
-            Event::Image { id, mime, base64 } => self.keep_image(id, ToldImage { mime, base64 }),
+            Event::Image { id, mime, source } => self.keep_image(id, ToldImage { mime, source }),
             // The Chat's own, not the conversation's.
             Event::SentFor { .. }
             | Event::Ready
@@ -93,11 +103,11 @@ impl Talk {
     /// Keeps as many bytes of images as of Entries, the oldest going first.
     fn keep_image(&mut self, id: String, image: ToldImage) {
         self.images.retain(|(kept, _)| *kept != id);
-        if image.base64.len() / 4 * 3 > MAX_CHAT_IMAGE_BYTES {
+        if image.size() / 4 * 3 > MAX_CHAT_IMAGE_BYTES {
             return;
         }
         self.images.push_back((id, Arc::new(image)));
-        let size = |(_, image): &(String, Arc<ToldImage>)| image.base64.len();
+        let size = |(_, image): &(String, Arc<ToldImage>)| image.size();
         let mut bytes: usize = self.images.iter().map(size).sum();
         while bytes > MAX_CHAT_BYTES
             && let Some(oldest) = self.images.pop_front()
@@ -387,7 +397,7 @@ mod tests {
             let event = Event::Image {
                 id: id.to_owned(),
                 mime: "image/png".to_owned(),
-                base64: "A".repeat(length),
+                source: ImageSource::Base64("A".repeat(length)),
             };
             talk.apply(event, &Actors::default(), None);
         }

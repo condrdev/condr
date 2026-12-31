@@ -797,6 +797,32 @@ chat:
       zh-CN: 图片
       zh-TW: 圖片
       ja: 画像
+    more:
+      one:
+        en: Show 1 more image
+        zh-CN: 再显示 1 张图片
+        zh-TW: 再顯示 1 張圖片
+        ja: ほかの1枚の画像を表示
+      other:
+        en: "Show %{count} more images"
+        zh-CN: "再显示 %{count} 张图片"
+        zh-TW: "再顯示 %{count} 張圖片"
+        ja: "ほかの%{count}枚の画像を表示"
+    less:
+      en: Show fewer images
+      zh-CN: 收起图片
+      zh-TW: 收合圖片
+      ja: 画像を折りたたむ
+    previous:
+      en: Previous image
+      zh-CN: 上一张图片
+      zh-TW: 上一張圖片
+      ja: 前の画像
+    next:
+      en: Next image
+      zh-CN: 下一张图片
+      zh-TW: 下一張圖片
+      ja: 次の画像
     unreadable:
       en: "%{name} is not an image that can be opened"
       zh-CN: "%{name} 不是能打开的图片"

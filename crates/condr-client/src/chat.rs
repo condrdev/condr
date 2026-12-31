@@ -6,7 +6,7 @@ mod now;
 mod steps;
 mod turns;
 
-pub use steps::{StepSort, StepsLine, as_tool, command, steps_line, steps_status};
+pub use steps::{StepSort, StepsLine, as_tool, command, steps_images, steps_line, steps_status};
 pub use turns::{ByTurn, ChangedFile, Group, Run};
 
 use crate::{UNKNOWN_MESSAGE_WINDOW, UNREADABLE};

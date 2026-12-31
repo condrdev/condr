@@ -358,6 +358,14 @@ impl Transcript {
             ..entry
         };
         let put = |entry: Entry, out: &mut Output| out.event(Event::Put(Box::new(place(entry))));
+        // Asked for later, each would take a process of its own.
+        for (image, source) in items::images(&item) {
+            out.event(Event::Image {
+                id: image.id,
+                mime: image.mime,
+                source,
+            });
+        }
         let text = |content: fn(String) -> EntryContent, text: &str| {
             entry(&item.id, content(text.to_owned()), summary_line(text))
         };

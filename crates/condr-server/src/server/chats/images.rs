@@ -125,8 +125,8 @@ pub(in crate::server) fn read(
         }
     }
     if let Some(told) = told {
-        let bytes = base64::prelude::BASE64_STANDARD.decode(&told.base64);
-        return Ok(Some((told.mime.clone(), bytes.map_err(io::Error::other)?)));
+        let bytes = told.source.read()?;
+        return Ok(bytes.map(|bytes| (told.mime.clone(), bytes)));
     }
     match recorded {
         Some((Some(protocol), directory, session, entry, index)) => {

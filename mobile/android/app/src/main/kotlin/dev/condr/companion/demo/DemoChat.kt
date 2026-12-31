@@ -95,6 +95,8 @@ enum class DemoChatState(val id: String) {
   LOST("lost"),
   UNCONFIRMED("unconfirmed"),
   MARKS("marks"),
+  /** Steps that gave images, one of which is gone. */
+  IMAGES("images"),
   /** A Turn of a great many steps. */
   MANY("many"),
   EMPTY("empty"),
@@ -190,7 +192,10 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
       ?.let {
         return it
       }
-    val picture = Bitmap.createBitmap(900, 700, Bitmap.Config.ARGB_8888)
+    if (id == "shot-gone") throw MobileException.Refused("it was removed")
+    // Those of a phone among those of a window.
+    val (width, height) = if (id.endsWith("phone")) 500 to 900 else 900 to 700
+    val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val paint =
       Paint().apply {
         shader =
@@ -389,6 +394,7 @@ internal object DemoTalk {
           waits = false,
           now,
           did[0].id.takeIf { did.size == 1 },
+          did.flatMap { images(it) },
         ),
       )
       steps[rows.last().id] = did.toList()
@@ -585,6 +591,17 @@ internal object DemoTalk {
       step("clippy2", ChatStepKind.RUN, "cargo clippy --all-targets", 9, exit = 0),
     )
 
+  private val shots =
+    listOf("before", "after", "phone", "gone", "light")
+      .map { step("shot-$it", ChatStepKind.READ, "/tmp/shots/$it.png") }
+      .toTypedArray()
+
+  /** What a step showed. */
+  private fun images(step: ChatStep): List<ChatImage> =
+    if (step.id.startsWith("shot-"))
+      listOf(ChatImage(step.id, "image/png", fileName(step.title), 8_000u))
+    else emptyList()
+
   private val refused =
     step(
       "refused",
@@ -609,7 +626,7 @@ internal object DemoTalk {
         input = "",
         output = "",
         diffs = emptyList(),
-        images = emptyList(),
+        images = images(step),
         todo = emptyList(),
         request = null,
         steps = emptyList(),
@@ -1126,6 +1143,11 @@ internal object DemoTalk {
       DemoChatState.PAUSED -> queued(paused = true)
       DemoChatState.DONE -> done().also { it.now = it.now.copy(earlier = ChatEarlier.Dropped) }
       DemoChatState.EDITING -> done()
+      DemoChatState.IMAGES ->
+        ended().also {
+          it.add(*shots, counts = listOf(count(ChatStepKind.READ, shots.size)))
+          it.add(result)
+        }
       DemoChatState.TEXT -> ended(everyText)
       DemoChatState.FAILED ->
         ended(outcome(TurnOutcome.FAILED, "API Error: 529 Overloaded", goesOn = true))
