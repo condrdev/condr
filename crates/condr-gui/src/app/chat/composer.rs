@@ -798,6 +798,13 @@ impl ChatView {
         .detach();
     }
 
+    /// The last image of the message has no picture to show.
+    #[cfg(test)]
+    pub(in crate::app) fn picture_failed(&self) -> bool {
+        let last = self.composer.images.last();
+        last.is_some_and(|attached| self.images.has_failed(&attached.image.id))
+    }
+
     /// Why the last image of the message did not get to the Device.
     #[cfg(test)]
     pub(in crate::app) fn upload_failure(&self) -> Option<SharedString> {

@@ -61,6 +61,14 @@ impl ChatImages {
             .map(|(_, file)| Arc::clone(file))
     }
 
+    /// The Device did not give `id`. An image just chosen is asked for while it is still being
+    /// read, so its picture may have come from this machine since, and stays.
+    fn fetch_failed(&mut self, id: &str) {
+        if let Some(thumb @ Thumb::Loading) = self.thumbs.get_mut(id) {
+            *thumb = Thumb::Failed;
+        }
+    }
+
     pub(super) fn has_failed(&self, id: &str) -> bool {
         matches!(self.thumbs.get(id), Some(Thumb::Failed))
     }
@@ -180,7 +188,7 @@ impl ChatView {
                     Ok((file, thumb)) => this.images.put(id, file, thumb),
                     Err(error) => {
                         tracing::debug!("a Chat's image cannot be shown: {error}");
-                        this.images.thumbs.insert(id, Thumb::Failed);
+                        this.images.fetch_failed(&id);
                     }
                 }
                 cx.notify();
@@ -345,7 +353,7 @@ fn show_large(name: SharedString, picture: Arc<RenderImage>, window: &mut Window
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
-    use super::{ChatImages, MAX_KEPT_BYTES, Refused, prepare};
+    use super::{ChatImages, MAX_KEPT_BYTES, Refused, Thumb, prepare};
     use image::{ImageFormat, RgbaImage};
     use std::io::Cursor;
     use std::sync::Arc;
@@ -388,6 +396,21 @@ mod tests {
         let mut cut = file(ImageFormat::Png);
         cut.truncate(cut.len() / 2);
         assert_eq!(prepare(cut).err(), Some(Refused::Unreadable));
+    }
+
+    #[test]
+    fn a_fetch_that_fails_late_leaves_the_picture_that_came_meanwhile() {
+        let mut images = ChatImages::default();
+        for id in ["pasted", "gone"] {
+            images.thumbs.insert(id.into(), Thumb::Loading);
+        }
+        let prepared = prepare(file(ImageFormat::Png)).ok().unwrap();
+        images.put("pasted".into(), Arc::new(prepared.file), prepared.thumb);
+        for id in ["pasted", "gone"] {
+            images.fetch_failed(id);
+        }
+        assert!(!images.has_failed("pasted"));
+        assert!(images.has_failed("gone"));
     }
 
     #[test]

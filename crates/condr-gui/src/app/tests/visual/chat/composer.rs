@@ -84,6 +84,9 @@ fn a_button_on_an_image_does_not_open_the_image() {
     };
     assert!(wait_until(window, |window| failure(window).is_some()));
     let first = failure(window);
+    // Nor had it the picture, asked for while the file was read here; that takes none away.
+    let chat = window.read(|app| view.read(app).chat_view(1, pane).unwrap().clone());
+    assert!(!chat.read_with(window, |chat, _| chat.picture_failed()));
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             let nowhere = std::env::temp_dir().join("condr-no-such-server");
