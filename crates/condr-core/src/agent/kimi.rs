@@ -67,7 +67,7 @@ const ACP: AcpSpec = AcpSpec {
     patch: None,
     gone: Some("Unknown sessionId"),
     child: None,
-    own_words: None,
+    own_words: Some("_other"),
     synthetic: None,
     message: None,
     summary: None,

@@ -956,7 +956,12 @@ fn the_vendors_options_keep_their_order_and_words_and_a_new_kind_allows_nothing(
 
 #[test]
 fn a_form_is_asked_and_filled_by_its_schema() {
-    let mut chat = plain();
+    form(plain(), "kind_custom");
+    form(started(AgentKind::Kimi, json!({})), "kind_other");
+}
+
+/// `own` is the Agent's field for one's own words, which is no question of its own.
+fn form(mut chat: Chat, own: &str) {
     chat.say("go");
     let prompt = chat.next();
     let schema = json!({
@@ -965,7 +970,7 @@ fn a_form_is_asked_and_filled_by_its_schema() {
             "name": { "type": "string", "title": "Name", "description": "What is it called?" },
             "count": { "type": "integer", "title": "How many?" },
             "kind": { "type": "string", "oneOf": [{ "const": "a", "title": "An A" }] },
-            "kind_custom": { "type": "string" },
+            own: { "type": "string" },
         },
         "required": ["name"],
     });
@@ -984,7 +989,6 @@ fn a_form_is_asked_and_filled_by_its_schema() {
     let expected = [
         ("What is it called?", QuestionFormat::Text, true),
         ("How many?", QuestionFormat::Integer, true),
-        // OpenCode's field for one's own words, which is no question of its own.
         ("kind", QuestionFormat::Text, true),
     ];
     assert_eq!(read, expected);
@@ -995,7 +999,7 @@ fn a_form_is_asked_and_filled_by_its_schema() {
         given("kind", "a B"),
     ];
     chat.answer(RequestAnswer::Answers(BTreeMap::from(answers)));
-    let content = json!({ "name": "it", "count": 3, "kind_custom": "a B" });
+    let content = json!({ "name": "it", "count": 3, own: "a B" });
     let filled = json!({ "action": "accept", "content": content });
     assert_eq!(chat.next()["result"], filled);
 

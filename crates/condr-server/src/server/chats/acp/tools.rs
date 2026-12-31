@@ -160,15 +160,18 @@ pub(super) fn call(
         let is_input = |plain: &str| {
             let said = || serde_json::from_str::<Value>(plain);
             spec.writes_input
-                && (plain.starts_with('{') && input.is_null()
-                    || said().is_ok_and(|said| said == *input))
+                && (!finished && plain.starts_with('{') && input.is_null()
+                    // One stopped as it ran has failed without a result in its place.
+                    || call["rawOutput"].is_null()
+                        && said().is_ok_and(|said| said.is_object() && said == *input))
         };
         let mut blocks: Vec<String> = Vec::new();
         for block in content().filter_map(|item| block(&item["content"])) {
             let plain = block.trim();
             let again = blocks.last().is_some_and(|last| last.trim() == plain)
                 || said.contains(&Some(plain))
-                || !finished && (plain == description || is_input(plain));
+                || !finished && plain == description
+                || is_input(plain);
             if !plain.is_empty() && !again {
                 blocks.push(block);
             }

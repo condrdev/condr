@@ -15,11 +15,11 @@
 | Oh My Pi | ACP v1 | 19.8.14 | 19.8.14 | 通过 | 不通过：终端退出后 MCP 服务器还在 |
 | Antigravity CLI | ACP v1 | 1.6.4 | 1.6.4 | 通过 | macOS、Linux、Windows 通过 |
 | Qwen Code | ACP v1 | 0.34.0 | 0.34.0 | 通过（macOS） | macOS 通过，等 Linux 和 Windows |
-| Kimi Code | ACP v1 | 2.11.1 | 2.11.1 | 通过（macOS） | macOS 通过，等 Linux 和 Windows |
+| Kimi Code | ACP v1 | 2.11.1、2.12.0 | 2.11.1 | 通过（macOS） | macOS 通过，等 Linux 和 Windows |
 | CodeBuddy Code | ACP v1 | 2.192.0 | 2.192.0 | 通过（macOS） | 不做 |
 | MiMo Code | ACP v1 | 0.1.18 | 0.1.18 | 通过（macOS） | 不通过：换了没用过的模型带不到终端 |
 | MiniMax Code | ACP v1 | 0.9.3 | 0.9.3 | 通过（macOS） | 不做 |
-| Qoder CLI、Qoder CLI CN | ACP v1 | 1.2.7，没登录 | 1.2.7 | 还没测：要登录才能测，由人用 CN 版的账号测 | 不做 |
+| Qoder CLI、Qoder CLI CN | ACP v1 | 1.2.7，没登录；1.2.9 | 1.2.7 | 只测了一半：国际版 1.2.9 登录后能打开对话，账号没有额度，没发过消息；CN 版没测 | 不做 |
 
 Copilot、Goose、Vibe、Kilo 在这一阶段之后逐个开。Cursor 和 Pi 没有 ACP。
 
@@ -61,7 +61,7 @@ Copilot、Goose、Vibe、Kilo 在这一阶段之后逐个开。Cursor 和 Pi 没
 | Oh My Pi | 接着做 | 有 | 打断前一条 | 做完了这一轮才结束 | 还在这一轮里 | 没有这回事 |
 | Antigravity | 这一轮结束 | 没有 | 排队，前一条的请求先返回 | 做完了这一轮才结束 | 还在这一轮里 | ACP 里不问，直接跑文件夹里的 hooks 和 MCP 服务器 |
 | Qwen Code | 这一轮结束 | 有 | 打断前一条 | 说一句做完了，做了什么不说 | 另起一轮 | 默认不问；文件夹里的 MCP 服务器在终端里批准过才开，ACP 里不会不问就跑它们或 hooks |
-| Kimi Code | 接着做 | 有，管这一次会话 | 报错 | 不说有没有做完 | 另起一轮 | 只管 MCP 服务器：在终端里信任过才开，ACP 里不问也不开 |
+| Kimi Code | 接着做 | 有，管这一次会话 | 报错 | 2.12.0 起做完了会说，之前不说 | 另起一轮 | 只管 MCP 服务器：在终端里信任过才开，ACP 里不问也不开 |
 | CodeBuddy Code | 这一轮结束 | 有 | 排队，后一条的请求先返回 | 做完了这一轮才结束 | 还在这一轮里 | ACP 里不问，直接跑文件夹里的 hooks；MCP 服务器要在终端里批准过才开 |
 | MiMo Code | 这一轮结束 | 有 | 并进这一轮，后一条的请求马上返回 | 做完了这一轮才结束 | 还在这一轮里 | ACP 里不问，直接跑文件夹里的 MCP 服务器和插件 |
 | MiniMax Code | 接着做 | 有 | 排队 | 做完了这一轮才结束 | 还在这一轮里 | 没有这回事；文件夹里的 MCP 服务器要用 `mcode mcp approve` 批准，hooks 要在它的设置里打开，否则 ACP 里也不跑 |
@@ -77,7 +77,8 @@ Copilot、Goose、Vibe、Kilo 在这一阶段之后逐个开。Cursor 和 Pi 没
 - **Kimi Code 的参数来得早**：模型写参数的时候，它把写到一半的 JSON 当成这次调用的内容发来，`rawInput` 要等开始执行才有。请求权限在执行之前，写文件的请求里又没有要写的内容，所以 Condr 从那段 JSON 里读出参数，请求里才看得到完整的命令和内容。
 - **Kimi Code 换不了文件夹**：`session/load` 给它另一个文件夹，它说好，却还在原来的文件夹里干活，没了就重新建一个。所以原来的文件夹没了的对话，Condr 不让它换地方继续，并说明原因。
 - **Kimi Code 的 subagent** 做过什么它不说，只在要权限时来问。
-- **Kimi Code 的压缩在后台做**，`/compact` 马上就返回，做完了它自己起一轮说一声。
+- **Kimi Code 的压缩**：2.11.1 在后台做，`/compact` 马上就返回，做完了它自己起一轮说一声；2.12.0 在这一轮里做完。
+- **Kimi Code 的提问**从 2.12.0 起可以写自己的话：每个问题旁边多一个 `<问题>_other` 字段，Condr 不当成另一个问题，填了就用它。
 - **CodeBuddy Code 不列以前的对话**：它没有 `session/list`，所以“以前的会话”里没有它的。它在自己的客户端里用别的办法列，Condr 只用规范里有的。
 - **CodeBuddy Code 不认识的对话**，它不报错，另开一个空的。Condr 看它一句以前的话也没讲，就说这个对话没有了。
 - **CodeBuddy Code 不提问**：要客户端声明它自己的扩展（`_meta["codebuddy.ai"].question`），它才给模型提问的工具。Condr 不声明，模型就用普通的话来问。
@@ -125,6 +126,6 @@ Copilot、Goose、Vibe、Kilo 在这一阶段之后逐个开。Cursor 和 Pi 没
 ## 没有验证的
 
 - 用真账号、真模型。
-- Qoder CLI 的 Chat：只有代码为证，见上面。
+- Qoder CLI 的 Chat：发消息之后的一切只有代码为证，见上面。
 - Qwen Code、Kimi Code、CodeBuddy Code、MiMo Code 和 MiniMax Code 在 Linux 和 Windows 上：加进了每天的 `chat.yml`，还没跑过。
 - OpenCode、Grok Build、Oh My Pi 更早的版本里，哪一个是第一个能用的。

@@ -39,26 +39,21 @@ user says: scenario short
 answer: Hello from the fake model.
 -- Completed
 user says: /compact
-answer: Context compaction started — it runs in the background and the compacted context applies once it finishes.
--- Completed by itself
-answer: Compaction completed./- Messages compacted: 3/- Tokens before: 1,750/- Tokens after: 24,036
+answer: Compacting conversation context…
+answer: Compaction completed./- Messages compacted: 6/- Tokens before: 1,750/- Tokens after: 21,827
 -- Completed
 user says: scenario short
 answer: Hello from the fake model.
 
 Read again:
-- -- Completed
-+ -- Unknown
-- answer: Hello from the fake model.
-- -- Completed
 - user says: /compact
-- answer: Context compaction started — it runs in the background and the compacted context applies once it finishes.
+- answer: Compacting conversation context…
+- answer: Compaction completed./- Messages compacted: 6/- Tokens before: 1,750/- Tokens after: 21,827
 - -- Completed
-- answer: Compaction completed./- Messages compacted: 3/- Tokens before: 1,750/- Tokens after: 24,036
 
 # cut
 
--- Lost
+-- Interrupted
 user says: scenario cut
 Run Bash: Run sleep (Failed)
 may Run Bash: Run sleep = Allowed
@@ -67,11 +62,11 @@ user says: scenario short
 answer: Hello from the fake model.
 
 Read again:
-- -- Lost
+- -- Interrupted
 + -- Unknown
 - Run Bash: Run sleep (Failed)
 - may Run Bash: Run sleep = Allowed
-+ Run Bash: Run sleep -> Tool "Bash" was aborted (Failed)
++ Run Bash: Run sleep -> The user manually interrupted "Bash" (and anything else running at the same time). This was a deliberate user action, not a system error, timeout, or capacity limit. Do not retry automatically or guess at the cause — wait for the user's next instruction. (Failed)
 
 # edit
 
@@ -86,9 +81,7 @@ answer: Edited `note.txt`.
 
 Read again:
 - may Edit Write: note.txt = Allowed
-- Edit Edit: note.txt {Modified note.txt +1 -1} -> Replaced 1 occurrence in note.txt
 - may Edit Edit: note.txt {Modified note.txt +1 -1} = Allowed
-+ Edit Edit: note.txt -> Replaced 1 occurrence in note.txt
 
 # failed-key
 
@@ -106,9 +99,9 @@ Read again:
 # gone
 
 
-ConversationGone: Invalid params: Unknown sessionId: session_00000000-0000-4000-8000-c0de00000002
+ConversationGone: Resource not found: Unknown sessionId: session_00000000-0000-4000-8000-c0de00000002
 
-ConversationGone: Invalid params: Unknown sessionId: session_00000000-0000-4000-8000-c0de00000002
+ConversationGone: Resource not found: Unknown sessionId: session_00000000-0000-4000-8000-c0de00000002
 
 # image
 
@@ -118,7 +111,7 @@ answer: It is red.
 
 Read again:
 - user says: [image/png 75] scenario image
-+ user says: scenario image
++ user says: [image/png 74] scenario image
 
 # interrupt-answer
 
@@ -146,7 +139,7 @@ Read again:
 
 -- Interrupted
 user says: scenario interrupt-permission
-Run Bash: Run git -> Tool "Bash" was not run because the approval request was cancelled. (Failed)
+Run Bash: Run git -> Aborted before command started (Failed)
 may Run Bash: Run git = withdrawn (Interrupted)
 
 Read again:
@@ -196,13 +189,11 @@ Read again:
 -- Completed
 user says: scenario question
 Other AskUserQuestion: Asking user questions -> {"answers":{"Which colour?":"Blue","Which sizes?":"Small, Large"}}
-asks Colour [Red, Blue] Sizes [Small, Large] = Answered
+asks Colour [Red, Blue, or] Sizes [Small, Large, or] = Answered
 answer: Noted.
 
 Read again:
-- Other AskUserQuestion: Asking user questions -> {"answers":{"Which colour?":"Blue","Which sizes?":"Small, Large"}}
-- asks Colour [Red, Blue] Sizes [Small, Large] = Answered
-+ Other AskUserQuestion: AskUserQuestion -> {"answers":{"Which colour?":"Blue","Which sizes?":"Small, Large"}}
+- asks Colour [Red, Blue, or] Sizes [Small, Large, or] = Answered
 
 # queued
 
@@ -243,14 +234,14 @@ answer: The subagent is back.
 
 -- Completed
 user says: scenario subagent-background
-Subagent Agent: Say hello (Unknown)
+Subagent Agent: Say hello -> agent_id: agent-0/actual_subagent_type: coder/status: completed/stop_reason: completed//[summary]/The subagent's report.//resume_hint: Continue with Agent(resume="agent-0", prompt="..."). Use agent_id only; do not set subagent_type. The subagent retains its prior context; redo any unfinished tool call if its result was lost.
 answer: It works in the background.
 -- Completed by itself
 answer: It works in the background.
 
 Read again:
-- Subagent Agent: Say hello (Unknown)
-+ Subagent Agent: Say hello -> task_id: agent-yxyurjq5/status: running/agent_id: agent-0/actual_subagent_type: coder/automatic_notification: true//description: Say hello//next_step: The completion arrives automatically in a later turn — do NOT wait or poll it with TaskOutput right after starting; continue with other work or hand back to the user. (If you have nothing to do until it finishes, run such tasks in the foreground next time.)/resume_hint: To continue or recover this same subagent later, call Agent(resume="agent-0", prompt="..."). The parameter is agent_id ("agent-0"), NOT task_id ("agent-yxyurjq5") or source_id from a later <notification>. Recovery cases: a later <notification type="task.lost" | "task.failed" | "task.killed"> for this subagent — its conversation history is preserved across session restarts and resume will pick it up.
+- Subagent Agent: Say hello -> agent_id: agent-0/actual_subagent_type: coder/status: completed/stop_reason: completed//[summary]/The subagent's report.//resume_hint: Continue with Agent(resume="agent-0", prompt="..."). Use agent_id only; do not set subagent_type. The subagent retains its prior context; redo any unfinished tool call if its result was lost.
++ Subagent Agent: Say hello -> task_id: agent-jf0vlxsm/status: running/agent_id: agent-0/actual_subagent_type: coder/automatic_notification: true//description: Say hello//next_step: The completion notification is returned after the subagent finishes./resume_hint: To continue or recover this same subagent later, call Agent(resume="agent-0", prompt="..."). The parameter is agent_id ("agent-0"), NOT task_id ("agent-jf0vlxsm") or source_id from a later <notification>. Recovery cases: a later <notification type="task.lost" | "task.failed" | "task.killed"> for this subagent — its conversation history is preserved across session restarts and resume will pick it up.
 - -- Completed
 
 # thinking
@@ -270,9 +261,6 @@ Other TodoList: Updating todo list -> Todo list updated./Current todo list:/  [d
 answer: One of two is done.
 
 Read again:
-- Other TodoList: Updating todo list -> Todo list updated./Current todo list:/  [in_progress] First step/  [pending] Second step//When "First step" is finished, mark it done and set the next item in_progress; that update can go in the same response as your next tool call.
 - to do: [x] First step [>] Second step
-- Other TodoList: Updating todo list -> Todo list updated./Current todo list:/  [done] First step/  [in_progress] Second step//"Second step" is the last open item. Once it is finished, mark it done before you write your final message; if it stays blocked or unfinished, keep it in_progress and say what remains in your reply.
-+ Other TodoList: TodoList -> Todo list updated./Current todo list:/  [in_progress] First step/  [pending] Second step//When "First step" is finished, mark it done and set the next item in_progress; that update can go in the same response as your next tool call.
-+ Other TodoList: TodoList -> Todo list updated./Current todo list:/  [done] First step/  [in_progress] Second step//"Second step" is the last open item. Once it is finished, mark it done before you write your final message; if it stays blocked or unfinished, keep it in_progress and say what remains in your reply.
++ to do: [x] First step [>] Second step
 

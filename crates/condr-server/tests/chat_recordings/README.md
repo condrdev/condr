@@ -2,7 +2,7 @@
 
 What the real `claude`, `codex app-server` and the Agents on the Agent Client Protocol said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
 
-Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.11.1**, **CodeBuddy Code 2.192.0**, **MiMo Code 0.1.18** and **MiniMax Code 0.9.3**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
+Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.12.0**, **CodeBuddy Code 2.192.0**, **MiMo Code 0.1.18** and **MiniMax Code 0.9.3**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
 
 ## Files
 
@@ -124,7 +124,8 @@ Kimi Code:
 
 - A call begins with its tool's name as the title and then has another, "Running: …". While the model writes the input, that is the call's content, unfinished JSON at first; `rawInput` comes once it runs, after the permission request.
 - A subagent's calls are told of only in their permission requests, with neither input nor name beside the title.
-- The call that starts a background subagent gets no last status, and what comes of it is a Turn nobody began, with no word of its end (`subagent-background`). So is the end of a compaction (`compact`).
+- What comes of a background subagent is a Turn nobody began, with no word of its end; its call ends only after the Turn that began it has (`subagent-background`).
+- Stopped with SIGTERM as a command runs, it says that the call failed, with no result (`cut`).
 - A file referred to is told again as a text of its own, its path (`file`).
 
 CodeBuddy Code:

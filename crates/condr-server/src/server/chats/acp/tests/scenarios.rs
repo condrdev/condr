@@ -237,7 +237,7 @@ fn what_an_agent_offers_and_uses() {
         offered(AgentKind::Kimi),
         "default plan auto yolo\n\
          fake, other\n\
-         compact status usage\n\
+         compact undo status\n\
          yolo other - 1750/200000"
     );
     assert_eq!(
