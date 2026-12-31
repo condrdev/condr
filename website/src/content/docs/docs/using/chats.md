@@ -114,7 +114,7 @@ Choose **Past Conversations** in the **⌄** menu beside **+**, or in **Search**
 ## Running and restarting
 
 - **In the background**: the Server runs the Chat, so it continues with every window closed. Closing the Pane ends the Agent; the conversation stays in **Past Conversations**.
-- **Idle Agents**: an hour after it last worked or you last opened its Chat, the Agent's process ends to free memory. Opening the Chat again, or sending a message, starts it and restores the conversation. Change the time, or choose **Never**, with **End idle Agents after** under **Settings › General**; each Device has its own.
+- **Idle Agents**: three hours after it last worked or you last opened its Chat, the Agent's process ends to free memory. Opening the Chat again, or sending a message, starts it and restores the conversation. Change the time, or choose **Never**, with **End idle Agents after** under **Settings › Agent integrations**; each Device has its own.
 - **After a restart**: a Server restart does not resume a turn that was under way. The Chat shows that the turn was cut off and offers **Continue**.
 - **History**: Condr reads the conversation from the CLI's own records and keeps no copy. A conversation the CLI has deleted cannot be shown; Claude Code deletes its records after 30 days by default.
 - **Environment**: the Agent is started directly rather than from a Shell, with the same `CONDR_*` variables as in a terminal Pane. Variables that direnv or mise set on entering a directory are not present; use a terminal for projects that depend on them.

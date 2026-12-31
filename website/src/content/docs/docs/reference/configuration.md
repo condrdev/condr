@@ -30,7 +30,7 @@ Navigation has two sections. **App** holds pages for the local Client and stays 
 | **General** | Device | **Connection** (remote Devices only): connection method, address or Peer-to-peer path, and latency. **Status**: version, uptime, Session counts, operating system, CPU, memory, GPU and disk usage, and recent errors. **Terminal**: default shell for new Panes (empty uses the system default) and **Shell integration** switch. **Startup**: **Start Condr at login** (**Start Condr at boot** on Linux). **Restart Condr** sits at the bottom. |
 | **Network** | Device | Proxy used by the Device for Peer-to-peer connections and update checks: **System**, **None** or **Manual** with a proxy URL |
 | **Pair device** | Device | **Pair**: pairing code, QR code and pairing link generation (details below). **Devices**: paired Devices with online entries first, each offering **Revoke**. **Connections**: **Peer-to-peer** and **Direct** switches, Direct listen address, and **Restart Condr** when changes await a restart. |
-| **Agent integrations** | Device | **Orchestration**: status of the Condr Skill. **Hooks**: whether each supported Agent is on the Device's `PATH`, a link to its install page when it is not, and support for OSC 7501. Both offer install, update and uninstall. |
+| **Agent integrations** | Device | **Chat**: how long an idle Agent keeps running (**End idle Agents after**). **Orchestration**: status of the Condr Skill. **Hooks**: whether each supported Agent is on the Device's `PATH`, a link to its install page when it is not, and support for OSC 7501. The Skill and Hooks can be installed, updated and uninstalled here. |
 | **Workspaces** | Device | List of Workspaces on the Device that belong to Git repositories; opening one edits `.worktreeinclude`, `condr.toml` Setup and Teardown, and run configurations. **Save** (`Cmd + S` or `Ctrl + S`) writes the files and approves the commands, **Cancel** discards edits, and leaving with unsaved edits prompts first. |
 
 Under **Pair** on the **Pair device** page, clicking **Show pairing code** displays the following:
@@ -308,12 +308,12 @@ Changing the default shell under **Settings › General** takes effect immediate
 
 ```toml
 [server.chat]
-idle_minutes = 180
+idle_minutes = 480
 ```
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `idle_minutes` | integer | `60` | Minutes an [idle Agent](/docs/using/chats/#running-and-restarting) in a Chat keeps its process; `0` never ends it |
+| `idle_minutes` | integer | `180` | Minutes an [idle Agent](/docs/using/chats/#running-and-restarting) in a Chat keeps its process; `0` never ends it |
 
 ## Machine-wide keys
 

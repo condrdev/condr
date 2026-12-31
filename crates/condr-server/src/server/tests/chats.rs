@@ -310,13 +310,13 @@ fn a_cli_that_never_shakes_hands_is_ended_once_the_machine_was_awake_for_long_en
 }
 
 #[test]
-fn an_idle_process_ends_after_an_hour_and_the_next_message_starts_it_again() {
+fn an_idle_process_ends_after_three_hours_and_the_next_message_starts_it_again() {
     let mut chats = Chats::new("chat-idle");
     let pane = chats.open();
     let id = chats.say(pane, "hello");
     assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
     let process = chats.process();
-    chats.after(3500);
+    chats.after(3 * 3600 - 100);
     thread::sleep(Duration::from_millis(1500));
     assert!(!is_gone(process));
     chats.after(200);
@@ -341,7 +341,7 @@ fn a_chat_someone_just_looked_at_is_not_idle() {
     let id = chats.say(pane, "hello");
     assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
     let process = chats.process();
-    chats.after(3500);
+    chats.after(3 * 3600 - 100);
     assert_eq!(chats.shown(pane).phase, ChatPhase::Ready);
     chats.after(200);
     thread::sleep(Duration::from_millis(2500));
@@ -438,7 +438,7 @@ fn a_conversation_someone_outside_condr_has_starts_nothing() {
     assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
     chats.fake.disk.lock().unwrap().holder = Some(4242);
     let process = chats.process();
-    chats.after(3600);
+    chats.after(3 * 3600);
     until(|| is_gone(process));
     let id = chats.say(pane, "again");
     chats.until_phase(pane, |phase| problem(phase, ChatProblemKind::HeldElsewhere));
@@ -977,7 +977,7 @@ fn a_team_reaches_a_member_in_a_chat_as_one_message_once_it_is_at_rest() {
     // A restart sends none by itself.
     stopped(&mut chats, "six");
     let process = chats.process();
-    chats.after(3600);
+    chats.after(3 * 3600);
     until(|| is_gone(process));
     let paused = {
         let mut state = chats.fixture.handle.state.lock().unwrap();
@@ -1084,7 +1084,7 @@ fn an_edit_that_waits_for_the_conversation_holds_up_no_stop() {
     // Only a process can tell it, and that says nothing.
     chats.fake.disk.lock().unwrap().record.1 = RecordRead::AskProcess;
     std::fs::write(chats.fixture.root.join("deaf"), "").unwrap();
-    chats.after(3700);
+    chats.after(3 * 3600);
     until(|| is_gone(old));
     let state = &chats.fixture.handle.state;
     until(|| !state.lock().unwrap().has_conversation(pane));

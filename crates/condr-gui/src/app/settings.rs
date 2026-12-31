@@ -855,10 +855,12 @@ impl SettingsView {
             SettingsPageId::Network => network_page(self, settings, cx),
             SettingsPageId::PairDevice => pair_device_page(self, settings, cx),
             SettingsPageId::Agents => agents_page(
+                self,
                 settings,
                 self.connection_hooks(cx),
                 self.connection_agents_on_path(cx),
                 self.connection_skill(cx),
+                cx,
             ),
             SettingsPageId::Repositories => return repositories_page(self, settings, window, cx),
         };

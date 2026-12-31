@@ -1534,16 +1534,16 @@ fn load_shell_reads_the_nested_table() {
     assert!(!load_shell_integration(Some(&path)));
     assert_eq!(
         load_chat_idle_minutes(Some(&path)),
-        60,
-        "an hour unless set"
+        180,
+        "three hours unless set"
     );
-    for minutes in [0, 180] {
+    for minutes in [0, 60] {
         save_chat_idle_minutes(&path, minutes).unwrap();
         assert_eq!(load_chat_idle_minutes(Some(&path)), minutes);
     }
     assert_eq!(load_shell(Some(&path)), "nu", "the rest stays");
     std::fs::write(&path, "[server.chat]\nidle_minutes = -5\n").unwrap();
-    assert_eq!(load_chat_idle_minutes(Some(&path)), 60);
+    assert_eq!(load_chat_idle_minutes(Some(&path)), 180);
     let _ = std::fs::remove_file(path);
 }
 

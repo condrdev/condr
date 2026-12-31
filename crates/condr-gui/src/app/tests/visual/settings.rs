@@ -3006,7 +3006,7 @@ fn how_long_an_agent_may_be_idle_is_set_on_its_device() {
     let shown = |window: &mut VisualTestContext, device| {
         window.update(|_, cx| {
             select_settings_device(&settings_view, device, cx);
-            select_settings_page(&settings_view, SettingsPageId::General, cx);
+            select_settings_page(&settings_view, SettingsPageId::Agents, cx);
         });
         window.update(|window, cx| _ = window.draw(cx));
         window.debug_bounds("setting-chat-idle").is_some()
@@ -3019,7 +3019,7 @@ fn how_long_an_agent_may_be_idle_is_set_on_its_device() {
             connection.model.settings().chat_idle_minutes
         })
     };
-    assert_eq!(minutes(window), Some(60));
+    assert_eq!(minutes(window), Some(180));
     window.update(|_, cx| set_chat_idle(&settings_view, 0, cx));
     assert!(wait_until_event_driven(window, |window| minutes(window) == Some(0)));
 }

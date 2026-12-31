@@ -605,7 +605,7 @@ pub struct ServerSettings {
 }
 
 /// [`ServerSettings::chat_idle_minutes`] unless someone changed it.
-pub const DEFAULT_CHAT_IDLE_MINUTES: u32 = 60;
+pub const DEFAULT_CHAT_IDLE_MINUTES: u32 = 180;
 
 /// One field of [`ServerSettings`] a Client sets.
 #[derive(Clone, Debug, Eq, PartialEq)]

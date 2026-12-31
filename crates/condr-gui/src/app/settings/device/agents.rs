@@ -1,10 +1,12 @@
-//! The Agent integrations page: the Condr Skill on the Device (ADR 0105), then each agent,
-//! whether it is on that machine and its status hooks there (ADR 0014).
+//! The Agent integrations page: how long an idle Agent of a Chat keeps running (ADR 0115),
+//! the Condr Skill on the Device (ADR 0105), then each agent, whether it is on that machine
+//! and its status hooks there (ADR 0014).
 
 use super::*;
 use crate::app::agents::AgentPurpose;
 use crate::app::first_run::{external_link, skill_state_word};
 use condr_core::agent_skill::{SkillAction, SkillReport, SkillState};
+use condr_core::protocol::DEFAULT_CHAT_IDLE_MINUTES;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
 use rust_i18n::t;
@@ -34,6 +36,71 @@ fn run_agent_skill(settings: &Entity<SettingsView>, action: SkillAction, cx: &mu
             .owner
             .update(cx, |owner, _| owner.request_agent_skill(key, action));
         cx.notify();
+    });
+}
+
+/// How long the Agent of a Chat may be idle before its process ends (ADR 0115); `None` for a
+/// Server that has no such setting.
+fn chat_group(
+    this: &SettingsView,
+    settings: &Entity<SettingsView>,
+    cx: &App,
+) -> Option<SettingsGroup> {
+    let now = this.selected_connection(cx, |c| c.model.settings().chat_idle_minutes)??;
+    let mut choices = vec![30, 60, 180, 480];
+    // One written into `config.toml` by hand.
+    if now != 0 && !choices.contains(&now) {
+        choices.push(now);
+        choices.sort_unstable();
+    }
+    choices.push(0);
+    let options = choices
+        .into_iter()
+        .map(|minutes| (minutes.to_string().into(), chat_idle_label(minutes).into()))
+        .collect();
+    let (get, set) = (settings.clone(), settings.clone());
+    Some(
+        SettingsGroup::new().title(message!("new_chat.chat")).item(
+            SettingRow::dropdown(
+                "chat-idle",
+                message!("settings.agents.chat_idle"),
+                options,
+                move |cx| {
+                    selected_connection(&get, cx, |c| c.model.settings().chat_idle_minutes)
+                        .flatten()
+                        .unwrap_or(DEFAULT_CHAT_IDLE_MINUTES)
+                        .to_string()
+                        .into()
+                },
+                move |minutes, cx| {
+                    if let Ok(minutes) = minutes.parse() {
+                        set_chat_idle(&set, minutes, cx);
+                    }
+                },
+                Some("180"),
+            )
+            .description(message!("settings.agents.chat_idle_description")),
+        ),
+    )
+}
+
+fn chat_idle_label(minutes: u32) -> Cow<'static, str> {
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => t!("settings.agents.chat_idle_never"),
+        (1, 0) => t!("settings.agents.chat_idle_hours.one", count = 1),
+        (hours, 0) => t!("settings.agents.chat_idle_hours.other", count = hours),
+        (0, 1) => t!("settings.agents.chat_idle_minutes.one", count = 1),
+        _ => t!("settings.agents.chat_idle_minutes.other", count = minutes),
+    }
+}
+
+/// What choosing how long an Agent may be idle does; tests call it without the dropdown.
+pub(in crate::app) fn set_chat_idle(settings: &Entity<SettingsView>, minutes: u32, cx: &mut App) {
+    settings.update(cx, |this, cx| {
+        let key = this.selected_device;
+        let _ = this.owner.update(cx, |owner, _| {
+            owner.set_server_setting(key, ServerSetting::ChatIdleMinutes(minutes))
+        });
     });
 }
 
@@ -110,10 +177,12 @@ fn skill_group(
 /// there, and the hooks action its state allows; the Server writes the agent's own
 /// configuration (ADR 0014). Built on every render, so the rows follow the latest reports.
 pub(in crate::app) fn agents_page(
+    this: &SettingsView,
     settings: &Entity<SettingsView>,
     (reports, error): (Vec<HooksReport>, Option<String>),
     on_path: Option<Vec<AgentKind>>,
     skill: Option<(Option<SkillReport>, Option<String>)>,
+    cx: &App,
 ) -> SettingsPage {
     let skill = skill.map(|skill| skill_group(settings, skill));
     let mut group = SettingsGroup::new()
@@ -159,7 +228,10 @@ pub(in crate::app) fn agents_page(
         });
         group = group.named_item(agent.label(), row);
     }
-    SettingsPage::new(t!("settings.agents.title")).groups(skill.into_iter().chain([group]))
+    SettingsPage::new(t!("settings.agents.title"))
+        .groups(chat_group(this, settings, cx))
+        .groups(skill)
+        .group(group)
 }
 
 /// Marks an agent that reports its own state (ADR 0044), whatever version is installed.

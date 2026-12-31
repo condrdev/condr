@@ -4,7 +4,7 @@
 use super::*;
 use crate::app::device_details::{LinkText, MachineText, SpaceText, joined};
 use crate::widgets::format::relative_age;
-use condr_core::protocol::{DEFAULT_CHAT_IDLE_MINUTES, Uptime};
+use condr_core::protocol::Uptime;
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -73,7 +73,6 @@ pub(in crate::app) fn general_page(
                     .description(message!("settings.general.shell_integration_description")),
                 ),
         )
-        .groups(chat_group(this, settings, cx))
         .group(startup_group(this, settings, cx))
         // Restart is the Device's own lifecycle, so it lives here for good, apart from
         // the read-only Status; Connections repeats it only while a change waits for it.
@@ -207,71 +206,6 @@ pub(in crate::app) fn set_shell_integration(
         let key = this.selected_device;
         let _ = this.owner.update(cx, |owner, _| {
             owner.set_server_setting(key, ServerSetting::ShellIntegration(on))
-        });
-    });
-}
-
-/// How long the Agent of a Chat may be idle before its process ends (ADR 0115); `None` for a
-/// Server that has no such setting.
-fn chat_group(
-    this: &SettingsView,
-    settings: &Entity<SettingsView>,
-    cx: &App,
-) -> Option<SettingsGroup> {
-    let now = this.selected_connection(cx, |c| c.model.settings().chat_idle_minutes)??;
-    let mut choices = vec![30, 60, 180, 480];
-    // One written into `config.toml` by hand.
-    if now != 0 && !choices.contains(&now) {
-        choices.push(now);
-        choices.sort_unstable();
-    }
-    choices.push(0);
-    let options = choices
-        .into_iter()
-        .map(|minutes| (minutes.to_string().into(), chat_idle_label(minutes).into()))
-        .collect();
-    let (get, set) = (settings.clone(), settings.clone());
-    Some(
-        SettingsGroup::new().title(message!("new_chat.chat")).item(
-            SettingRow::dropdown(
-                "chat-idle",
-                message!("settings.general.chat_idle"),
-                options,
-                move |cx| {
-                    selected_connection(&get, cx, |c| c.model.settings().chat_idle_minutes)
-                        .flatten()
-                        .unwrap_or(DEFAULT_CHAT_IDLE_MINUTES)
-                        .to_string()
-                        .into()
-                },
-                move |minutes, cx| {
-                    if let Ok(minutes) = minutes.parse() {
-                        set_chat_idle(&set, minutes, cx);
-                    }
-                },
-                Some("60"),
-            )
-            .description(message!("settings.general.chat_idle_description")),
-        ),
-    )
-}
-
-fn chat_idle_label(minutes: u32) -> Cow<'static, str> {
-    match (minutes / 60, minutes % 60) {
-        (0, 0) => t!("settings.general.chat_idle_never"),
-        (1, 0) => t!("settings.general.chat_idle_hours.one", count = 1),
-        (hours, 0) => t!("settings.general.chat_idle_hours.other", count = hours),
-        (0, 1) => t!("settings.general.chat_idle_minutes.one", count = 1),
-        _ => t!("settings.general.chat_idle_minutes.other", count = minutes),
-    }
-}
-
-/// What choosing how long an Agent may be idle does; tests call it without the dropdown.
-pub(in crate::app) fn set_chat_idle(settings: &Entity<SettingsView>, minutes: u32, cx: &mut App) {
-    settings.update(cx, |this, cx| {
-        let key = this.selected_device;
-        let _ = this.owner.update(cx, |owner, _| {
-            owner.set_server_setting(key, ServerSetting::ChatIdleMinutes(minutes))
         });
     });
 }

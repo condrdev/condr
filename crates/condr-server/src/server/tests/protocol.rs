@@ -634,7 +634,7 @@ fn only_a_local_connection_changes_the_proxy_and_one_field_leaves_the_others() {
         settings.shell_integration, !on,
         "a paired Device may set it"
     );
-    assert_eq!(settings.chat_idle_minutes, Some(60));
+    assert_eq!(settings.chat_idle_minutes, Some(180));
     let settings = set(&mut paired, server_id, ServerSetting::ChatIdleMinutes(0)).unwrap();
     assert_eq!(settings.chat_idle_minutes, Some(0));
 
