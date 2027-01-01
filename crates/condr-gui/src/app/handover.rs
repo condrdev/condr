@@ -195,6 +195,9 @@ impl Condr {
     ) -> Option<HandoverOffer> {
         let connection = self.connection(key)?;
         let content = connection.session()?.pane(pane)?;
+        if content.group().is_some() {
+            return None;
+        }
         let running = connection.model.agents().get(&pane);
         let (to, agent, said) = match content.chat() {
             Some(chat) if connection.chat_unused(pane, chat) => return None,

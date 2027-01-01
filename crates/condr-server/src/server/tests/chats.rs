@@ -9,18 +9,18 @@ use crate::server::chats::fake::Fake;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::chat::{
     ChatPhase, ChatProblemKind, ChatState, EntryContent, EntryId, MessageId, MessagePart, Origin,
-    RequestAnswer, RequestContent, RequestKind, SenderKind, TurnId, TurnOutcome, plain_text,
+    RequestAnswer, RequestContent, RequestKind, TurnId, TurnOutcome, plain_text,
 };
 use condr_core::protocol::{
     AgentRequest, AgentStart, Answer, Call, Caller, ChatActor, ChatAnswer, ChatFork,
     ChatMessageRef, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery,
     ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch, ConversationQuery, Failure,
     Handover, HandoverProgress, PastConversation, Request, TaskCreate, TaskRequest, TaskResponse,
-    TaskStart, TaskStarted, TeamRunRequest, decode_chat_request, kind,
+    TaskStart, TaskStarted, decode_chat_request, kind,
 };
 use condr_core::{
-    AgentKind, AgentResume, AgentState, MemberRecord, ProcessIdentity, RunAction, RunTarget,
-    SplitDirection, StartPlace, TaskId, TeamRunId, TeamRunRecord, WorktreeSetup,
+    AgentKind, AgentResume, AgentState, ProcessIdentity, SplitDirection, StartPlace, TaskId,
+    WorktreeSetup,
 };
 use std::path::Path;
 
@@ -35,6 +35,8 @@ macro_rules! call {
         }
     };
 }
+
+mod groups;
 
 struct Chats {
     fixture: Fixture,
@@ -266,6 +268,7 @@ fn me() -> Caller {
     Caller::app(Origin::Desktop)
 }
 
+#[track_caller]
 fn until(ready: impl Fn() -> bool) {
     for _ in 0..1000 {
         if ready() {
@@ -856,135 +859,6 @@ fn a_client_that_knows_no_chat_stays_and_sees_its_agent() {
     }
     states.dedup();
     assert!(states.contains(&AgentState::Working), "{states:?}");
-}
-
-/// ADR 0082's delivery, through the Chat's own way in.
-#[test]
-fn a_team_reaches_a_member_in_a_chat_as_one_message_once_it_is_at_rest() {
-    let mut chats = Chats::new("chat-team");
-    let (lead, dev) = (chats.shell(), chats.open());
-    let member = |name: &str, role: &str, pane| MemberRecord {
-        name: name.into(),
-        role: role.into(),
-        pane,
-        queue: Vec::new(),
-    };
-    let run = TeamRunId::from_u128(42);
-    let record = TeamRunRecord {
-        id: run,
-        team: super::teams::team("pair"),
-        workspace: chats.workspace,
-        task: None,
-        requester: None,
-        members: vec![member("lead-1", "lead", lead), member("dev-1", "dev", dev)],
-        log: Vec::new(),
-        ended: false,
-        numbers: [("lead".to_owned(), 1), ("dev".to_owned(), 1)].into(),
-        requester_queue: Vec::new(),
-        tabs: Vec::new(),
-    };
-    {
-        let mut state = chats.fixture.handle.state.lock().unwrap();
-        state.teams.as_mut().unwrap().insert_run(record);
-    }
-    let send = |chats: &Chats, caller: Option<PaneId>, message: &str| {
-        let mut state = chats.fixture.handle.state.lock().unwrap();
-        let action = RunAction::Send {
-            to: "dev-1".into(),
-            message: message.into(),
-        };
-        let request = TeamRunRequest {
-            target: RunTarget::Run(run),
-            caller,
-            action,
-        };
-        super::teams::act(&mut state, request).unwrap();
-    };
-    let queued = |chats: &Chats| {
-        let state = chats.fixture.handle.state.lock().unwrap();
-        state.run_status(run).members[1].queued
-    };
-    let from_team = |chats: &Chats| -> Vec<String> {
-        let got = chats.lines("got").into_iter();
-        let got = got.map(|line| serde_json::from_str::<serde_json::Value>(&line).unwrap());
-        let messages = got.filter(|line| line["literal"] == true);
-        messages
-            .map(|line| line["text"].as_str().unwrap().to_owned())
-            .collect()
-    };
-    let go = chats.fixture.root.join("go");
-    // It works until the file `go` is there.
-    let work = |chats: &mut Chats| {
-        let _ = std::fs::remove_file(&go);
-        chats.say(dev, "hold");
-        until(|| chats.agent_state(dev) == AgentState::Working);
-    };
-    let at_rest = |chats: &Chats| chats.agent_state(dev) == AgentState::Done;
-
-    work(&mut chats);
-    send(&chats, Some(lead), "one");
-    send(&chats, None, "two");
-    assert_eq!(queued(&chats), 2);
-    assert!(from_team(&chats).is_empty());
-    std::fs::write(&go, "").unwrap();
-    until(|| from_team(&chats).len() == 1 && at_rest(&chats));
-    let lead_says = format!("[team · from lead-1 (Pane {})]", lead.as_u64());
-    let both = format!("{lead_says} one\n[team · from the user] two");
-    assert_eq!(from_team(&chats), [both]);
-    assert_eq!(queued(&chats), 0);
-    let state = chats.client.call(ChatRequest::GetChatTurns(ChatRead {
-        pane: dev,
-        turns: 1,
-    }));
-    let Answer::GetChatTurns {
-        outcome: Ok(read), ..
-    } = state.unwrap()
-    else {
-        panic!("its Turns");
-    };
-    let sender = read.turns[0].0.sender.clone().unwrap();
-    assert_eq!(sender.kind, SenderKind::TeamMember);
-    assert_eq!(sender.name.as_deref(), Some("lead-1, user"));
-    assert_eq!(sender.origin, Origin::Server);
-
-    // What waits when it is stopped goes with the next one, whoever sends that.
-    let stopped = |chats: &mut Chats, message: &str| {
-        work(chats);
-        send(chats, Some(lead), message);
-        call!(
-            chats.client,
-            InterruptChat(ChatActor {
-                pane: dev,
-                by: me()
-            })
-        )
-        .unwrap();
-        std::fs::write(&go, "").unwrap();
-        until(|| at_rest(chats));
-        thread::sleep(Duration::from_millis(200));
-        assert_eq!(queued(chats), 1);
-    };
-    stopped(&mut chats, "three");
-    send(&chats, Some(lead), "four");
-    until(|| from_team(&chats).len() == 2 && at_rest(&chats));
-    let both = format!("{lead_says} three\n{lead_says} four");
-    assert_eq!(from_team(&chats)[1], both);
-    stopped(&mut chats, "five");
-    chats.say(dev, "/model opus");
-    until(|| from_team(&chats).len() == 3);
-    assert_eq!(from_team(&chats)[2], format!("{lead_says} five"));
-
-    // A restart sends none by itself.
-    stopped(&mut chats, "six");
-    let process = chats.process();
-    chats.after(3 * 3600);
-    until(|| is_gone(process));
-    let paused = {
-        let mut state = chats.fixture.handle.state.lock().unwrap();
-        state.restore_chats(Default::default());
-        state.chats.is_paused(dev)
-    };
-    assert!(paused);
 }
 
 #[test]

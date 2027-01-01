@@ -3,7 +3,7 @@
 //! between.
 
 use super::device::actor;
-use super::host::Host as _;
+use super::host::Host;
 use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
 use crate::app::left_sidebar::working_dot;
@@ -15,7 +15,9 @@ use condr_client::chat::ChangedFile;
 use condr_core::chat::{
     self, ChatChoice, ChatHistory, ChatImage, Entry, EntryContent, EntryId, FAST_SPEED, MarkerKind,
     MessageId, MessagePart, Origin, STANDARD_SPEED, Sender, SenderKind, Turn, TurnId, TurnOutcome,
+    plain_text,
 };
+use condr_core::group::{read_wake, said_parts};
 use condr_core::protocol::{ChatMessageRef, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::base::SelectableText;
@@ -125,7 +127,7 @@ pub(super) fn sender_name(sender: &Sender) -> (Glyph, SharedString) {
 }
 
 /// A message's words, its files by name and its references as written, and where those are.
-fn message_text(parts: &[MessagePart]) -> (String, Vec<Range<usize>>) {
+pub(super) fn message_text(parts: &[MessagePart]) -> (String, Vec<Range<usize>>) {
     let mut text = String::new();
     let mut names = Vec::new();
     for part in parts {
@@ -147,6 +149,11 @@ fn message_text(parts: &[MessagePart]) -> (String, Vec<Range<usize>>) {
     (text, names)
 }
 
+/// A message in one text: of what a group chat gave its Member, only what was said to it.
+pub(super) fn said_text(parts: &[MessagePart]) -> String {
+    plain_text(&said_parts(parts))
+}
+
 pub(super) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\'])
         .find(|name| !name.is_empty())
@@ -155,37 +162,11 @@ pub(super) fn file_name(path: &str) -> &str {
 
 impl ChatView {
     pub(super) fn dim_line(&self, cx: &App) -> Div {
-        h_flex()
-            .gap_1p5()
-            .min_w_0()
-            .text_size(rems(0.8125))
-            .text_color(cx.theme().muted_foreground)
+        dim_line(cx)
     }
 
-    /// An earlier page on its way, or why it did not come.
     pub(super) fn render_earlier(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(reason) = &self.earlier_failed else {
-            return self
-                .dim_line(cx)
-                .w_full()
-                .justify_center()
-                .child(spinner(cx.theme().muted_foreground).size_3p5())
-                .child(t!("chat.history.loading"))
-                .into_any_element();
-        };
-        let title = t!("chat.history.not_loaded");
-        problem_box("earlier", title, Some(reason.to_string()), Tone::Danger, cx)
-            .debug_selector(|| "chat-earlier-failed".into())
-            .child(
-                Button::new("chat-earlier-again")
-                    .debug_selector(|| "chat-earlier-again".into())
-                    .flex_none()
-                    .outline()
-                    .small()
-                    .label(t!("chat.retry"))
-                    .on_click(cx.listener(|this, _, _, cx| this.retry_earlier(cx))),
-            )
-            .into_any_element()
+        earlier(self.earlier_failed.as_ref(), Self::retry_earlier, cx)
     }
 
     /// Why there is nothing before what is here.
@@ -332,7 +313,25 @@ impl ChatView {
         let pane = self.pane;
         let group = SharedString::from(format!("chat-message-{id}"));
         let actions = self.render_message_actions(id, group.clone(), cx);
-        self.message(id.as_str(), &user.parts, sender, window, cx)
+        let message = match read_wake(&user.parts) {
+            Some(said) => {
+                let said = said.into_iter().enumerate().map(|(ix, said)| {
+                    let from = match said.from.as_str() {
+                        "user" => t!("group.from_you"),
+                        name => t!("group.from", name = name),
+                    };
+                    let from = Some((Glyph::UserRoundGroup, from.into()));
+                    self.message(&format!("{id}-{ix}"), &said.parts, from, window, cx)
+                });
+                let said: Vec<Div> = said.collect();
+                v_flex().w_full().items_end().gap_2().children(said)
+            }
+            None => {
+                let from = sender.map(sender_name);
+                self.message(id.as_str(), &user.parts, from, window, cx)
+            }
+        };
+        message
             .group(group)
             .when_some(cut, |this, cut| this.child(cut_note(cut, cx)))
             .when(user.unconfirmed, |this| {
@@ -387,7 +386,8 @@ impl ChatView {
             _ => return div().into_any_element(),
         };
         let sender = sender.filter(|sender| !sender.is_user_in_app());
-        self.message(&id.to_string(), &parts, sender.as_ref(), window, cx)
+        let from = sender.as_ref().map(sender_name);
+        self.message(&id.to_string(), &parts, from, window, cx)
             .opacity(0.6)
             .into_any_element()
     }
@@ -398,7 +398,7 @@ impl ChatView {
         &mut self,
         key: &str,
         parts: &[MessagePart],
-        sender: Option<&Sender>,
+        from: Option<(Glyph, SharedString)>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -413,48 +413,17 @@ impl ChatView {
         let room = self.column_width(window) * wide;
         let images = self.image_strip(key, images, room, true, cx);
         let (text, names) = message_text(parts);
-        let theme = cx.theme();
-        let named = HighlightStyle {
-            color: Some(theme.link),
-            ..HighlightStyle::default()
-        };
         let width = relative(wide);
         v_flex()
             .w_full()
             .min_w_0()
             .items_end()
             .gap(rems(0.3125))
-            .when_some(sender, |this, sender| {
-                let (icon, name) = sender_name(sender);
-                this.child(
-                    h_flex()
-                        .debug_selector(|| "chat-sender".into())
-                        .gap_1()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(Icon::new(icon).size_3())
-                        .child(name),
-                )
-            })
+            .children(from.map(|from| sender_line(from, cx)))
             .children(images.map(|images| div().w(width).child(images)))
             .when(!text.trim().is_empty(), |this| {
-                this.child(
-                    div()
-                        .debug_selector(|| "chat-message".into())
-                        .max_w(width)
-                        .min_w_0()
-                        .px(rems(0.8125))
-                        .py_2()
-                        .rounded(px(10.))
-                        .bg(theme.secondary)
-                        .child(
-                            SelectableText::new(
-                                SharedString::from(format!("chat-user-{key}")),
-                                text,
-                            )
-                            .highlights(names.into_iter().map(|range| (range, named))),
-                        ),
-                )
+                let id = SharedString::from(format!("chat-user-{key}"));
+                this.child(tinted(id, text, names, cx).max_w(width))
             })
     }
 
@@ -676,8 +645,75 @@ impl ChatView {
     }
 }
 
+pub(super) fn dim_line(cx: &App) -> Div {
+    h_flex()
+        .gap_1p5()
+        .min_w_0()
+        .text_size(rems(0.8125))
+        .text_color(cx.theme().muted_foreground)
+}
+
+/// An earlier page on its way, or why it did not come, which `retry` asks for again.
+pub(super) fn earlier<H: Host>(
+    failed: Option<&SharedString>,
+    retry: fn(&mut H, &mut Context<H>),
+    cx: &mut Context<H>,
+) -> AnyElement {
+    let Some(reason) = failed else {
+        return dim_line(cx)
+            .w_full()
+            .justify_center()
+            .child(spinner(cx.theme().muted_foreground).size_3p5())
+            .child(t!("chat.history.loading"))
+            .into_any_element();
+    };
+    let title = t!("chat.history.not_loaded");
+    problem_box("earlier", title, Some(reason.to_string()), Tone::Danger, cx)
+        .debug_selector(|| "chat-earlier-failed".into())
+        .child(
+            Button::new("chat-earlier-again")
+                .debug_selector(|| "chat-earlier-again".into())
+                .flex_none()
+                .outline()
+                .small()
+                .label(t!("chat.retry"))
+                .on_click(cx.listener(move |this, _, _, cx| retry(this, cx))),
+        )
+        .into_any_element()
+}
+
+/// Who sent a message, over it.
+pub(super) fn sender_line((icon, name): (Glyph, SharedString), cx: &App) -> Div {
+    h_flex()
+        .debug_selector(|| "chat-sender".into())
+        .gap_1()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(Icon::new(icon).size_3())
+        .child(name)
+}
+
+/// A message's words on a tint, where `names` are in them told apart.
+pub(super) fn tinted(id: SharedString, text: String, names: Vec<Range<usize>>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let named = HighlightStyle {
+        color: Some(theme.link),
+        ..HighlightStyle::default()
+    };
+    div()
+        .debug_selector(|| "chat-message".into())
+        .min_w_0()
+        .px(rems(0.8125))
+        .py_2()
+        .rounded(px(10.))
+        .bg(theme.secondary)
+        .child(
+            SelectableText::new(id, text).highlights(names.into_iter().map(|range| (range, named))),
+        )
+}
+
 /// A line of its own in the conversation.
-fn separator(text: String) -> AnyElement {
+pub(super) fn separator(text: String) -> AnyElement {
     Marker::new()
         .with_variant(MarkerVariant::Separator)
         .content(MarkerContent::new().text(text))

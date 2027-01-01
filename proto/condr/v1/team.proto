@@ -1,6 +1,5 @@
-// Teams and their runs (ADR 0082): a Device's Teams, a Team run's Members and its Team log.
-// Teams travel only on request; a Team log only to a connection watching it. A Team run's
-// record is also what the Server keeps of it in `server.sqlite`.
+// A Device's Teams (ADR 0082), which travel only on request; the group chats they work in
+// are in group.proto (ADR 0120). A Team is also what the Server keeps in `server.sqlite`.
 
 syntax = "proto3";
 
@@ -8,13 +7,11 @@ package condr.v1;
 
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
-import "condr/v1/worktree.proto";
 
-// The Device's Teams and their runs (ADR 0082, ADR 0104). A Server built without them
-// leaves them out of its Welcome and answers them `unsupported`. Each method's request is
-// the member of `TeamCommand` it stands for, and `TeamRequest`'s `server_id` and
-// `request_id` are only those of its flat `ClientMessage` member, compat(0.3.3): a Call
-// carries its own.
+// The Device's Teams (ADR 0082, ADR 0104). A Server built without them leaves them out of
+// its Welcome and answers them `unsupported`. Each method's request is the member of
+// `TeamCommand` it stands for, and `TeamRequest`'s `server_id` and `request_id` are only
+// those of its flat `ClientMessage` member, compat(0.3.3): a Call carries its own.
 service TeamService {
   // Every Team, its Roles without their prompts.
   rpc ListTeams(Empty) returns (Teams);
@@ -22,12 +19,6 @@ service TeamService {
   // Creates the Team when it has no id, else replaces the one with that id.
   rpc SetTeam(Team) returns (Team);
   rpc DeleteTeam(TeamName) returns (Empty);
-  // Starts a run: its Leader in a new Tab. Answers once the Leader's Agent is typed.
-  rpc StartTeam(TeamStart) returns (TeamMemberStarted);
-  // One action on one Team run; an `add_member` answers once the Member's Agent is typed.
-  rpc ActOnTeamRun(TeamRunRequest) returns (TeamRunResponse);
-  // The Workspace's current or last Team run: whole first, then each change (ADR 0082).
-  rpc WatchTeamLog(WorkspaceQuery) returns (stream TeamLogUpdate);
 }
 
 // One Team, by name.
@@ -35,8 +26,7 @@ message TeamName {
   string name = 1;
 }
 
-// A request about the Device's Teams or a Team run, answered with TeamReply carrying the
-// same `request_id`: a 0.3.3 Client's flat `TeamService` Call, compat(0.3.3). A Server that
+// A request about the Device's Teams, answered with TeamReply carrying the same `request_id`: a 0.3.3 Client's flat `TeamService` Call, compat(0.3.3). A Server that
 // predates Teams answers `UNSUPPORTED_REQUEST`.
 message TeamRequest {
   uint64 server_id = 1;
@@ -45,6 +35,8 @@ message TeamRequest {
 }
 
 message TeamCommand {
+  // A Team run's, which ADR 0120 removed.
+  reserved 5, 6;
   oneof command {
     Empty list = 1;
     // By name.
@@ -53,51 +45,7 @@ message TeamCommand {
     Team set = 3;
     // By name.
     string delete = 4;
-    TeamStart start = 5;
-    TeamRunRequest run = 6;
   }
-}
-
-message TeamStart {
-  string team = 1;
-  // Absent: the caller's Workspace.
-  optional uint64 workspace = 2;
-  optional string message = 3;
-  // The Pane the request comes from, which becomes the requester. Absent: the user, from
-  // outside any Pane; the run then has no requester.
-  optional uint64 caller = 4;
-}
-
-// A command about one Team run: the one `run` names, else `workspace`'s, else the one
-// `caller` is a Member of, else the one of `caller`'s Workspace.
-message TeamRunRequest {
-  optional bytes run = 1;
-  optional uint64 workspace = 2;
-  optional uint64 caller = 3;
-  oneof action {
-    Empty status = 4;
-    TeamMemberAdd add_member = 5;
-    // A Member's name.
-    string remove_member = 6;
-    TeamSend send = 7;
-    Empty log = 8;
-    TeamStop stop = 9;
-  }
-}
-
-message TeamMemberAdd {
-  string role = 1;
-  optional string message = 2;
-}
-
-message TeamSend {
-  // A Member's name, a Role's name, `leader` or `requester`.
-  string to = 1;
-  string message = 2;
-}
-
-message TeamStop {
-  bool close_members = 1;
 }
 
 // A Team (ADR 0082). A list carries its Roles without their prompts.
@@ -116,6 +64,12 @@ message TeamRole {
   string description = 3;
   string prompt = 4;
   bool leader = 5;
+  // What its Members' Chats start with; absent, the CLI's own (ADR 0120).
+  optional string mode = 6;
+  optional string model = 7;
+  optional string effort = 8;
+  optional string speed = 9;
+  optional bool ultracode = 10;
 }
 
 message Teams {
@@ -131,147 +85,16 @@ message TeamReply {
 }
 
 message TeamResponse {
+  // A Team run's, which ADR 0120 removed.
+  reserved 4, 5, 6, 7;
   oneof response {
     Teams teams = 1;
     Team team = 2;
     Empty done = 3;
-    TeamRunStatus run = 4;
-    TeamMemberStarted member = 5;
-    TeamSent sent = 6;
-    TeamLog log = 7;
   }
 }
 
 message TeamError {
   string code = 1;
   string message = 2;
-}
-
-// What `ActOnTeamRun` answers, by its action: `status` and `stop` the run, `add_member`
-// the Member brought in, `send` who it reached, `log` the run's log, `remove_member` done.
-message TeamRunResponse {
-  oneof response {
-    TeamRunStatus run = 1;
-    TeamMemberStarted member = 2;
-    TeamSent sent = 3;
-    TeamLog log = 4;
-    Empty done = 5;
-  }
-}
-
-message TeamMemberStarted {
-  bytes run = 1;
-  uint64 tab = 2;
-  TeamMemberStatus member = 3;
-  repeated string warnings = 4;
-}
-
-message TeamSent {
-  bytes run = 1;
-  repeated string recipients = 2;
-}
-
-message TeamLog {
-  bytes run = 1;
-  repeated TeamLogEntry entries = 2;
-}
-
-message TeamRunStatus {
-  bytes id = 1;
-  string team = 2;
-  uint64 workspace = 3;
-  optional bytes task = 4;
-  optional uint64 requester = 5;
-  repeated TeamMemberStatus members = 6;
-  bool ended = 7;
-}
-
-message TeamMemberStatus {
-  string name = 1;
-  string role = 2;
-  AgentKind agent = 3;
-  uint64 pane = 4;
-  bool leader = 5;
-  // Of the Agent running in its Pane; unknown without one.
-  AgentState state = 6;
-  uint32 queued = 7;
-}
-
-message TeamLogEntry {
-  uint64 id = 1;
-  // Milliseconds since the Unix epoch.
-  uint64 at = 2;
-  oneof event {
-    // The Team's name.
-    string started = 3;
-    TeamJoined joined = 4;
-    // A Member's name.
-    string left = 5;
-    TeamMessage message = 6;
-    Empty ended = 7;
-  }
-}
-
-message TeamJoined {
-  string member = 1;
-  string role = 2;
-  uint64 pane = 3;
-}
-
-message TeamMessage {
-  // A Member's name, `requester`, `pane-<id>`, or `user` from outside any Pane (the GUI's).
-  string from = 1;
-  string to = 2;
-  // The whole text, or its first 4 KiB when `file` holds it.
-  string text = 3;
-  optional string file = 4;
-  repeated TeamDelivery deliveries = 5;
-}
-
-message TeamDelivery {
-  string recipient = 1;
-  // Absent while it waits.
-  optional uint64 delivered_at = 2;
-  bool undelivered = 3;
-}
-
-// The Workspaces whose Team log this connection wants (ADR 0082), replacing any earlier
-// set; each gets its current or last Team run now and every change after. Only a 0.3.3
-// Client's flat member, compat(0.3.3): a Client now opens one `WatchTeamLog` Call per
-// Workspace.
-message WatchTeamLog {
-  repeated uint64 workspaces = 1;
-}
-
-// A watched Workspace's Team run changed: its status when it did, and the entries added
-// or changed. `reset` replaces everything the Client has for the Workspace.
-message TeamLogUpdate {
-  uint64 workspace = 1;
-  optional TeamRunStatus run = 2;
-  repeated TeamLogEntry entries = 3;
-  bool reset = 4;
-}
-
-// What the Server keeps of a Team run in `server.sqlite`; never on the wire.
-message TeamRunRecord {
-  bytes id = 1;
-  Team team = 2;
-  uint64 workspace = 3;
-  optional bytes task = 4;
-  optional uint64 requester = 5;
-  repeated TeamMemberRecord members = 6;
-  repeated TeamLogEntry log = 7;
-  bool ended = 8;
-  // The last number each Role's Members took.
-  map<string, uint32> numbers = 9;
-  repeated uint64 requester_queue = 10;
-  repeated uint64 tabs = 11;
-}
-
-message TeamMemberRecord {
-  string name = 1;
-  string role = 2;
-  uint64 pane = 3;
-  // The log entries of the messages waiting for it.
-  repeated uint64 queue = 4;
 }

@@ -104,11 +104,11 @@ pub(super) struct ServerConnection {
     /// The `WatchTasks` Call that keeps the Session model's Tasks (ADR 0104); `None` before
     /// a Bootstrap or once the Server ended it, as one without the watch does.
     pub(super) tasks_watch: Option<u64>,
-    /// What this Client asked about the Device's Teams, and the Team logs it watches
-    /// (ADR 0082).
+    /// What this Client asked about the Device's Teams (ADR 0082).
     pub(super) device_teams: super::teams::DeviceTeams,
     /// The Chats this Client watches there, and what it has sent them (ADR 0115).
     pub(super) chats: super::chat::DeviceChats,
+    pub(super) groups: super::chat::DeviceGroups,
     /// The Device's own Condr as Settings shows it: listener, health, pairing.
     pub(super) admin: super::server_admin::DeviceAdmin,
     /// How this Client reaches the Device and how busy its machine is (ADR 0113).
@@ -264,6 +264,7 @@ impl ServerConnection {
             tasks_watch: None,
             device_teams: Default::default(),
             chats: Default::default(),
+            groups: Default::default(),
             admin: Default::default(),
             details: Default::default(),
             reconnect_deadline: None,
@@ -301,6 +302,7 @@ impl ServerConnection {
         self.handovers.connection_closed();
         self.switches.connection_closed();
         self.chats.connection_closed();
+        self.groups.connection_closed();
         // An answer lost with the connection never comes.
         self.admin.abandon_requests();
         self.details = Default::default();
@@ -309,8 +311,8 @@ impl ServerConnection {
     /// A Bootstrap arrived on this connection: the one list of what each of the Device's
     /// features does with it. A recovery one, asked for after a gap, also drops the Task,
     /// Agent and Team answers in flight, which `tasks_bootstrapped` asks again; every one
-    /// has the Tasks and the Team logs watched again, which resends each whole (ADR 0082,
-    /// ADR 0104), and the Chats on screen, from where this Client stands (ADR 0115).
+    /// has the Tasks and the group chats on screen watched again, which resends each whole
+    /// (ADR 0104, ADR 0120), and the Chats on screen, from where this Client stands (ADR 0115).
     pub(super) fn bootstrapped(&mut self, recovery: bool) {
         self.runs.bootstrapped();
         if let Some(id) = self.tasks_watch.take() {
@@ -328,8 +330,11 @@ impl ServerConnection {
             self.agents.ask_for_chats(&mut self.outbox);
         }
         self.chats.bootstrapped(&mut self.outbox);
-        self.device_teams.bootstrapped(&self.outbox);
-        self.sync_team_log_watch();
+        self.groups.bootstrapped(&mut self.outbox);
+        if self.groups.supported {
+            // For the menu that starts one.
+            self.device_teams.list(&mut self.outbox);
+        }
     }
 
     fn reset_sync_state(&mut self) {

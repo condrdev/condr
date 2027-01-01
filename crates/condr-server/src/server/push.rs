@@ -105,7 +105,11 @@ impl RuntimeState {
         let title = (name
             .or_else(|| self.terminals.title(pane_id))
             .map(str::to_owned))
-        .or_else(|| self.chats.title(pane_id));
+        .or_else(|| self.chats.title(pane_id))
+        .or_else(|| {
+            let pane = self.session.pane(pane_id)?;
+            Some(pane.group()?.team.clone())
+        });
         let _ = pushes.queue.send(Push {
             to,
             title_loc_key: match alert {

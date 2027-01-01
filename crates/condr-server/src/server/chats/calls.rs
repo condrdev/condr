@@ -5,8 +5,9 @@ use super::super::*;
 use super::adapter::Settings;
 use super::chat::{Chat, REQUESTS_BYTES};
 use super::watch::READ_WAIT;
-use super::{conversations, files, handover, images, open, requests, stopping};
+use super::{conversations, files, handover, images, offer, open, requests, stopping};
 use condr_core::PaneId;
+use condr_core::chat::{EntryId, RequestAnswer, Sender};
 use condr_core::protocol::{
     ChatAnswer, ChatCall, ChatChange, ChatDraft, ChatMessageRef, ChatPage, ChatPageRequest,
     ChatRequestPart, ChatRequestPartQuery, ChatRequests, Failure, encode_chat_request, kind,
@@ -103,26 +104,45 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
             } = request;
             let mut state = locked();
             let sender = state.chat_sender(by);
-            respond.answer(state.in_chat(pane, |chat| chat.answer(&request, answer, sender)))
+            respond.answer(state.answer_request(pane, &request, answer, sender))
         }
         ChatCall::InterruptChat(actor, respond) => {
             let mut state = locked();
             let sender = state.chat_sender(actor.by);
+            state.person_acts_on(actor.pane, &sender);
             respond.answer(state.in_chat(actor.pane, |chat| {
                 chat.interrupt(sender);
                 Ok(())
             }))
         }
         ChatCall::ContinueChat(actor, respond) => {
-            respond.answer(locked().in_chat(actor.pane, |chat| chat.go_on(actor.by.origin)))
+            let mut state = locked();
+            let sender = state.chat_sender(actor.by);
+            state.person_acts_on(actor.pane, &sender);
+            let went_on = state.go_on_in_chat(actor.pane, actor.by.origin);
+            respond.answer(went_on.map(|id| state.group_member_went_on(actor.pane, id)))
         }
         ChatCall::TrustChatFolder(actor, respond) => {
             let mut state = locked();
             let sender = state.chat_sender(actor.by);
-            respond.answer(state.in_chat(actor.pane, |chat| chat.trust(sender)))
+            state.person_acts_on(actor.pane, &sender);
+            let trusted = state.in_chat(actor.pane, |chat| chat.trust(sender.clone()));
+            if trusted.is_ok() {
+                // Who works beside it asks about the same folder.
+                for other in state.groups.beside(actor.pane) {
+                    let _ = state.in_chat(other, |chat| chat.trust(sender.clone()));
+                }
+            }
+            respond.answer(trusted)
         }
         ChatCall::SetChat(request, respond) => respond.answer(locked().set_chat(request)),
         ChatCall::HandOver(request, watch) => handover::serve(requester, request, watch),
+        ChatCall::GetChatOffer(request, respond) => {
+            let state = Arc::clone(state);
+            requester.off_loop_call(Shutdown::Abandons, respond, move || {
+                offer::get(&state, request.agent)
+            })
+        }
         ChatCall::SearchChatFiles(request, respond) => {
             let state = Arc::clone(state);
             requester.off_loop_call(Shutdown::Abandons, respond, move || {
@@ -191,6 +211,24 @@ impl RuntimeState {
         self.with_chat(pane, act).unwrap_or_else(|| Err(stopping()))
     }
 
+    fn answer_request(
+        &mut self,
+        pane: PaneId,
+        request: &EntryId,
+        answer: RequestAnswer,
+        by: Sender,
+    ) -> Result<(), Failure> {
+        self.person_acts_on(pane, &by);
+        let (line, outcome) = self.in_chat(pane, |chat| {
+            chat.answer(request, answer, by.clone())?;
+            Ok(chat.answered(request))
+        })?;
+        if let Some(outcome) = outcome {
+            self.group_request_answered(pane, line, outcome, by);
+        }
+        Ok(())
+    }
+
     fn chat_page(&self, request: ChatPageRequest) -> Result<ChatPage, Failure> {
         let conversation = &self.chat_in(request.pane)?.talk.conversation;
         if conversation.epoch() != request.epoch {
@@ -252,6 +290,7 @@ impl RuntimeState {
             by,
         } = change;
         if let Some(agent) = agent {
+            self.is_no_member(pane)?;
             if self.chats.protocol(agent).is_none() {
                 return Err(open::no_chat(agent));
             }

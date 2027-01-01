@@ -407,7 +407,7 @@ fn an_edit_a_restart_came_before_goes_on_as_one() {
     let rows: Vec<_> = before.rows.clone().into_iter().collect();
     let restored = |record: Vec<Event>| {
         let mut rig = Rig::new(Some("s1"));
-        rig.chat.restore(None, rows.clone(), Vec::new(), false);
+        rig.chat.restore(None, rows.clone(), Vec::new());
         rig.chat.go_on(Origin::Desktop).unwrap();
         rig.settle();
         let job = rig.jobs.pop().unwrap();

@@ -1,4 +1,5 @@
 mod chat;
+mod group;
 mod layout;
 mod pane;
 mod snapshot;
@@ -6,6 +7,7 @@ mod workspace;
 
 pub(crate) use chat::text_id;
 pub use chat::{ChatContent, ForkPoint, TurnId, Until};
+pub use group::{GroupContent, GroupMember};
 use layout::*;
 use relative_path::{RelativePath, RelativePathBuf};
 use serde::{Deserialize, Serialize};
@@ -139,8 +141,6 @@ pub enum Viewer {
     File { path: RelativePathBuf },
     /// The commit graph (ADR 0079).
     GitGraph,
-    /// The Workspace's Team run and its messages (ADR 0082).
-    TeamLog,
 }
 
 /// A viewer's kind, of which a Workspace has at most one Pane (ADR 0078).
@@ -149,7 +149,6 @@ pub enum ViewerKind {
     Diff,
     File,
     GitGraph,
-    TeamLog,
 }
 
 impl Viewer {
@@ -158,7 +157,6 @@ impl Viewer {
             Self::Diff { .. } => ViewerKind::Diff,
             Self::File { .. } => ViewerKind::File,
             Self::GitGraph => ViewerKind::GitGraph,
-            Self::TeamLog => ViewerKind::TeamLog,
         }
     }
 
@@ -166,7 +164,7 @@ impl Viewer {
     pub fn path(&self) -> Option<&RelativePath> {
         match self {
             Self::Diff { path } | Self::File { path } => Some(path),
-            Self::GitGraph | Self::TeamLog => None,
+            Self::GitGraph => None,
         }
     }
 
@@ -183,7 +181,6 @@ impl ViewerKind {
             Self::Diff => "Diff",
             Self::File => "Preview",
             Self::GitGraph => "Git Graph",
-            Self::TeamLog => "Team log",
         }
     }
 }
@@ -198,7 +195,7 @@ struct TabLayout {
     zoomed_pane: Option<PaneId>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Pane {
     id: PaneId,
     content: PaneContent,
@@ -218,6 +215,8 @@ pub enum PaneContent {
     },
     Viewer(Viewer),
     Chat(ChatContent),
+    /// A group chat, with its Members' Panes (ADR 0120).
+    Group(GroupContent),
     /// A kind a newer peer added that this build does not know: it keeps its place and
     /// shows nothing.
     Unsupported,
@@ -266,11 +265,12 @@ impl Session {
             .find(|tab| tab.id == tab_id)
     }
 
+    /// The Pane by its id, a group chat's Member too.
     pub fn pane(&self, pane_id: PaneId) -> Option<&Pane> {
         self.workspaces
             .iter()
             .flat_map(Workspace::tabs)
-            .flat_map(Tab::panes)
+            .flat_map(Tab::all_panes)
             .find(|pane| pane.id == pane_id)
     }
 
@@ -279,7 +279,7 @@ impl Session {
             workspace
                 .tabs
                 .iter()
-                .flat_map(Tab::panes)
+                .flat_map(Tab::all_panes)
                 .any(|pane| pane.id == pane_id)
         })
     }
@@ -303,7 +303,7 @@ impl Session {
         self.workspaces
             .iter()
             .flat_map(Workspace::tabs)
-            .find(|tab| tab.panes().iter().any(|pane| pane.id == pane_id))
+            .find(|tab| tab.all_panes().any(|pane| pane.id == pane_id))
     }
 
     pub fn workspace_by_root(&self, root_directory: &Path) -> Option<&Workspace> {
@@ -312,6 +312,7 @@ impl Session {
             .find(|workspace| workspace.root_directory == root_directory)
     }
 
+    /// Where a Tab's layout has the Pane: nowhere for a group chat's Member.
     fn find_pane(&self, pane_id: PaneId) -> Option<(usize, usize, usize)> {
         // ponytail: collections are small; add ID indexes only if profiling shows lookup cost.
         for (workspace_ix, workspace) in self.workspaces.iter().enumerate() {
@@ -340,7 +341,7 @@ impl Session {
         self.workspaces
             .iter()
             .flat_map(|workspace| &workspace.tabs)
-            .map(|tab| tab.panes().len())
+            .map(|tab| tab.all_panes().count())
             .sum()
     }
 }
@@ -417,6 +418,11 @@ impl Tab {
 
     pub fn panes(&self) -> &[Pane] {
         &self.layout.panes
+    }
+
+    /// The Panes in its layout, each group chat followed by its Members.
+    pub fn all_panes(&self) -> impl Iterator<Item = &Pane> {
+        self.layout.panes.iter().flat_map(Pane::with_members)
     }
 
     /// Always `Some`: a Tab has at least one Pane, and one has the focus.
@@ -523,6 +529,20 @@ impl Pane {
             PaneContent::Chat(chat) => Some(&chat.directory),
             _ => None,
         }
+    }
+
+    /// The group chat it holds.
+    pub fn group(&self) -> Option<&GroupContent> {
+        match &self.content {
+            PaneContent::Group(group) => Some(group),
+            _ => None,
+        }
+    }
+
+    /// Itself, then the Members' of a group chat.
+    fn with_members(&self) -> impl Iterator<Item = &Self> {
+        let members = self.group().into_iter().flat_map(|group| &group.members);
+        std::iter::once(self).chain(members.map(|member| &member.pane))
     }
 
     pub fn chat(&self) -> Option<&ChatContent> {

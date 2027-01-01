@@ -15,6 +15,7 @@ use condr_core::chat::{
     ContextUse, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED, MarkerKind, MessageId, MessagePart,
     OWN_COMMANDS, RequestAnswer, RequestState, STANDARD_SPEED, TurnId, TurnOutcome, summary_line,
 };
+use condr_core::group::said_in;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -874,7 +875,7 @@ impl Adapter for Live {
             if !before.is_empty() {
                 before.push_str("\n\n");
             }
-            before.push_str(&said);
+            before.push_str(&said_in(&said));
         }
         self.sent.push((message.id, false));
         out.line(&json!({

@@ -254,6 +254,7 @@ impl Live {
             load: false,
             settings,
             until: None,
+            trusted: false,
         };
         let mut live = Self {
             chat: Chat(Kept::new()),

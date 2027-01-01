@@ -19,39 +19,6 @@ pub(crate) fn legacy_answer(
     (legacy.0)(outcome)
 }
 
-/// How a 0.3.3 Client's watch sends an update: as its own message.
-pub(crate) struct LegacyWatch(fn(Response) -> Option<ServerMessage>);
-
-pub(crate) fn watch_update(watch: &LegacyWatch, response: Response) -> Option<ServerMessage> {
-    (watch.0)(response)
-}
-
-/// A 0.3.3 Client's Team log watches, one set that replaces the last (ADR 0082), as one
-/// `WatchTeamLog` Call per Workspace, each update its `TeamLog` message. The Server ends
-/// the watches the last set opened first.
-pub fn accept_team_log_watches(
-    workspaces: Vec<WorkspaceId>,
-    sink: &Arc<dyn ReplySink>,
-) -> Vec<InboundCall> {
-    workspaces
-        .into_iter()
-        .map(|workspace_id| InboundCall {
-            server_id: None,
-            session_id: None,
-            request: TeamRequest::WatchTeamLog(WorkspaceQuery { workspace_id }).into(),
-            responder: Responder::legacy_watch(
-                LegacyWatch(|response| match response {
-                    Response::Team(TeamResponse::WatchTeamLog(update)) => {
-                        Some(ServerMessage::TeamLog(update))
-                    }
-                    _ => None,
-                }),
-                Arc::clone(sink),
-            ),
-        })
-        .collect()
-}
-
 /// A 0.3.3 Client's flat request as the Call it stands for, or the message back when it
 /// is not one.
 // The message goes back as it came, never copied, on the loop's every message.
@@ -581,17 +548,7 @@ fn team_answer(request_id: u64) -> Legacy {
             Ok(Response::Team(response)) => Ok(match response {
                 TeamResponse::ListTeams(teams) => TeamReply::Teams(teams),
                 TeamResponse::GetTeam(team) | TeamResponse::SetTeam(team) => TeamReply::Team(team),
-                TeamResponse::DeleteTeam(())
-                | TeamResponse::ActOnTeamRun(TeamRunResponse::Done) => TeamReply::Done,
-                TeamResponse::StartTeam(started)
-                | TeamResponse::ActOnTeamRun(TeamRunResponse::Member(started)) => {
-                    TeamReply::Member(started)
-                }
-                TeamResponse::ActOnTeamRun(TeamRunResponse::Run(run)) => TeamReply::Run(run),
-                TeamResponse::ActOnTeamRun(TeamRunResponse::Sent(sent)) => TeamReply::Sent(sent),
-                TeamResponse::ActOnTeamRun(TeamRunResponse::Log(log)) => TeamReply::Log(log),
-                // A watch has no flat `Team` member to come from.
-                TeamResponse::WatchTeamLog(_) => return None,
+                TeamResponse::DeleteTeam(()) => TeamReply::Done,
             }),
             // A Respond answers only as its own method.
             Ok(_) => Err(Failure::internal()),
@@ -697,9 +654,6 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
                 command,
             });
         }
-        // The Calls in flight send a 0.3.3 Server every Team log watch as one set: see
-        // [`team_log_watch_set`].
-        Request::Team(TeamRequest::WatchTeamLog(_)) => return None,
         Request::Team(command) => {
             return Some(ClientMessage::Team {
                 server_id,
@@ -707,8 +661,8 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
                 command,
             });
         }
-        // Nor Chats (ADR 0115).
-        Request::Chat(_) => return None,
+        // Nor Chats (ADR 0115) and the group chats made of them (ADR 0120).
+        Request::Chat(_) | Request::Group(_) => return None,
         // A 0.3.3 Server has no Condr Skill (ADR 0105) and marks nothing unread (ADR 0118).
         Request::Agent(AgentRequest::AgentSkill(_) | AgentRequest::SetAgentUnread(_)) => {
             return None;
@@ -1085,64 +1039,15 @@ pub fn reply(
             Ok(TaskReply::Done) => answered(request_id, Ok(())),
             Err(failure) => answered::<()>(request_id, Err(failure)),
         },
-        // Its error carries the Team's code as its kind. A Done or a Member answers a run's
-        // action as that action's response, and another method as its own.
-        ServerMessage::Team { request_id, result } => {
-            let run = in_flight(&|id, request| {
-                id == request_id && matches!(request, Request::Team(TeamRequest::ActOnTeamRun(_)))
-            })
-            .is_some();
-            match result {
-                Ok(TeamReply::Teams(teams)) => answered(request_id, Ok(teams)),
-                Ok(TeamReply::Team(team)) => answered(request_id, Ok(team)),
-                Ok(TeamReply::Done) if run => answered(request_id, Ok(TeamRunResponse::Done)),
-                Ok(TeamReply::Done) => answered(request_id, Ok(())),
-                Ok(TeamReply::Member(started)) if run => {
-                    answered(request_id, Ok(TeamRunResponse::Member(started)))
-                }
-                Ok(TeamReply::Member(started)) => answered(request_id, Ok(started)),
-                Ok(TeamReply::Run(status)) => {
-                    answered(request_id, Ok(TeamRunResponse::Run(status)))
-                }
-                Ok(TeamReply::Sent(sent)) => answered(request_id, Ok(TeamRunResponse::Sent(sent))),
-                Ok(TeamReply::Log(log)) => answered(request_id, Ok(TeamRunResponse::Log(log))),
-                Err(failure) => answered::<()>(request_id, Err(failure)),
-            }
-        }
-        // It names only the Workspace: that Workspace's watch, which goes on.
-        ServerMessage::TeamLog(update) => {
-            let workspace = update.workspace;
-            let watch = in_flight(
-                &|_, request| matches!(request, Request::Team(TeamRequest::WatchTeamLog(query)) if query.workspace_id == workspace),
-            );
-            match watch {
-                Some(id) => Reply {
-                    more: true,
-                    ..answered(id, Ok(update))
-                },
-                None => return Err(ServerMessage::TeamLog(update)),
-            }
-        }
+        // Its error carries the Team's code as its kind.
+        ServerMessage::Team { request_id, result } => match result {
+            Ok(TeamReply::Teams(teams)) => answered(request_id, Ok(teams)),
+            Ok(TeamReply::Team(team)) => answered(request_id, Ok(team)),
+            Ok(TeamReply::Done) => answered(request_id, Ok(())),
+            Err(failure) => answered::<()>(request_id, Err(failure)),
+        },
         message => return Err(message),
     })
-}
-
-/// Whether `request` is a Team log watch, which a 0.3.3 Server takes as one set.
-pub fn watches_team_log(request: &Request) -> bool {
-    matches!(request, Request::Team(TeamRequest::WatchTeamLog(_)))
-}
-
-/// What a 0.3.3 Server is sent whenever a Team log watch opens or ends: the Workspaces of
-/// every one in `in_flight`, as the one set that replaces the last.
-pub fn team_log_watch_set<'a>(in_flight: impl Iterator<Item = &'a Request>) -> ClientMessage {
-    ClientMessage::WatchTeamLog {
-        workspaces: in_flight
-            .filter_map(|request| match request {
-                Request::Team(TeamRequest::WatchTeamLog(query)) => Some(query.workspace_id),
-                _ => None,
-            })
-            .collect(),
-    }
 }
 
 fn legacy_reply<T: CallPayload>(id: u64, result: Result<T, String>) -> Reply {

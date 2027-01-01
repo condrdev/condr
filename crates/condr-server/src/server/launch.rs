@@ -1,13 +1,13 @@
 //! Starting an Agent in a new Pane's shell with an initial prompt, as a Task's Start does
-//! (ADR 0068) and a Team run's Leader and Members do (ADR 0082): open its place, find the
-//! Agent on PATH, wait for the shell, type its command. Typing is the commit point: before
-//! it, what the request opened closes again; after it, nothing is undone.
+//! (ADR 0068): open its place, find the Agent on PATH, wait for the shell, type its command.
+//! Typing is the commit point: before it, what the request opened closes again; after it,
+//! nothing is undone.
 
 use super::pane_input::TypeError;
 use super::*;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::protocol::{Failure, kind};
-use condr_core::{AgentKind, SplitDirection, TabId};
+use condr_core::{AgentKind, TabId};
 
 /// How long a new Pane's shell has to reach its prompt.
 pub(super) const SHELL_READY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -227,13 +227,11 @@ pub(super) enum Opened {
     /// A Workspace it made, which it closes whole.
     Workspace(WorkspaceId),
     Tab(TabId),
-    /// A Pane it split off another.
-    Pane(PaneId),
 }
 
 /// The place a request opened for its Agent, closed again when dropped before [`keep`]:
-/// by a failure before the commit point, or by a panic. A Tab or a Pane stays when closing
-/// it would close the Workspace, which the request did not make (ADR 0068, ADR 0082).
+/// by a failure before the commit point, or by a panic. A Tab stays when closing it would close
+/// the Workspace, which the request did not make (ADR 0068).
 ///
 /// [`keep`]: Placed::keep
 pub(super) struct Placed<'a> {
@@ -278,26 +276,6 @@ impl<'a> Placed<'a> {
         }
     }
 
-    /// Splits a Pane off `pane_id` along `direction`, leaving the focus where it is.
-    pub(super) fn split(
-        &mut self,
-        lifecycle: &Arc<ServerLifecycle>,
-        pane_id: PaneId,
-        direction: SplitDirection,
-    ) -> Result<PaneId, String> {
-        match Layouts::own(self.state, lifecycle).apply(LayoutCommand::SplitPane {
-            pane_id,
-            direction,
-            focus: false,
-        })? {
-            LayoutResult::PaneCreated { pane_id } => {
-                self.opened = Some(Opened::Pane(pane_id));
-                Ok(pane_id)
-            }
-            other => Err(format!("a split answered {other:?}")),
-        }
-    }
-
     /// The request made `workspace_id`, which closes whole.
     pub(super) fn made_workspace(&mut self, workspace_id: WorkspaceId) {
         self.opened = Some(Opened::Workspace(workspace_id));
@@ -331,23 +309,15 @@ impl Drop for Placed<'_> {
                     .workspaces()
                     .iter()
                     .find(|workspace| workspace.tab(tab_id).is_some()),
-                Opened::Pane(pane_id) => state.session.workspace_for_pane(pane_id),
             };
-            // Closing the Workspace's last Tab, or its last Pane, would close a Workspace the
-            // request did not make, as when the person closed their own Tabs meanwhile.
-            let last = workspace.is_none_or(|workspace| {
-                workspace.tabs().len() == 1
-                    && match opened {
-                        Opened::Workspace(_) | Opened::Tab(_) => true,
-                        Opened::Pane(_) => workspace.tabs()[0].panes().len() == 1,
-                    }
-            });
+            // Closing the Workspace's last Tab would close a Workspace the request did not make,
+            // as when the person closed their own Tabs meanwhile.
+            let last = workspace.is_none_or(|workspace| workspace.tabs().len() == 1);
             let command = match opened {
                 Opened::Workspace(workspace_id) if workspace.is_some() => {
                     Some(LayoutCommand::CloseWorkspace { workspace_id })
                 }
                 Opened::Tab(tab_id) if !last => Some(LayoutCommand::CloseTab { tab_id }),
-                Opened::Pane(pane_id) if !last => Some(LayoutCommand::ClosePane { pane_id }),
                 _ => None,
             };
             // Not through `Layouts`: an undo happens even as the Server stops.

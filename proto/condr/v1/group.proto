@@ -1,0 +1,287 @@
+// Group chats (ADR 0120): a Team at work in one Workspace. The Pane that holds the Members'
+// Chats is in the Session, as GroupContent; what was said and who does what travel only to
+// who asks for them.
+
+syntax = "proto3";
+
+package condr.v1;
+
+import "condr/v1/chat.proto";
+import "condr/v1/handshake.proto";
+import "condr/v1/session.proto";
+import "condr/v1/team.proto";
+
+// A Server built without Teams leaves these out of its Welcome, and a Client starts a Team
+// only where it names them.
+service GroupService {
+  // A Team in a group chat of its own, in a new Tab. No Agent starts yet.
+  rpc StartGroup(GroupStart) returns (GroupStarted);
+  // The last entries and the whole state first, then what changes.
+  rpc WatchGroup(GroupTarget) returns (stream GroupUpdate);
+  // The entries before one, or the last ones.
+  rpc GetGroupEntries(GroupPageRequest) returns (GroupPage);
+  rpc GetGroup(GroupTarget) returns (GroupStatus);
+  rpc SendGroupMessage(GroupSend) returns (GroupSent);
+  // Takes back a message that no Member was given yet, whole.
+  rpc TakeBackGroupMessage(GroupMessageRef) returns (ChatDraft);
+  rpc AddGroupMember(GroupMemberAdd) returns (GroupMemberState);
+  rpc RemoveGroupMember(GroupMemberRemove) returns (Empty);
+  // Interrupts every Member.
+  rpc StopGroup(GroupTarget) returns (Empty);
+  // Lets a paused group go on.
+  rpc ContinueGroup(GroupTarget) returns (Empty);
+}
+
+// Who acts, and on which group chat: the one `group` names, else the one `caller` is a Member
+// of, else the one it opened, else its Workspace's only one.
+message GroupTarget {
+  optional uint64 group = 1;
+  // The Pane the request comes from.
+  optional uint64 caller = 2;
+  ChatOrigin origin = 3;
+}
+
+message GroupStart {
+  string team = 1;
+  // Absent: the caller's Workspace.
+  optional uint64 workspace_id = 2;
+  // The first message, if there is one.
+  GroupSend message = 3;
+  optional uint64 caller = 4;
+  ChatOrigin origin = 5;
+}
+
+message GroupStarted {
+  uint64 workspace_id = 1;
+  uint64 tab_id = 2;
+  uint64 group = 3;
+}
+
+message GroupSend {
+  // In a GroupStart, the new one whatever this says.
+  GroupTarget target = 1;
+  // A UUID the sender makes; the same again changes nothing.
+  bytes id = 2;
+  repeated ChatMessagePart parts = 3;
+  // Names beside those the text has with `@`.
+  repeated string to = 4;
+  // The entry it replies to.
+  optional uint64 reply_to = 5;
+  // Into the Turn under way, for a Member whose Agent takes it; else it waits.
+  bool steer = 6;
+}
+
+message GroupSent {
+  uint64 group = 1;
+  repeated string to = 2;
+  // Every one of them is at work, so it waits and can be taken back.
+  bool queued = 3;
+}
+
+message GroupMessageRef {
+  GroupTarget target = 1;
+  bytes id = 2;
+}
+
+message GroupMemberAdd {
+  GroupTarget target = 1;
+  string role = 2;
+}
+
+message GroupMemberRemove {
+  GroupTarget target = 1;
+  string member = 2;
+}
+
+message GroupPageRequest {
+  GroupTarget target = 1;
+  // Absent: up to the last.
+  optional uint64 before = 2;
+  uint32 limit = 3;
+}
+
+message GroupPage {
+  repeated GroupEntry entries = 1;
+  bool earlier = 2;
+}
+
+message GroupStatus {
+  uint64 group = 1;
+  uint64 workspace_id = 2;
+  GroupState state = 3;
+}
+
+message GroupUpdate {
+  // The Client drops every entry it had.
+  bool replace = 1;
+  // With `replace`: there are entries before the first of `entries`.
+  bool earlier = 2;
+  // New, or as they are now.
+  repeated GroupEntry entries = 3;
+  // Absent when it did not change.
+  GroupState state = 4;
+}
+
+// One of a kind this build does not know is shown as such.
+message GroupEntry {
+  uint64 id = 1;
+  // Milliseconds since the Unix epoch.
+  uint64 at = 2;
+  oneof content {
+    GroupMessage message = 3;
+    GroupJoined joined = 4;
+    // A Member's name.
+    string left = 5;
+    GroupAnswered answered = 6;
+    // A Member that had nothing to say to the person.
+    string silent = 7;
+    GroupFailed failed = 8;
+    GroupStopped stopped = 9;
+  }
+}
+
+message GroupMessage {
+  bytes id = 1;
+  ChatSender from = 2;
+  // The Pane of an Agent from outside the group.
+  optional uint64 pane_id = 3;
+  repeated ChatMessagePart parts = 4;
+  repeated string to = 5;
+  GroupReply reply = 6;
+  repeated string undelivered = 7;
+  // What the Turn it ended changed.
+  GroupChange changed = 8;
+}
+
+message GroupReply {
+  uint64 entry = 1;
+  ChatSender author = 2;
+}
+
+message GroupChange {
+  uint32 files = 1;
+  uint32 added = 2;
+  uint32 deleted = 3;
+}
+
+message GroupJoined {
+  string member = 1;
+  string role = 2;
+}
+
+message GroupAnswered {
+  string member = 1;
+  // The Request in a line.
+  string request = 2;
+  ChatRequestOutcome outcome = 3;
+  ChatSender by = 4;
+}
+
+message GroupFailed {
+  string member = 1;
+  string detail = 2;
+}
+
+message GroupStopped {
+  // Absent: every one.
+  optional string member = 1;
+  ChatSender by = 2;
+}
+
+// Unknown decodes to STOPPED.
+enum GroupPause {
+  // It is not paused.
+  GROUP_PAUSE_UNSPECIFIED = 0;
+  // Members woke each other too often.
+  GROUP_PAUSE_WAKES = 1;
+  GROUP_PAUSE_RESTARTED = 2;
+  GROUP_PAUSE_STOPPED = 3;
+}
+
+message GroupState {
+  string team = 1;
+  repeated GroupMemberState members = 2;
+  repeated GroupRole roles = 3;
+  uint32 max_members = 4;
+  // What no Member was given yet.
+  repeated GroupQueued queue = 5;
+  GroupPause paused = 6;
+  // The Pane whose Agent opened it.
+  optional uint64 requester = 7;
+}
+
+message GroupRole {
+  string name = 1;
+  AgentKind agent = 2;
+  string description = 3;
+}
+
+message GroupQueued {
+  uint64 at = 1;
+  GroupMessage message = 2;
+}
+
+message GroupMemberState {
+  string name = 1;
+  string role = 2;
+  bool leader = 3;
+  uint64 pane_id = 4;
+  AgentKind agent = 5;
+  AgentState state = 6;
+  optional string detail = 7;
+  // What it does just now; none while it thinks.
+  GroupActivity activity = 8;
+  // Since when it is at work, in milliseconds since the Unix epoch.
+  optional uint64 since = 9;
+  // How many messages wait for it.
+  uint32 waiting = 10;
+  // The person waits for its answer: it has a message of theirs that it has not answered.
+  bool awaited = 11;
+}
+
+message GroupActivity {
+  // Unspecified: it writes.
+  ChatToolCategory category = 1;
+  string title = 2;
+}
+
+// What the Server keeps of a group chat in `server.sqlite`; never on the wire.
+message GroupRecord {
+  Team team = 1;
+  optional uint64 requester = 2;
+  repeated GroupMemberRecord members = 3;
+  // The last number each Role's Members took.
+  map<string, uint32> numbers = 4;
+  repeated GroupQueued queue = 5;
+  repeated GroupOutside outside = 6;
+  GroupPause paused = 7;
+  uint32 wakes = 8;
+  bool asked = 9;
+  bool answered = 10;
+}
+
+message GroupMemberRecord {
+  uint64 pane_id = 1;
+  uint64 seen = 2;
+  bool briefed = 3;
+  repeated GroupWaiting waiting = 4;
+  repeated GroupHand hands = 5;
+  optional uint64 failed = 6;
+  bool cut = 7;
+}
+
+message GroupWaiting {
+  uint64 entry = 1;
+  bool asks = 2;
+}
+
+message GroupHand {
+  bytes id = 1;
+  repeated GroupWaiting messages = 2;
+  bool cut = 3;
+}
+
+message GroupOutside {
+  uint64 pane_id = 1;
+  repeated uint64 entries = 2;
+}

@@ -1,25 +1,24 @@
 ---
 title: Team
-description: Team 与 Role 的管理、Team run 的启动与协作，以及 Team log 与命令授权
+description: Team 与 Role 的管理，以及与不同厂商的 Agent 一起工作的群聊
 ---
 
-Team 用于保存一组 Role 定义。一次 Team run 先启动其中的 Leader，由 Leader 按需加入成员，并通过 Condr 在成员之间传递消息。
+Team 是一组 Role，每个 Role 由一个 Agent 担任。在 Workspace 中启动后会打开一个群聊：用户在其中发消息，成员在其中回答并互相询问，每个成员在自己的[对话](/zh-cn/docs/using/chats/)中工作。
 
-## Team 组成
-
-Team 中的成员可使用不同的 Agent，例如由 Claude Code 担任 Leader，由 Codex 负责实现，再由另一个 Claude Code 负责审查。
-
-Condr 仅负责启动 Agent、传递消息与展示状态。具体的分工与调度由 Leader 通过 Brief 中列出的 `condr` 命令决定。
+成员可使用不同的 Agent，例如由 Claude Code 担任 Leader，由 Codex 负责实现，再由另一个 Claude Code 负责审查。凡是[支持对话](/zh-cn/docs/using/chats/#支持的-agent)的 Agent 都能加入；设备上没有的收在 Agent 菜单末尾的 **不可用**（Unavailable）中。所有成员共用同一个 Workspace 中的文件。
 
 ## Team 管理
 
-点击侧边栏顶部 **Tasks** 下方的 **Experts** 进入管理页面。页面上方以卡片形式列出当前设备保存的 Team，下方提供 **全栈小队**（Full stack）模板（Claude Code 担任 Leader，按需加入 Codex 开发、Claude Code 审查与 Codex 测试）。通过工具栏可切换设备：每台设备的 Server 各自保存本机的 Team。
+点击侧边栏顶部 **Tasks** 下方的 **Experts** 进入管理页面。页面上方以卡片形式列出当前设备保存的 Team，下方提供 **全栈小队**（Full stack）模板。通过工具栏可切换设备：每台设备的 Server 各自保存本机的 Team。
 
 - **只读与编辑**：点击卡片以只读方式查看 Team，点击 **编辑**（Edit）进入表单；点击 **新建 Team**（New team）或模板上的 **使用模板**（Use template）打开新建表单。
 - **名称与描述**：填写 **名称**（Name）与 **描述**（Description）。
-- **成员上限**（Max members）：单次运行同时允许的最大成员数（含 Leader），范围 1 至 16。
-- **Role**：最多 8 个。每个 Role 包含名称（以小写字母开头，仅含小写字母、数字与 `-`，不能以 `-` 加数字结尾，例如 `dev`、`review`）、所属 Agent、供 Leader 参考的 **描述**（何时加入该成员）以及发给成员的 **Prompt**。其中一个 Role 为 **Leader** 并排在首位，可通过各 Role 的 **⋯** 菜单选择 **设为 Leader**（Make Leader）。
+- **成员上限**（Max members）：一个群聊同时允许的最大成员数（含 Leader），最多 16，且不少于 Role 的数量。
+- **Role**：最多 8 个。每个 Role 包含名称（以小写字母开头，仅含小写字母、数字与 `-`，不能以 `-` 加数字结尾，例如 `dev`、`review`）、所属 Agent、告诉其他成员什么事找它的 **描述**，以及发给该 Role 成员的 **Prompt**。其中一个 Role 为 **Leader** 并排在首位，可通过各 Role 的 **⋯** 菜单选择 **设为 Leader**（Make Leader）。
+- **模型与权限模式**：该 Role 的成员启动时使用的设置。**跟随 CLI 设置**（As set in the CLI）表示沿用 Agent 自身的配置。之后可在某个成员的对话中单独更改。
 - **保存确认**：点击 **保存**（Save）前不会写入数据；存在未保存修改时点击 **取消**（Cancel）或离开页面会弹出确认提示。
+
+保存或删除 Team 不影响已经打开的群聊。
 
 在命令行中，Team 以 JSON 格式读写：
 
@@ -28,53 +27,75 @@ condr team get "全栈小队" > team.json   # 包含所有 Role 与 Prompt
 condr team set --file team.json          # 新建，或替换 "team" id 对应的 Team
 ```
 
-## Team run 启动
+## 开始群聊
 
-- **界面入口**：在 Team 卡片或详情页点击 **启动**（Start），选择 Workspace 并填写请求内容；留空时，Leader 处理该 Workspace 关联的 Task。Leader 启动后，Condr 自动切换到本次运行新建的 Tab。
-- **命令行入口**：用户或 Agent 均可通过命令行启动：
+- **Experts**：在 Team 卡片或详情页点击 **启动**（Start）并选择 Workspace。
+- **命令行**：用户或 Agent 均可启动，第一条消息可以省略：
 
 ```bash
 condr team start "全栈小队" "修复 session 过期后的跳转"
 ```
 
-在 Pane 内运行时，Team run 在该 Pane 所属的 Workspace 中启动，该 Pane 成为 `requester`，成员可向其汇报；在 Pane 外运行需通过 `--workspace <id>` 指定 Workspace。从 **Experts** 或在 Pane 外启动的运行没有 `requester`，用户直接在 Leader 的 Pane 中对话，用户发送的消息在 Team log 中显示为 **你**（You）。
+群聊在独立的 Tab 中打开，每个 Role 各有一个成员。成员第一次收到消息或其对话被打开之前，不会启动 Agent。一个 Workspace 中可以有任意数量的群聊。
 
-Condr 会新建一个以 Team 命名的 Tab，放置 Leader 终端与 Team log，并指示 Leader 先读取其 Brief（包含 Workspace 关联的 Task、请求内容、各 Role 及其描述与可用命令）。每个 Workspace 同一时间仅允许存在一个 Team run。
+## 消息发给谁
 
-## Leader 命令
+| 消息 | 发给 |
+| :--- | :--- |
+| 不含 `@` | Leader |
+| `@dev` | 仅 `dev` |
+| `@dev @review` | 两者同时 |
+| `@所有人` | 全部成员 |
+| 回复某条消息，不含 `@` | 被回复消息的作者 |
+
+输入 `@` 可从列表中选择，输入框会显示这条消息将发给谁。将指针移到一条消息上并点击 **回复**（Reply）即可回复。
+
+只有收到消息的成员会开始工作，其他成员在下次收到消息时才会看到此前的内容。在某个成员自己的对话中发送的消息及其回答只留在那里。
+
+发给正在工作的成员的消息会在输入框上方等待，或直接加入它正在做的事，取决于[发送方式的设置](/zh-cn/docs/using/chats/#消息)。等待中的消息可以取回修改。
+
+## 成员
+
+右侧列出每个成员正在做什么以及用时。Pane 较窄时，成员在顶部显示为一排图标。
+
+- **打开成员**：点击成员可查看它的完整对话，包括命令、Diff、模型与权限模式。
+- **添加与移出**：**+** 可添加任意 Role 的又一个成员，例如 `dev-2`；打开成员的对话后，可在其 **⋯** 菜单中将该成员移出，它的会话仍保留在 Agent 自己的记录中。
+- **谁在工作**：收到用户消息的成员会在回答即将出现的位置显示它正在做什么；其他正在工作的成员合为下方的一行，点击可逐个查看。
+- **回答**：成员完成后，最后一段回答会自动出现在群聊中；没有回复时会留下一行说明。
+- **成员互相询问**：成员回答中的 `@` 会把工作交给对方。用户没有发消息期间，这样的消息达到 50 条后群聊会暂停，点击 **继续**（Continue）即可接着进行。
+
+## 请求与出错
+
+任何成员的权限请求、问题或计划都会显示在群聊的输入框上方，可以在那里回答，也可以在该成员的对话中回答；有多个时依次回答。
+
+出错的成员会显示原因与 **重试**（Retry），其他成员不受影响。
+
+**全部停止**（Stop All）会中断所有成员。用户等待中的消息会保留，点击 **继续** 后送达。
+
+群聊在侧边栏中为一项：有成员需要用户时为 Blocked，有成员工作时为 Working 并显示成员名，用户的消息得到回答且所有成员都停下后为 Done。
+
+## 关闭
+
+群聊会一直保留，直到其 Pane 被关闭。关闭会删除群聊记录；各成员自己的会话仍保留在 Agent 的记录中，可在[以前的会话](/zh-cn/docs/using/chats/#以前的会话)中找到。
+
+Server 重启后，中途被打断的群聊会暂停，点击 **继续** 后接着进行。
+
+## 命令行
+
+成员与用户使用相同的命令：
 
 ```bash
-condr team member add dev "把 session 检查移到 auth/session.rs"   # 加入成员 dev-1
-condr team send dev-1 "顺便更新测试"            # 发送给指定成员
-condr team send dev "先停下汇报"                # 发送给该 Role 的所有成员
-condr team send requester "完成了，看 diff"      # 发送给启动本次运行的 Pane
-condr team status                               # 查看成员、状态与待送达消息
-condr team member remove dev-1                  # 关闭该成员的 Pane
-condr team stop [--close-members]               # 结束运行；Pane 默认保留
+condr team send "测试已经通过"                      # 发给 Leader
+condr team send --to review "看一下 auth/session.rs"
+condr team status                                   # 成员及各自正在做的事
+condr team log                                      # 群聊记录
+condr team member add dev "把 session 检查移到 auth/session.rs"
 ```
 
-每个成员在独立的 Pane 中打开并排布在其他成员旁，单个 Tab 最多容纳 6 个终端。成员启动后先读取自身的 Brief，内容包含分配的工作、所属 Role 的 Prompt 以及汇报方式（`condr team send leader "…"`）。仅 Leader 或不属于本次运行的用户可以加入、移除成员及结束运行。
+从群聊之外启动它的 Agent，会在自己的 Pane 中收到发给它的回答。完整命令见 [`condr team`](/zh-cn/docs/reference/cli/#team)。
 
-所有成员共用同一个 Workspace 中的文件。分配工作时应为各成员划定互不重叠的范围，审查类成员仅读取而不修改文件。完整命令见 [`condr team`](/zh-cn/docs/reference/cli/#team)。
-
-## 消息送达
-
-`condr team send` 不阻塞发送方，调用后立即返回。收件人的 Agent 回到输入就绪状态时，Condr 将所有待送达消息合并为一条提示输入其终端，每行以 `[team · from dev-1 (Pane 13)]` 开头；Agent 仍在工作时，消息排队等待。过长的消息会写入文件，提示行中仅给出文件路径。
-
-## Team log
-
-Team log 视图顶部显示 Team 与成员列表。每个成员标签显示其 Agent、状态与待送达消息数，点击可转到对应 Pane。
-
-下方消息按发送者分组排列，开头以 `@` 标明收件人；用户发送的消息左侧带有竖线。时间旁的标记表示送达状态：勾选标记表示已送达，时钟表示排队等待，警告图标表示因收件人 Pane 关闭或运行结束而未送达；悬停可查看各收件人的状态。
-
-运行 `condr team log` 可输出相同内容。Team log 保留至 Workspace 关联的 Task 被归档或删除；无关联 Task 时，保留至 Workspace 关闭。
-
-## 命令授权
-
-多数 Agent 在执行命令前会请求确认，导致 Leader 每次调用 `condr` 时进入 Blocked 状态，直至用户放行。在 Claude Code 中可选择“不再询问”，或将以下规则加入 `.claude/settings.json`：
+成员的回答会自动出现在群聊中，因此很少需要这些命令。如需让 Claude Code 不经询问直接执行，可将以下规则加入 `.claude/settings.json`：
 
 ```json
 { "permissions": { "allow": ["Bash(condr team:*)"] } }
 ```
-
-其他 Agent 可在各自的命令审批设置中放行 `condr team`。Condr 仅在确认 Agent 回到输入就绪状态时送达消息，未自行上报状态的 Agent 需安装 Hook（`condr agent hooks install <agent>`，参见 [Agent 集成](/zh-cn/docs/using/agents/#状态来源与-hook)）。缺少 Hook 时，`condr team start` 与 `condr team member add` 会输出警告。

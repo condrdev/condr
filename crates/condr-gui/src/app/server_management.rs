@@ -254,6 +254,7 @@ impl Condr {
             connection.build_notice_dismissed = false;
         }
         connection.chats.supported = client.has_chats();
+        connection.groups.supported = client.has_groups();
         connection.cancellation = client.cancellation();
         let io = ClientIo::start(
             client,
@@ -388,6 +389,7 @@ impl Condr {
         clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
         self.forget_file_saves(key);
         self.forget_repository_saves(key);
+        self.start_lost(key);
         dropped
     }
 
@@ -636,6 +638,9 @@ impl Condr {
         // still up stays.
         if let Some(connection) = self.connection_mut(key) {
             connection.subscribe();
+        }
+        if matches!(&self.experts.form, Some(form) if form.key == key) {
+            self.ask_role_offers();
         }
         self.refresh_target_pane(key);
         self.fetch_terminal_images(key, cx);

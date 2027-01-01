@@ -28,25 +28,50 @@ impl Session {
         true
     }
 
-    /// Makes a terminal or a Chat of the Pane, which keeps its id, place, pin and focus
-    /// (ADR 0115); `false` for a viewer, or a conversation id no CLI would give.
+    /// Makes a terminal, a Chat or a group chat of the Pane, which keeps its id, place, pin
+    /// and focus (ADR 0115, ADR 0120); `false` for a viewer, for a group chat or a Member
+    /// that would be something else, or a conversation id no CLI would give.
     pub fn set_pane_content(&mut self, pane_id: PaneId, content: PaneContent) -> bool {
         let valid = match &content {
             PaneContent::Terminal { agent_resume, .. } => agent_resume
                 .as_ref()
                 .is_none_or(|resume| crate::agent::valid_session_id(&resume.session_id)),
             PaneContent::Chat(chat) => chat.valid(),
+            PaneContent::Group(group) => group.valid(),
             PaneContent::Viewer(_) | PaneContent::Unsupported => false,
         };
-        let Some((workspace, tab, pane)) = self.find_pane(pane_id).filter(|_| valid) else {
-            return false;
-        };
-        let current = &mut self.tab_layout_mut(workspace, tab).panes[pane].content;
-        if !matches!(current, PaneContent::Terminal { .. } | PaneContent::Chat(_)) {
+        if !valid {
             return false;
         }
-        *current = content;
-        true
+        if let Some((workspace, tab, pane)) = self.find_pane(pane_id) {
+            let current = &mut self.tab_layout_mut(workspace, tab).panes[pane].content;
+            let takes = match current {
+                PaneContent::Terminal { .. } | PaneContent::Chat(_) => true,
+                PaneContent::Group(_) => matches!(content, PaneContent::Group(_)),
+                PaneContent::Viewer(_) | PaneContent::Unsupported => false,
+            };
+            if takes {
+                *current = content;
+            }
+            return takes;
+        }
+        let members = self
+            .workspaces
+            .iter_mut()
+            .flat_map(|workspace| &mut workspace.tabs)
+            .flat_map(|tab| &mut tab.layout.panes)
+            .filter_map(|pane| match &mut pane.content {
+                PaneContent::Group(group) => Some(&mut group.members),
+                _ => None,
+            });
+        let member = members.flatten().find(|member| member.pane.id == pane_id);
+        match (member, content) {
+            (Some(member), content @ PaneContent::Chat(_)) => {
+                member.pane.content = content;
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn split_pane(
@@ -126,8 +151,9 @@ impl Session {
         let (workspace_ix, tab_ix, pane_ix) = self.find_pane(pane_id)?;
         let workspace_id = self.workspaces[workspace_ix].id;
         let tab_id = self.workspaces[workspace_ix].tabs[tab_ix].id;
+        let closed = &self.workspaces[workspace_ix].tabs[tab_ix].panes()[pane_ix];
         let mut outcome = CloseOutcome {
-            panes: vec![pane_id],
+            panes: closed.with_members().map(Pane::id).collect(),
             ..CloseOutcome::default()
         };
 

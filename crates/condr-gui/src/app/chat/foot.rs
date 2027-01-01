@@ -3,10 +3,10 @@
 
 use super::composer::FRAME_RADIUS;
 use super::device::actor;
-use super::entries::sender_name;
+use super::entries::{said_text, sender_name};
 use super::host::Host as _;
 use super::view::ChatView;
-use condr_core::chat::{MessageId, PauseReason, QueuedMessage, plain_text};
+use condr_core::chat::{MessageId, MessagePart, PauseReason, QueuedMessage};
 use condr_core::protocol::{ChatMessageRef, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -66,7 +66,7 @@ impl ChatView {
             .sending
             .iter()
             .filter(|sending| sending.queued)
-            .map(|sending| (sending.id, plain_text(&sending.parts)))
+            .map(|sending| (sending.id, said_text(&sending.parts)))
             .collect();
         // One about to take another's place is there already.
         let replacing = self.model.replacing().map(|message| message.id);
@@ -174,10 +174,6 @@ impl ChatView {
             pane: self.pane,
             id,
         };
-        let images = message
-            .parts
-            .iter()
-            .any(|part| matches!(part, condr_core::chat::MessagePart::Image(_)));
         queue_row(cx)
             .debug_selector(|| "chat-queued".into())
             .child(
@@ -195,10 +191,8 @@ impl ChatView {
                     .text_color(cx.theme().muted_foreground)
                     .child(name)
             }))
-            .when(images, |this| {
-                this.child(Icon::new(Glyph::Image).size_3p5().flex_none())
-            })
-            .child(one_line(plain_text(&message.parts)))
+            .children(image_mark(&message.parts))
+            .child(one_line(said_text(&message.parts)))
             .when(steers, |this| {
                 this.child(
                     act("send-now", Glyph::ArrowUp, t!("chat.queue.send_now").into()).on_click(
@@ -215,7 +209,14 @@ impl ChatView {
     }
 }
 
-fn queue_row(cx: &App) -> Div {
+/// Says that a message that waits has an image.
+pub(super) fn image_mark(parts: &[MessagePart]) -> Option<Icon> {
+    let image = |part: &MessagePart| matches!(part, MessagePart::Image(_));
+    let has = parts.iter().any(image);
+    has.then(|| Icon::new(Glyph::Image).size_3p5().flex_none())
+}
+
+pub(super) fn queue_row(cx: &App) -> Div {
     h_flex()
         .flex_none()
         .w_full()
@@ -226,7 +227,7 @@ fn queue_row(cx: &App) -> Div {
         .border_color(cx.theme().border)
 }
 
-fn one_line(text: String) -> Div {
+pub(super) fn one_line(text: String) -> Div {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     div().flex_1().min_w_0().truncate().child(line)
 }

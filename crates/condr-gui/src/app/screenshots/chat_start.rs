@@ -36,7 +36,9 @@ pub(super) fn run(
     };
     let supported = |cx: &mut VisualTestAppContext, supported: bool| {
         update(cx, window, view, move |this, _, cx| {
-            this.connection_mut(1).unwrap().chats.supported = supported;
+            let connection = this.connection_mut(1).unwrap();
+            connection.chats.supported = supported;
+            connection.groups.supported = supported;
             cx.notify();
         });
     };
@@ -55,6 +57,8 @@ pub(super) fn run(
         settle(cx, window);
     };
 
+    // The staged Chats before this turned it off.
+    supported(cx, true);
     installed(cx, &[AgentKind::Claude, AgentKind::Codex]);
     each(cx, "13a-new-tab-menu", &|cx| click(cx, NEW_TAB_MENU));
     each(cx, "13b-pane-menu", &|cx| click(cx, PANE_MENU));

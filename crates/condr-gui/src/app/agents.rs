@@ -273,6 +273,18 @@ impl DeviceAgents {
         self.available = Some(agents);
     }
 
+    /// Every Agent with a Chat, and whether the Device has it. One not known to be missing can
+    /// be chosen; the Server says so if it is.
+    pub(in crate::app) fn with_a_chat(&self) -> Vec<(AgentKind, bool)> {
+        let has = |agent| {
+            let on_path = self.on_path.as_ref();
+            on_path.is_none_or(|on_path| on_path.contains(&agent))
+        };
+        let agents = AgentKind::ALL.into_iter();
+        let agents = agents.filter(|agent| agent.chat().is_some());
+        agents.map(|agent| (agent, has(agent))).collect()
+    }
+
     /// The stream is gone, and every answer it owed with it.
     pub(in crate::app) fn connection_closed(&mut self) {
         self.pending.clear();

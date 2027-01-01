@@ -120,6 +120,9 @@ pub(super) fn serve(
     let pane = request.pane;
     {
         let mut state = requester.state.lock().or_abort();
+        if let Err(failure) = state.is_no_member(pane) {
+            return watch.fail(failure);
+        }
         if state.chats.handovers.contains_key(&pane) {
             return watch.fail(busy("the Pane's conversation is on its way already"));
         }

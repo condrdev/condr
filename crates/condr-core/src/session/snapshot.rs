@@ -273,6 +273,17 @@ impl Session {
                                 return Err(SnapshotError::Invalid("invalid Chat session ID"));
                             }
                         }
+                        PaneContent::Group(group) => {
+                            if !group.valid() {
+                                return Err(SnapshotError::Invalid("invalid group chat"));
+                            }
+                            for member in &group.members {
+                                validate_id(member.pane().0, &mut max_id)?;
+                                if !pane_ids.insert(member.pane()) {
+                                    return Err(SnapshotError::Invalid("duplicate Pane ID"));
+                                }
+                            }
+                        }
                         PaneContent::Unsupported => {}
                     }
                     if !pane_ids.insert(pane.id) || !tab_pane_ids.insert(pane.id) {
@@ -318,8 +329,12 @@ fn validate_snapshot_resources(snapshot: &SessionSnapshot) -> Result<(), Snapsho
         }
         for tab in &workspace.tabs {
             let (panes, layout) = (&tab.panes, &tab.layout);
+            let members = panes.iter().filter_map(|pane| match &pane.content {
+                PaneContent::Group(group) => Some(group.members.len()),
+                _ => None,
+            });
             pane_count = pane_count
-                .checked_add(panes.len())
+                .checked_add(panes.len() + members.sum::<usize>())
                 .ok_or(SnapshotError::Invalid("too many Panes"))?;
             if pane_count > MAX_SNAPSHOT_PANES {
                 return Err(SnapshotError::Invalid("too many Panes"));

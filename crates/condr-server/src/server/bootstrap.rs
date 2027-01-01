@@ -140,10 +140,13 @@ pub(super) fn send_welcome(
         )
     };
     let mut welcome = Welcome::new(server_id, session_id, refusal, condr_host::device_name());
-    // A build without the store serves no Tasks (ADR 0068) and no Teams (ADR 0082).
+    // A build without the store serves no Tasks (ADR 0068), no Teams (ADR 0082) and no group
+    // chats (ADR 0120).
     welcome.methods.retain(|method| {
         (keeps_tasks || !method.starts_with("/condr.v1.TaskService/"))
-            && (keeps_teams || !method.starts_with("/condr.v1.TeamService/"))
+            && (keeps_teams
+                || !method.starts_with("/condr.v1.TeamService/")
+                    && !method.starts_with("/condr.v1.GroupService/"))
     });
     condr_core::protocol::write_message(stream, &welcome)
         .map_err(|error| io::Error::other(error.to_string()))
@@ -357,11 +360,13 @@ impl RuntimeState {
     }
 
     /// The Agents of the Panes whose Terminal still runs, with whether each one's `Done`
-    /// waits to be looked at (ADR 0052).
+    /// waits to be looked at (ADR 0052). A Member's is told to who watches its group chat.
     pub(super) fn pane_agent_snapshots(&self) -> Vec<PaneAgentSnapshot> {
         self.agents
             .iter()
-            .filter(|(pane_id, _)| !self.terminals.ended(**pane_id))
+            .filter(|(pane_id, _)| {
+                !self.terminals.ended(**pane_id) && self.groups.of(**pane_id).is_none()
+            })
             .map(|(&pane_id, agent)| PaneAgentSnapshot {
                 pane_id,
                 agent: agent.clone(),

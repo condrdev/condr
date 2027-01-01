@@ -61,8 +61,7 @@ enum Command {
     /// Tasks of the Server this Pane belongs to: written work an Agent starts on
     #[command(subcommand)]
     Task(cli::TaskCommand),
-    /// Teams of the Server this Pane belongs to: Roles a Leader Agent brings in, and the
-    /// messages between them
+    /// Teams of the Server this Pane belongs to, and the group chats they work in
     #[command(subcommand)]
     Team(cli::TeamCommand),
     /// Remote Devices saved in config.toml, the targets of `--device`

@@ -535,7 +535,9 @@ impl Condr {
                                         let status =
                                             pane_sidebar_status(&connection.model, pane_id)?;
                                         statuses.push(status);
-                                        let agent_label = agent.kind.label();
+                                        let worker =
+                                            Worker::in_pane(&connection.model, pane_id, agent.kind);
+                                        let agent_label = worker.name();
                                         // The person's name for it, else what the agent is
                                         // doing; the mark already says which agent, so its
                                         // name is only the fallback before a title arrives.
@@ -552,7 +554,7 @@ impl Condr {
                                                 row_label,
                                             )
                                             .icon(CondrSidebarIcon::agent(
-                                                agent.kind,
+                                                worker.clone(),
                                                 status,
                                                 format!(
                                                     "agent-status-{key}-{}-{}",
@@ -563,7 +565,7 @@ impl Condr {
                                             ))
                                             // What a Blocked agent waits for, or why an
                                             // Error one halted (ADR 0024, ADR 0044).
-                                            .when_some(agent.detail.clone(), |item, text| {
+                                            .when_some(worker.detail(agent), |item, text| {
                                                 item.detail(text)
                                             })
                                             .active(
@@ -1220,10 +1222,16 @@ impl Condr {
                         .agent_display_state(pane_id)
                         .unwrap_or(AgentDisplayState::Blocked),
                 );
+                let worker = Worker::in_pane(&connection.model, pane_id, agent.kind);
+                // A group chat is known by its Team.
+                let name = match &worker {
+                    Worker::Agent(_) => workspace.name(),
+                    Worker::Team(team) => team,
+                };
                 let label = if several_devices {
-                    format!("{} · {}", workspace.name(), connection.label)
+                    format!("{name} · {}", connection.label)
                 } else {
-                    workspace.name().to_owned()
+                    name.to_owned()
                 };
                 let owner = owner.clone();
                 items.push(
@@ -1233,13 +1241,13 @@ impl Condr {
                         format!("needs-you-label-{key}-{}", pane_id.as_u64()),
                         label,
                     )
+                    .when_some(worker.detail(agent), |item, text| item.detail(text))
                     .icon(CondrSidebarIcon::agent(
-                        agent.kind,
+                        worker.clone(),
                         status,
                         format!("needs-you-status-{key}-{}", pane_id.as_u64()),
-                        format!("{}: {}", agent.kind.label(), status.label),
+                        format!("{}: {}", worker.name(), status.label),
                     ))
-                    .when_some(agent.detail.clone(), |item, text| item.detail(text))
                     .disable(!connection.can_mutate())
                     .on_click(move |_, window, cx| {
                         let _ =

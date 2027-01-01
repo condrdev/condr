@@ -3,6 +3,7 @@
 //! sent again after a reconnect; the Pane it says it looks at; and the Requests it fetches
 //! whole. What a Chat holds is its view's.
 
+use super::watches::PaneWatches;
 use crate::app::outbox::Outbox;
 use condr_client::chat::RequestParts;
 use condr_core::PaneId;
@@ -24,11 +25,7 @@ pub(in crate::app) fn actor(pane: PaneId) -> ChatActor {
 pub(in crate::app) struct DeviceChats {
     /// The Server's `Welcome` named `ChatService`'s methods.
     pub(in crate::app) supported: bool,
-    /// The Chats on screen, whether or not there is a connection to watch them over.
-    shown: HashSet<PaneId>,
-    /// The `WatchChat` Call of each Chat on screen; `None` once the Server ended it, so it is
-    /// not asked again before a Bootstrap or a Retry.
-    watches: HashMap<PaneId, Option<u64>>,
+    watches: PaneWatches,
     /// How far this Client has seen each Chat it ever showed.
     positions: HashMap<PaneId, ChatPosition>,
     /// The messages the Server has not answered, in the order sent, and the Call each went
@@ -46,7 +43,7 @@ impl DeviceChats {
     /// The stream is gone, and every answer and watch with it; what was sent goes again.
     pub(in crate::app) fn connection_closed(&mut self) {
         self.supported = false;
-        self.watches.clear();
+        self.watches.closed();
         self.looking = None;
         self.requests.clear();
         for (call, _) in &mut self.sending {
@@ -57,10 +54,10 @@ impl DeviceChats {
     /// A Bootstrap arrived: every watch is opened again from where this Client stands, and
     /// what the last connection took no answer for is sent again, which queues it once.
     pub(in crate::app) fn bootstrapped(&mut self, outbox: &mut Outbox) {
-        for id in self.watches.drain().filter_map(|(_, id)| id) {
-            outbox.send(ClientMessage::Cancel { id });
-        }
-        self.watch(outbox, self.shown.clone());
+        let (supported, positions) = (self.supported, &self.positions);
+        self.watches.reopen(outbox, |outbox, pane| {
+            open(outbox, supported, positions, pane)
+        });
         for (call, message) in self.sending.iter_mut().filter(|(call, _)| call.is_none()) {
             *call = outbox.call(ChatRequest::SendChatMessage(message.clone()));
         }
@@ -68,42 +65,23 @@ impl DeviceChats {
 
     /// Watches each of `shown`, the Chats on screen, and cancels the watch of any other.
     pub(in crate::app) fn watch(&mut self, outbox: &mut Outbox, shown: HashSet<PaneId>) {
-        self.watches.retain(|pane, id| {
-            let wanted = shown.contains(pane);
-            if let (false, Some(id)) = (wanted, id) {
-                outbox.send(ClientMessage::Cancel { id: *id });
-            }
-            wanted
+        let (supported, positions) = (self.supported, &self.positions);
+        self.watches.show(outbox, shown, |outbox, pane| {
+            open(outbox, supported, positions, pane)
         });
-        for pane in &shown {
-            if !self.watches.contains_key(pane) {
-                self.open_watch(outbox, *pane);
-            }
-        }
-        self.shown = shown;
     }
 
     /// Opens `pane`'s watch again, from where this Client stands.
     pub(in crate::app) fn watch_again(&mut self, outbox: &mut Outbox, pane: PaneId) {
-        if let Some(Some(id)) = self.watches.remove(&pane) {
-            outbox.send(ClientMessage::Cancel { id });
-        }
-        self.open_watch(outbox, pane);
-    }
-
-    fn open_watch(&mut self, outbox: &mut Outbox, pane: PaneId) {
-        if !self.supported {
-            return;
-        }
-        let position = self.positions.get(&pane).copied();
-        if let Some(id) = outbox.call(ChatRequest::WatchChat(ChatWatch { pane, position })) {
-            self.watches.insert(pane, Some(id));
-        }
+        let (supported, positions) = (self.supported, &self.positions);
+        self.watches.again(outbox, pane, |outbox, pane| {
+            open(outbox, supported, positions, pane)
+        });
     }
 
     /// Whether `id` is the watch of `pane`, and not one given up before.
     pub(in crate::app) fn is_watch(&self, pane: PaneId, id: u64) -> bool {
-        self.watches.get(&pane) == Some(&Some(id))
+        self.watches.is(pane, id)
     }
 
     /// Where `pane`'s next watch goes on from; without a position it brings the whole Chat.
@@ -116,9 +94,7 @@ impl DeviceChats {
 
     /// `pane`'s watch is over, and opens again with a Bootstrap or a Retry.
     pub(in crate::app) fn watch_ended(&mut self, outbox: &Outbox, pane: PaneId) {
-        if let Some(Some(id)) = self.watches.insert(pane, None) {
-            outbox.send(ClientMessage::Cancel { id });
-        }
+        self.watches.ended(outbox, pane);
     }
 
     /// Sends `message`, now or once the connection is back.
@@ -208,6 +184,18 @@ impl DeviceChats {
         self.requests.retain(|(pane, _), _| chats.contains(pane));
         self.drafts.retain(|pane, _| panes.contains(pane));
     }
+}
+
+/// Opens the watch of a Chat from where this Client stands in it.
+fn open(
+    outbox: &mut Outbox,
+    supported: bool,
+    positions: &HashMap<PaneId, ChatPosition>,
+    pane: PaneId,
+) -> Option<u64> {
+    let position = positions.get(&pane).copied();
+    let watch = ChatRequest::WatchChat(ChatWatch { pane, position });
+    supported.then(|| outbox.call(watch)).flatten()
 }
 
 #[cfg(test)]

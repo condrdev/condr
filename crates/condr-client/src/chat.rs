@@ -28,8 +28,7 @@ use std::time::Instant;
 pub struct ChatModel {
     position: Option<ChatPosition>,
     caught_up: bool,
-    /// When the watch was last to be opened again for what could not be taken in.
-    reopened: Option<Instant>,
+    reopened: Reopened,
     /// By `order`.
     entries: Vec<Entry>,
     orders: HashMap<EntryId, i64>,
@@ -55,12 +54,30 @@ pub struct ChatChanges {
 
 /// What the Client does next with the watch, after an update or its end.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Received {
-    Applied(ChatChanges),
+pub enum Received<Changes = ChatChanges> {
+    Applied(Changes),
     /// It could not be taken in: the watch is opened again, which brings the whole Chat.
     Reopen,
     /// The watch is over, and why; one the Server did not end itself is to be cancelled.
     Ended(String),
+}
+
+/// When a watch was last to be opened again for what could not be taken in.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Reopened(Option<Instant>);
+
+impl Reopened {
+    /// Opens it again, unless it was just now: a Server that sends the same again would be
+    /// asked for ever.
+    pub(crate) fn again<Changes>(&mut self) -> Received<Changes> {
+        let long_ago = |at: Instant| at.elapsed() >= UNKNOWN_MESSAGE_WINDOW;
+        if self.0.is_none_or(long_ago) {
+            self.0 = Some(Instant::now());
+            Received::Reopen
+        } else {
+            Received::Ended(UNREADABLE.to_owned())
+        }
+    }
 }
 
 /// The Client has less of a text than the update goes on from.
@@ -169,14 +186,7 @@ impl ChatModel {
             return Received::Applied(changes);
         }
         self.position = None;
-        let again = |at: Instant| at.elapsed() >= UNKNOWN_MESSAGE_WINDOW;
-        if self.reopened.is_none_or(again) {
-            self.reopened = Some(Instant::now());
-            Received::Reopen
-        } else {
-            // A Server that sends the same again would be asked for ever.
-            Received::Ended(UNREADABLE.to_owned())
-        }
+        self.reopened.again()
     }
 
     pub fn apply(&mut self, update: ChatUpdate) -> Result<ChatChanges, MissedText> {

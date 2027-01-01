@@ -98,7 +98,7 @@ Agent 工作期间发出的消息会排队。消息、回答与中断无论来�
 
 ### Team
 
-运行 `condr team start` 可按保存的 Role 启动 Team run，由 Leader 按需加入成员并在成员间传递消息，详见 [Team](/zh-cn/docs/using/teams/) 与 [CLI 参考](/zh-cn/docs/reference/cli/#team)。
+运行 `condr team start` 可与已保存 Team 中的 Agent 打开一个群聊，成员在其中回答并互相询问，详见 [Team](/zh-cn/docs/using/teams/) 与 [CLI 参考](/zh-cn/docs/reference/cli/#team)。
 
 ### 跨设备调度
 

@@ -5,11 +5,11 @@
 use crate::calls::{CallTable, Received};
 use condr_core::protocol::{
     AgentRequest, AgentResponse, Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage,
-    EncodedPayload, Failure, FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand,
-    LayoutRequest, LayoutResult, PROTOCOL_VERSION, PaneRequest, ReadPane, Refusal, Request,
-    SendInput, ServerMessage, SessionBootstrap, SessionEvent, SessionOverview, TaskRequest,
-    TaskResponse, TeamRequest, TeamResponse, Welcome, WorkspaceQuery, WorktreeRequest, compat,
-    kind,
+    EncodedPayload, Failure, FramingError, GitBranchesRequest, GitRequest, GroupRequest,
+    GroupResponse, Hello, LayoutCommand, LayoutRequest, LayoutResult, PROTOCOL_VERSION,
+    PaneRequest, ReadPane, Refusal, Request, SendInput, ServerMessage, SessionBootstrap,
+    SessionEvent, SessionOverview, TaskRequest, TaskResponse, TeamRequest, TeamResponse, Welcome,
+    WorkspaceQuery, WorktreeRequest, compat, kind,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -587,16 +587,37 @@ impl<S: ServerStream> ClientConnection<S> {
         })
     }
 
-    /// One Call to the Device's Teams or a Team run (ADR 0082). A Server that predates
-    /// Teams, or one built without them, fails it with the kind [`kind::UNSUPPORTED`].
+    /// One Call to the Device's Teams (ADR 0082). A Server that predates Teams, or one built
+    /// without them, fails it with the kind [`kind::UNSUPPORTED`].
     pub fn team(&mut self, request: TeamRequest) -> io::Result<Result<TeamResponse, Failure>> {
         Ok(match self.call(request)? {
             Answer::ListTeams { outcome, .. } => outcome.map(TeamResponse::ListTeams),
             Answer::GetTeam { outcome, .. } => outcome.map(TeamResponse::GetTeam),
             Answer::SetTeam { outcome, .. } => outcome.map(TeamResponse::SetTeam),
             Answer::DeleteTeam { outcome, .. } => outcome.map(TeamResponse::DeleteTeam),
-            Answer::StartTeam { outcome, .. } => outcome.map(TeamResponse::StartTeam),
-            Answer::ActOnTeamRun { outcome, .. } => outcome.map(TeamResponse::ActOnTeamRun),
+            _ => unreachable!("a Call is answered as its own method"),
+        })
+    }
+
+    /// One Call to a group chat (ADR 0120), but for its watch. A Server that predates them
+    /// fails it with the kind [`kind::UNSUPPORTED`].
+    pub fn group(&mut self, request: GroupRequest) -> io::Result<Result<GroupResponse, Failure>> {
+        Ok(match self.call(request)? {
+            Answer::StartGroup { outcome, .. } => outcome.map(GroupResponse::StartGroup),
+            Answer::GetGroupEntries { outcome, .. } => outcome.map(GroupResponse::GetGroupEntries),
+            Answer::GetGroup { outcome, .. } => outcome.map(GroupResponse::GetGroup),
+            Answer::SendGroupMessage { outcome, .. } => {
+                outcome.map(GroupResponse::SendGroupMessage)
+            }
+            Answer::TakeBackGroupMessage { outcome, .. } => {
+                outcome.map(GroupResponse::TakeBackGroupMessage)
+            }
+            Answer::AddGroupMember { outcome, .. } => outcome.map(GroupResponse::AddGroupMember),
+            Answer::RemoveGroupMember { outcome, .. } => {
+                outcome.map(GroupResponse::RemoveGroupMember)
+            }
+            Answer::StopGroup { outcome, .. } => outcome.map(GroupResponse::StopGroup),
+            Answer::ContinueGroup { outcome, .. } => outcome.map(GroupResponse::ContinueGroup),
             _ => unreachable!("a Call is answered as its own method"),
         })
     }
@@ -740,6 +761,11 @@ impl<S: ServerStream> ClientConnection<S> {
     /// them, would ignore the word it does not know and do something else.
     pub fn has_chats(&self) -> bool {
         self.server_takes("/condr.v1.ChatService/OpenChat")
+    }
+
+    /// Whether the Server has group chats (ADR 0120), which one built without Teams has not.
+    pub fn has_groups(&self) -> bool {
+        self.server_takes("/condr.v1.GroupService/StartGroup")
     }
 
     /// The Server's machine name, as a Client lists the Device (ADR 0040); empty from

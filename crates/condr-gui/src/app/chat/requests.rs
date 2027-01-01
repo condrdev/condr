@@ -73,7 +73,7 @@ impl ChatView {
     }
 
     /// One nobody here can answer: what it wanted, and where a Condr that can is had.
-    fn render_unsupported(
+    pub(super) fn render_unsupported(
         &self,
         id: &EntryId,
         waits: bool,
@@ -124,7 +124,7 @@ impl ChatView {
             .into_any_element()
     }
 
-    fn render_card(
+    pub(super) fn render_card(
         &mut self,
         id: &EntryId,
         cut: RequestContent,

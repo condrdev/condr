@@ -7,17 +7,20 @@ use super::teams::TeamPurpose;
 use super::*;
 use crate::widgets::device_menu::{DeviceMenu, DeviceMenuRow};
 use crate::widgets::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
-use condr_core::protocol::TeamRequest;
-use condr_core::{Role, Team};
+use condr_core::protocol::{ChatOfferQuery, ChatRequest, Failure, TeamRequest};
+use condr_core::{Role, RoleSettings, Team, can_join_team};
 use rust_i18n::t;
 use std::borrow::Cow;
 
 /// The form of a Team and its Roles.
 pub(super) mod form;
+/// The model and the mode of a Role.
+mod settings;
 /// Start: the Workspace a Team starts in.
 mod start;
 
 pub(in crate::app) use form::TeamForm;
+pub(in crate::app) use settings::AgentOffers;
 pub(in crate::app) use start::StartForm;
 
 /// What the page shows in place of its cards.
@@ -56,7 +59,7 @@ const PAGE_WIDTH: Rems = rems(56.);
 const FOLDED_PROMPT_BYTES: usize = 240;
 
 /// The Team the template makes: a lead who splits the work, and devs, a reviewer and a
-/// tester it brings in, the writers and the checkers on different Agents.
+/// tester, the writers and the checkers on different Agents.
 pub(in crate::app) fn template() -> Team {
     let role = |name: &str, agent, description: Cow<str>, prompt: Cow<str>, leader| Role {
         name: name.into(),
@@ -64,6 +67,7 @@ pub(in crate::app) fn template() -> Team {
         description: description.into_owned(),
         prompt: prompt.into_owned(),
         leader,
+        settings: RoleSettings::default(),
     };
     Team {
         id: None,
@@ -152,10 +156,9 @@ fn role_pill(role: &Role, cx: &App) -> Div {
         })
 }
 
-/// What stands for a Team on its card, in the toolbar and over its Team log.
+/// What stands for a Team on its card and in the toolbar.
 pub(in crate::app) enum TeamAvatar<'a> {
-    /// Its name's initial on a color its name picks, as a Workspace's avatar is; a run
-    /// knows only the name, so the card and the log agree.
+    /// Its name's initial on a color its name picks, as a Workspace's avatar is.
     Team(&'a str),
     Template,
     New,
@@ -199,6 +202,11 @@ impl TeamAvatar<'_> {
     }
 }
 
+/// Why a Team cannot start.
+fn unfit_line(why: String, cx: &App) -> Div {
+    div().text_sm().text_color(cx.theme().danger).child(why)
+}
+
 /// A line of muted text where the page has nothing else to show.
 fn note(text: Cow<'static, str>, cx: &App) -> AnyElement {
     div()
@@ -207,6 +215,16 @@ fn note(text: Cow<'static, str>, cx: &App) -> AnyElement {
         .text_color(cx.theme().muted_foreground)
         .child(text.into_owned())
         .into_any_element()
+}
+
+/// Why `team` cannot start on the Device of `connection`.
+pub(in crate::app) fn no_start(team: &Team, connection: &ServerConnection) -> Option<String> {
+    if !connection.groups.supported {
+        return Some(t!("experts.start.update_server", device = connection.label).into());
+    }
+    let role = team.roles.iter().find(|role| !can_join_team(role.agent))?;
+    let agent = role.agent.label();
+    Some(t!("experts.start.no_chat", role = role.name, agent = agent).into())
 }
 
 impl Condr {
@@ -231,18 +249,14 @@ impl Condr {
         self.experts.device = device;
         if let Some(key) = device {
             self.list_teams(key);
-            self.ask_task_agents(key);
+            self.ask_chat_agents(key);
         }
         self.show_page(ContentPage::Experts, window, cx);
     }
 
     pub(in crate::app) fn list_teams(&mut self, key: ConnectionKey) {
         if let Some(connection) = self.connection_mut(key) {
-            connection.device_teams.send(
-                &mut connection.outbox,
-                TeamRequest::ListTeams(()),
-                TeamPurpose::List,
-            );
+            connection.device_teams.list(&mut connection.outbox);
         }
     }
 
@@ -258,7 +272,7 @@ impl Condr {
         };
         if let Some(key) = self.experts.device {
             self.list_teams(key);
-            self.ask_task_agents(key);
+            self.ask_chat_agents(key);
         }
     }
 
@@ -275,7 +289,7 @@ impl Condr {
                 this.experts.team = None;
                 this.experts.form = None;
                 this.list_teams(key);
-                this.ask_task_agents(key);
+                this.ask_chat_agents(key);
                 cx.notify();
             }),
             window,
@@ -335,14 +349,12 @@ impl Condr {
                 let team = if from_template {
                     template()
                 } else {
-                    form::blank(form::first_agent(
-                        this.connection(key)
-                            .and_then(|connection| connection.agents.available.as_deref()),
-                    ))
+                    form::blank(form::first_agent(this.connection(key)))
                 };
                 this.experts.form = Some(TeamForm::new(key, &team, window, cx));
                 this.experts.team = None;
                 this.experts.shown = Some(Shown::New);
+                this.ask_role_offers();
                 cx.notify();
             }),
             window,
@@ -365,6 +377,7 @@ impl Condr {
             return;
         };
         self.experts.form = Some(TeamForm::new(key, &team, window, cx));
+        self.ask_role_offers();
         cx.notify();
     }
 
@@ -516,7 +529,9 @@ impl Condr {
                 (Some(form), _) if form.key == connection.key => {
                     self.render_team_form(form, connection, cx)
                 }
-                (_, Some(Shown::Team(_) | Shown::Template)) => self.render_team_detail(cx),
+                (_, Some(Shown::Team(_) | Shown::Template)) => {
+                    self.render_team_detail(connection, cx)
+                }
                 _ => self.render_experts_home(connection, cx),
             },
             None => note(t!("experts.no_device"), cx),
@@ -571,6 +586,8 @@ impl Condr {
             }
             (Some(Shown::Team(name)), false) => {
                 let loaded = self.experts.team.is_some();
+                let fit = self.experts.team.as_ref().zip(device);
+                let fit = fit.is_some_and(|(team, device)| no_start(team, device).is_none());
                 let (start, edit, delete) = (owner.clone(), owner.clone(), owner.clone());
                 let (name, delete_name) = (name.clone(), name.clone());
                 vec![
@@ -579,6 +596,7 @@ impl Condr {
                         .primary()
                         .icon(Icon::new(Glyph::Play))
                         .label(t!("experts.start.button"))
+                        .disabled(!fit)
                         .on_click(move |_, window, cx| {
                             let name = name.clone();
                             let _ =
@@ -748,7 +766,7 @@ impl Condr {
                 .children(
                     teams
                         .iter()
-                        .map(|team| self.render_team_card(team, false, cx)),
+                        .map(|team| self.render_team_card(team, Some(connection), cx)),
                 )
                 .into_any_element(),
         };
@@ -773,20 +791,22 @@ impl Condr {
                         v_flex()
                             .gap_3()
                             .child(section(t!("experts.templates")))
-                            .child(card_grid().child(self.render_team_card(&template(), true, cx))),
+                            .child(card_grid().child(self.render_team_card(&template(), None, cx))),
                     ),
             ))
             .into_any_element()
     }
 
-    /// A Team's card, or the template's: its name, description and Roles, and what it
-    /// does; the card itself shows the Team.
+    /// The card of a Team of the Device of `connection`, or the template's without one: its
+    /// name, description and Roles, and what it does; the card itself shows the Team.
     fn render_team_card(
         &self,
         team: &Team,
-        is_template: bool,
+        connection: Option<&ServerConnection>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let is_template = connection.is_none();
+        let unfit = connection.and_then(|connection| no_start(team, connection));
         let owner = cx.weak_entity();
         let theme = cx.theme();
         let muted = theme.muted_foreground;
@@ -850,6 +870,7 @@ impl Condr {
                 .outline()
                 .icon(Icon::new(Glyph::Play))
                 .label(t!("experts.start.button"))
+                .disabled(unfit.is_some())
                 .on_click(move |_, window, cx| {
                     let name = start_name.clone();
                     let _ =
@@ -916,6 +937,7 @@ impl Condr {
                     .child(description),
             )
             .child(roles)
+            .children(unfit.map(|why| unfit_line(why, cx)))
             .child(div().flex_1())
             .child(
                 h_flex()
@@ -925,11 +947,17 @@ impl Condr {
             .into_any_element()
     }
 
-    /// The shown Team, read-only: its Leader, then the Roles it brings in.
-    fn render_team_detail(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The shown Team, read-only: its Leader, then the other Roles.
+    fn render_team_detail(
+        &self,
+        connection: &ServerConnection,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(team) = &self.experts.team else {
             return note(t!("experts.loading"), cx);
         };
+        let kept = self.experts.shown != Some(Shown::Template);
+        let unfit = kept.then(|| no_start(team, connection)).flatten();
         let muted = cx.theme().muted_foreground;
         let members: Vec<&Role> = team.roles.iter().filter(|role| !role.leader).collect();
         div()
@@ -952,6 +980,7 @@ impl Condr {
                                 .child(team.description.clone()),
                         )
                     })
+                    .children(unfit.map(|why| unfit_line(why, cx)))
                     .children(team.leader().map(|role| self.render_role_card(role, cx)))
                     .when(!members.is_empty(), |this| {
                         this.child(

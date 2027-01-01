@@ -426,7 +426,7 @@ fn session_info(conversation: &PastConversation) -> Value {
     })
 }
 
-fn sender_info(sender: &Sender) -> Value {
+pub(super) fn sender_info(sender: &Sender) -> Value {
     json!({
         "kind": sender.kind,
         "name": sender.name,

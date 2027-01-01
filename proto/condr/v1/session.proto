@@ -61,14 +61,16 @@ message PaneSnapshot {
   // Set on every Pane that is no terminal, so a build that does not know its `kind`
   // shows an Unsupported Pane rather than starting a shell for it.
   bool viewer = 4;
+  // A Team run's Team log, which ADR 0120 removed.
+  reserved 8;
   oneof kind {
     ViewerPath diff = 5;
     ViewerPath file = 6;
     Empty git_graph = 7;
-    // A Team run's Team log (ADR 0082).
-    Empty team_log = 8;
     // `viewer` is set for it too (ADR 0115).
     ChatContent chat = 10;
+    // And for this (ADR 0120).
+    GroupContent group = 12;
   }
   // Its Agent heads the Agents section's Pinned group while one runs here (ADR 0103).
   bool pinned = 9;
@@ -92,6 +94,20 @@ message ChatContent {
   ChatForkPoint fork_of = 8;
   optional string speed = 9;
   optional bool ultracode = 10;
+}
+
+// A group chat (ADR 0120): its Members' Panes are in no Tab's layout.
+message GroupContent {
+  string team = 1;
+  repeated GroupMember members = 2;
+}
+
+message GroupMember {
+  string name = 1;
+  string role = 2;
+  bool leader = 3;
+  uint64 pane_id = 4;
+  ChatContent chat = 5;
 }
 
 // A conversation up to the end of its Turn `last`.

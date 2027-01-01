@@ -411,7 +411,7 @@ When a Task starts, the Agent receives a single initial instruction to read the 
 
 ### `team`
 
-A Team is a set of Roles brought in on demand by a Leader Agent, together with their collaboration messages (see [Teams](/docs/using/teams/)). Each Device's Server stores its own Teams. Inside a Pane, run commands default to the Team run that Pane belongs to, or else the Workspace's Team run, with that Pane acting as starter or sender; outside a Pane, specify `--run <id>` or `--workspace <id>`.
+A Team is a set of Roles whose Agents work in a group chat (see [Teams](/docs/using/teams/)). Each Device's Server stores its own Teams. Inside a Pane, commands default to the group chat that Pane is a Member of, or else the one it started, or else the only one in its Workspace; otherwise specify `--group <id>`, the ID of the group chat's Pane.
 
 ```bash
 # List Teams on the Device (without Role prompts); inspect one Team as JSON (with all prompts)
@@ -422,19 +422,28 @@ condr team get <team>
 condr team set --file <path|->
 condr team delete <team>
 
-# Start a Team run: opens a new Tab in the Pane's Workspace with Leader beside Team log
+# Open a Team's group chat in a new Tab, with a first message or without
 condr team start <team> [<text> | --message-file <path|->] [--workspace <id>]
 
-# During a run: add or remove Members (Leader or non-Member only), send messages, inspect or stop
-condr team member add <role> [<text> | --message-file <path|->]   [--run <id> | --workspace <id>]
-condr team member remove <member>                                [--run <id> | --workspace <id>]
-condr team send <to> [<text> | --message-file <path|->]           [--run <id> | --workspace <id>]
-condr team status                                                [--run <id> | --workspace <id>]
-condr team log                                                   [--run <id> | --workspace <id>]
-condr team stop [--close-members]                                [--run <id> | --workspace <id>]
+# Write in the group chat: to the Leader, to whoever the text names with @, or to each --to
+condr team send [<text> | --message-file <path|->] [--to <name>]... [--reply <entry>] [--group <id>]
+
+# Read what was said, the last 50 entries by default; show the Members and what each is doing
+condr team log [--last <n>]                                       [--group <id>]
+condr team status                                                 [--group <id>]
+
+# Add a Member of a Role, with its first message or without; remove one
+condr team member add <role> [<text> | --message-file <path|->]   [--group <id>]
+condr team member remove <member>                                 [--group <id>]
+
+# Interrupt every Member; let a paused group chat go on
+condr team stop                                                   [--group <id>]
+condr team continue                                               [--group <id>]
 ```
 
-`<to>` accepts a Member name (such as `dev-2`), a Role name (all Members of that Role), `leader` or `requester`. `start` and `member add` return `.run`, `.tab` and `.member` (with `.pane`), plus `.warnings` when the Agent lacks Hooks. Related error codes include `team_not_found`, `invalid_team`, `name_taken`, `team_run_going`, `no_team_run`, `team_run_ended`, `not_allowed`, `role_not_found`, `member_not_found`, `team_full`, `agent_unavailable` and `feature_unavailable` (the target Server does not support Teams).
+`<name>` accepts a Member name (such as `dev-2`), `leader`, `all`, `requester` (the Pane whose Agent started the group chat) or `user` (shown in the group chat, without waking anyone). `<entry>` is an `.entries[].id` from `team log`.
+
+`start` and `status` return `.group`, `.workspace`, `.members[]` (`name`, `role`, `agent`, `pane`, `agent_status`, `detail`, `waiting`) and `.paused` (`wakes`, `restarted` or `stopped`) when the group chat is paused; `start` also returns `.tab`. `send` returns `.to`, and `.queued` when the message waits. Related error codes include `team_not_found`, `invalid_team`, `name_taken`, `group_not_found`, `group_required` (several group chats match; specify `--group`), `role_not_found`, `member_not_found`, `message_not_found`, `team_full`, `queue_full`, `nothing_to_continue`, `not_allowed` (the Leader cannot be removed), `agent_unavailable` and `feature_unavailable` (the target Server does not support group chats).
 
 ### `port`
 

@@ -270,6 +270,9 @@ impl Condr {
         if let Some(chat) = self.chat_view(key, pane_id) {
             return Some(chat.focus_handle(cx));
         }
+        if let Some(group) = self.group_view(key, pane_id) {
+            return Some(group.focus_handle(cx));
+        }
         self.panels
             .get(&pane)
             .map(|panel| panel.read(cx).focus_handle.clone())
@@ -378,8 +381,6 @@ impl Condr {
                 Viewer::File { path } => {
                     self.sync_file_view(key, _workspace_id, pane_id, path, window, cx)
                 }
-                // Drawn from the connection's Team log; nothing per Pane to keep.
-                Viewer::TeamLog => {}
                 Viewer::GitGraph => {
                     self.sync_git_graph_view(key, _workspace_id, pane_id, window, cx)
                 }

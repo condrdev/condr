@@ -138,6 +138,8 @@ impl RuntimeState {
     pub(super) fn record_looking(&mut self, client_id: u64, pane: Option<PaneId>) {
         match pane {
             Some(pane_id) => {
+                // What a Member does is its group chat's to show.
+                let pane_id = self.groups.of(pane_id).unwrap_or(pane_id);
                 self.looking.insert(client_id, pane_id);
                 self.looked_at(pane_id, client_id);
             }

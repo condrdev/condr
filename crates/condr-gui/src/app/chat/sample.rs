@@ -273,11 +273,24 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         self.chats.views.remove(&(key, pane));
+        self.put_content(key, pane, PaneContent::Chat(chat), window, cx);
+    }
+
+    /// As `put_chat`, whatever holds Chats.
+    pub(super) fn put_content(
+        &mut self,
+        key: ConnectionKey,
+        pane: PaneId,
+        content: PaneContent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let connection = self.connection_mut(key).expect("the Device is connected");
         connection.chats.supported = false;
+        connection.groups.supported = false;
         connection.chats.drafts.remove(&pane);
         let mut session = connection.session().expect("it has a Session").clone();
-        assert!(session.set_pane_content(pane, PaneContent::Chat(chat)));
+        assert!(session.set_pane_content(pane, content));
         let zoomed_panes = connection.model.zoomed_panes().iter().copied().collect();
         connection
             .put_event(SessionEvent::LayoutChanged {

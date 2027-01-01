@@ -1,0 +1,327 @@
+_version: 2
+group:
+  from:
+    en: "From %{name} · group chat"
+    zh-CN: "来自 %{name} · 群聊"
+    zh-TW: "來自 %{name} · 群組聊天"
+    ja: "%{name}から · グループチャット"
+  from_you:
+    en: "From you · group chat"
+    zh-CN: "来自你 · 群聊"
+    zh-TW: "來自你 · 群組聊天"
+    ja: "あなたから · グループチャット"
+  you:
+    en: "You"
+    zh-CN: "你"
+    zh-TW: "你"
+    ja: "あなた"
+  everyone:
+    en: "all"
+    zh-CN: "所有人"
+    zh-TW: "所有人"
+    ja: "全員"
+  separator:
+    en: ", "
+    zh-CN: "、"
+    zh-TW: "、"
+    ja: "、"
+  composer:
+    hint:
+      en: "Say something, @ to choose who"
+      zh-CN: "说点什么，@ 指定成员"
+      zh-TW: "說點什麼，@ 指定成員"
+      ja: "メッセージを入力（@でメンバーを指定）"
+  reply:
+    en: "Reply"
+    zh-CN: "回复"
+    zh-TW: "回覆"
+    ja: "返信"
+  reply_to:
+    en: "Reply to %{name}"
+    zh-CN: "回复 %{name}"
+    zh-TW: "回覆 %{name}"
+    ja: "%{name}への返信"
+  reply_cancel:
+    en: "Cancel reply"
+    zh-CN: "取消回复"
+    zh-TW: "取消回覆"
+    ja: "返信をキャンセル"
+  undelivered:
+    en: "Not delivered to %{names}"
+    zh-CN: "未送达 %{names}"
+    zh-TW: "未送達 %{names}"
+    ja: "%{names}に未送信"
+  line:
+    joined:
+      en: "%{name} joined"
+      zh-CN: "%{name} 加入了"
+      zh-TW: "%{name} 已加入"
+      ja: "%{name}が参加しました"
+    left:
+      en: "%{name} was removed"
+      zh-CN: "%{name} 被移除了"
+      zh-TW: "%{name} 已被移除"
+      ja: "%{name}が削除されました"
+    silent:
+      en: "%{name} had nothing to say"
+      zh-CN: "%{name} 没有回复"
+      zh-TW: "%{name} 沒有回覆"
+      ja: "%{name}からの返信はありません"
+    allowed:
+      en: "%{by} allowed %{name}: %{request}"
+      zh-CN: "%{by}允许了 %{name}：%{request}"
+      zh-TW: "%{by}允許了 %{name}：%{request}"
+      ja: "%{by}が%{name}に許可しました：%{request}"
+    always:
+      en: "%{by} always allows %{name}: %{request}"
+      zh-CN: "%{by}以后都允许 %{name}：%{request}"
+      zh-TW: "%{by}以後都允許 %{name}：%{request}"
+      ja: "%{by}が%{name}に今後も許可しました：%{request}"
+    denied:
+      en: "%{by} denied %{name}: %{request}"
+      zh-CN: "%{by}拒绝了 %{name}：%{request}"
+      zh-TW: "%{by}拒絕了 %{name}：%{request}"
+      ja: "%{by}が%{name}に拒否しました：%{request}"
+    answered:
+      en: "%{by} answered %{name}: %{request}"
+      zh-CN: "%{by}回答了 %{name}：%{request}"
+      zh-TW: "%{by}回答了 %{name}：%{request}"
+      ja: "%{by}が%{name}に回答しました：%{request}"
+    stopped_all_by:
+      en: "%{by} stopped every Member"
+      zh-CN: "%{by}停止了所有成员"
+      zh-TW: "%{by}停止了所有成員"
+      ja: "%{by}が全メンバーを停止しました"
+    stopped_all:
+      en: "Every Member was stopped"
+      zh-CN: "所有成员已停止"
+      zh-TW: "所有成員已停止"
+      ja: "全メンバーが停止しました"
+    stopped_by:
+      en: "%{by} stopped %{name}"
+      zh-CN: "%{by}停止了 %{name}"
+      zh-TW: "%{by}停止了 %{name}"
+      ja: "%{by}が%{name}を停止しました"
+    stopped:
+      en: "%{name} was stopped"
+      zh-CN: "%{name} 已停止"
+      zh-TW: "%{name} 已停止"
+      ja: "%{name}が停止しました"
+  state:
+    blocked:
+      en: "Needs you"
+      zh-CN: "等你"
+      zh-TW: "等你"
+      ja: "あなたの対応待ち"
+    failed:
+      en: "Failed"
+      zh-CN: "出错"
+      zh-TW: "發生錯誤"
+      ja: "エラー"
+    thinking:
+      en: "Thinking"
+      zh-CN: "正在思考"
+      zh-TW: "正在思考"
+      ja: "思考中"
+    writing:
+      en: "Writing"
+      zh-CN: "正在写"
+      zh-TW: "正在撰寫"
+      ja: "作成中"
+    working:
+      en: "Working"
+      zh-CN: "正在干活"
+      zh-TW: "正在工作"
+      ja: "作業中"
+    reading:
+      en: "Reading %{what}"
+      zh-CN: "正在读 %{what}"
+      zh-TW: "正在讀取 %{what}"
+      ja: "%{what}を読み取り中"
+    editing:
+      en: "Editing %{what}"
+      zh-CN: "正在改 %{what}"
+      zh-TW: "正在修改 %{what}"
+      ja: "%{what}を編集中"
+    running:
+      en: "Running %{what}"
+      zh-CN: "正在运行 %{what}"
+      zh-TW: "正在執行 %{what}"
+      ja: "%{what}を実行中"
+    searching:
+      en: "Searching %{what}"
+      zh-CN: "正在搜索 %{what}"
+      zh-TW: "正在搜尋 %{what}"
+      ja: "%{what}を検索中"
+    fetching:
+      en: "Fetching %{what}"
+      zh-CN: "正在打开 %{what}"
+      zh-TW: "正在開啟 %{what}"
+      ja: "%{what}を取得中"
+    delegating:
+      en: "Subagent: %{what}"
+      zh-CN: "子 Agent：%{what}"
+      zh-TW: "子 Agent：%{what}"
+      ja: "サブAgent：%{what}"
+    waiting:
+      one:
+        en: "1 message waiting"
+        zh-CN: "1 条消息在等"
+        zh-TW: "1 則訊息等待中"
+        ja: "1件のメッセージが待機中"
+      other:
+        en: "%{count} messages waiting"
+        zh-CN: "%{count} 条消息在等"
+        zh-TW: "%{count} 則訊息等待中"
+        ja: "%{count}件のメッセージが待機中"
+    idle:
+      en: "Idle"
+      zh-CN: "空闲"
+      zh-TW: "閒置"
+      ja: "待機中"
+  members:
+    en: "Members"
+    zh-CN: "成员"
+    zh-TW: "成員"
+    ja: "メンバー"
+  add_member:
+    en: "Add Member"
+    zh-CN: "添加成员"
+    zh-TW: "新增成員"
+    ja: "メンバーを追加"
+  add_member_full:
+    en: "At most %{count} Members"
+    zh-CN: "最多 %{count} 个成员"
+    zh-TW: "最多 %{count} 位成員"
+    ja: "メンバーは最大%{count}人です"
+  member_menu:
+    en: "More"
+    zh-CN: "更多"
+    zh-TW: "更多"
+    ja: "その他"
+  remove:
+    item:
+      en: "Remove from Group Chat"
+      zh-CN: "移出群聊"
+      zh-TW: "移出群組聊天"
+      ja: "グループチャットから削除"
+    title:
+      en: "Remove ‘%{name}’?"
+      zh-CN: "移出“%{name}”？"
+      zh-TW: "移出「%{name}」？"
+      ja: "「%{name}」を削除しますか？"
+    message:
+      en: "What it is doing ends. Its conversation stays in %{agent}."
+      zh-CN: "它正在做的事会中断。它的会话会保留在 %{agent} 中。"
+      zh-TW: "正在進行的工作會中斷。對話會保留在 %{agent} 中。"
+      ja: "作業中の内容は中断されます。会話は%{agent}に残ります。"
+    submit:
+      en: "Remove"
+      zh-CN: "移出"
+      zh-TW: "移出"
+      ja: "削除"
+  back:
+    en: "Back to group chat"
+    zh-CN: "返回群聊"
+    zh-TW: "返回群組聊天"
+    ja: "グループチャットに戻る"
+  close_member:
+    en: "Close"
+    zh-CN: "关闭"
+    zh-TW: "關閉"
+    ja: "閉じる"
+  watch_failed:
+    en: "This group chat can no longer be shown"
+    zh-CN: "无法继续显示这个群聊"
+    zh-TW: "無法繼續顯示此群組聊天"
+    ja: "このグループチャットを表示できなくなりました"
+  paused:
+    wakes:
+      en: "Paused: the Members woke each other %{count} times"
+      zh-CN: "成员已互相叫醒 %{count} 次，已暂停"
+      zh-TW: "成員已互相喚醒 %{count} 次，已暫停"
+      ja: "メンバー同士の呼び出しが%{count}回に達したため一時停止しました"
+    restarted:
+      en: "Paused: the Server restarted"
+      zh-CN: "Server 重启过，已暂停"
+      zh-TW: "Server 重新啟動過，已暫停"
+      ja: "サーバーが再起動したため一時停止しました"
+    stopped:
+      en: "Queue paused"
+      zh-CN: "队列已暂停"
+      zh-TW: "佇列已暫停"
+      ja: "キューを一時停止中"
+    short:
+      en: "Paused"
+      zh-CN: "已暂停"
+      zh-TW: "已暫停"
+      ja: "一時停止中"
+  at_work:
+    en: "%{names} and others (%{count})"
+    zh-CN: "%{names} 等 %{count} 人"
+    zh-TW: "%{names} 等 %{count} 人"
+    ja: "%{names}など%{count}人"
+  close:
+    title:
+      en: "Close ‘%{name}’?"
+      zh-CN: "关闭“%{name}”？"
+      zh-TW: "關閉「%{name}」？"
+      ja: "「%{name}」を閉じますか？"
+    idle:
+      en: "What was said in the group is deleted and can't be recovered. Each Member's own conversation stays."
+      zh-CN: "群聊记录会删除，无法恢复。各成员自己的会话会保留。"
+      zh-TW: "群組聊天記錄將會刪除且無法復原。各成員自己的對話會保留。"
+      ja: "グループチャットの記録は削除され、元に戻せません。各メンバー自身の会話は残ります。"
+    busy:
+      en: "Members are at work and will be interrupted. What was said in the group is deleted and can't be recovered. Each Member's own conversation stays."
+      zh-CN: "有成员正在干活，会被中断。群聊记录会删除，无法恢复。各成员自己的会话会保留。"
+      zh-TW: "有成員正在工作，將會中斷。群組聊天記錄將會刪除且無法復原。各成員自己的對話會保留。"
+      ja: "作業中のメンバーは中断されます。グループチャットの記録は削除され、元に戻せません。各メンバー自身の会話は残ります。"
+    working:
+      one:
+        en: "%{names} is at work and will be interrupted. What was said in the group is deleted and can't be recovered. Each Member's own conversation stays."
+        zh-CN: "%{names} 正在干活，会被中断。群聊记录会删除，无法恢复。各成员自己的会话会保留。"
+        zh-TW: "%{names} 正在工作，將會中斷。群組聊天記錄將會刪除且無法復原。各成員自己的對話會保留。"
+        ja: "作業中の%{names}は中断されます。グループチャットの記録は削除され、元に戻せません。各メンバー自身の会話は残ります。"
+      other:
+        en: "%{names} are at work and will be interrupted. What was said in the group is deleted and can't be recovered. Each Member's own conversation stays."
+        zh-CN: "%{names} 正在干活，会被中断。群聊记录会删除，无法恢复。各成员自己的会话会保留。"
+        zh-TW: "%{names} 正在工作，將會中斷。群組聊天記錄將會刪除且無法復原。各成員自己的對話會保留。"
+        ja: "作業中の%{names}は中断されます。グループチャットの記録は削除され、元に戻せません。各メンバー自身の会話は残ります。"
+  waits_for:
+    en: "for %{names}"
+    zh-CN: "给 %{names}"
+    zh-TW: "給 %{names}"
+    ja: "%{names}宛て"
+  asked:
+    before:
+      en: "Previous"
+      zh-CN: "上一个"
+      zh-TW: "上一個"
+      ja: "前へ"
+    next:
+      en: "Next"
+      zh-CN: "下一个"
+      zh-TW: "下一個"
+      ja: "次へ"
+  goes:
+    everyone:
+      en: "To all"
+      zh-CN: "发给所有人"
+      zh-TW: "傳給所有人"
+      ja: "全員宛て"
+    to:
+      en: "To %{names}"
+      zh-CN: "发给 %{names}"
+      zh-TW: "傳給 %{names}"
+      ja: "%{names}宛て"
+    choose:
+      en: "Who this goes to"
+      zh-CN: "发给谁"
+      zh-TW: "傳給誰"
+      ja: "宛先"
+  stop_all:
+    en: "Stop All"
+    zh-CN: "全部停止"
+    zh-TW: "全部停止"
+    ja: "すべて停止"

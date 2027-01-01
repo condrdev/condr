@@ -11,6 +11,7 @@ use condr_core::chat::{
     ChatImage, Entry, EntryContent, EntryId, EntryStatus, MarkerKind, MessageId, MessagePart,
     TodoItem, TodoStatus, TurnId, TurnOutcome, UserMessage, plain_text, summary_line,
 };
+use condr_core::group::said_in;
 use condr_core::{AcpChild, AcpSpec, real_path};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -554,7 +555,7 @@ impl Transcript {
                 })
             });
             let parts: Vec<_> = parts.collect();
-            let summary = summary_line(&plain_text(&parts));
+            let summary = summary_line(&said_in(&plain_text(&parts)));
             let message = UserMessage {
                 id: None,
                 sender: None,

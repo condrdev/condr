@@ -1,16 +1,16 @@
-//! `condr team` (ADR 0082): the Device's Teams, and the Team run in a Workspace. Run in a
-//! Pane, a command means the run its Pane is a Member of, else its Workspace's; that Pane
-//! is also who starts, sends and brings in.
+//! `condr team`: the Device's Teams (ADR 0082), and the group chats they work in (ADR 0120).
+//! Run in a Pane, a command means the group chat that is the Pane's own, which the Server
+//! finds; that Pane is also who starts one, writes in it and brings in.
 
+use super::chat::{caller, sender_info};
 use super::*;
+use condr_core::chat::{MessageId, MessagePart, plain_text};
+use condr_core::group::{GroupEntry, GroupEntryContent, GroupMemberState, GroupPause, GroupQueued};
 use condr_core::protocol::{
-    TeamLog, TeamMemberStarted, TeamRequest as Request, TeamResponse, TeamRunRequest,
-    TeamRunResponse, TeamSent, TeamStart, kind,
+    GroupMemberAdd, GroupMemberRemove, GroupPageRequest, GroupRequest, GroupResponse, GroupSend,
+    GroupStart, GroupStatus, GroupTarget, TeamRequest as Request, TeamResponse, kind,
 };
-use condr_core::{
-    DeliveryState, MemberStatus, Role, RunAction, RunTarget, Team, TeamId, TeamLogEntry,
-    TeamLogEvent, TeamRunId, TeamRunStatus,
-};
+use condr_core::{Role, RoleSettings, Team, TeamId};
 use std::io::Read as _;
 
 #[derive(Subcommand)]
@@ -25,9 +25,9 @@ pub(crate) enum TeamCommand {
         #[arg(long, value_name = "PATH")]
         file: PathBuf,
     },
-    /// Delete a Team; its runs go on
+    /// Delete a Team; its group chats stay
     Delete { team: String },
-    /// Start a Team run: its Leader in a new Tab, the Team log beside it
+    /// Open a group chat with the Team in a new Tab, and say something in it
     Start {
         team: String,
         #[command(flatten)]
@@ -36,73 +36,78 @@ pub(crate) enum TeamCommand {
         #[arg(long, value_name = "ID")]
         workspace: Option<u64>,
     },
-    /// The run's Members, their Agents' states and the messages waiting for them
+    /// Say something in the group chat; the Leader gets it unless someone is named
+    Send {
+        #[command(flatten)]
+        message: Message,
+        /// A Member, `leader`, `all`, `requester` or `user`, as an @ in the text would
+        #[arg(long, value_name = "NAME")]
+        to: Vec<String>,
+        /// The entry it answers, by its id in the log
+        #[arg(long, value_name = "ENTRY")]
+        reply: Option<u64>,
+        #[command(flatten)]
+        group: Group,
+    },
+    /// What was said and done in the group chat, oldest first
+    Log {
+        /// How many of the last entries
+        #[arg(long, value_name = "N", default_value_t = 50)]
+        last: u32,
+        #[command(flatten)]
+        group: Group,
+    },
+    /// The Members, what each does, and what waits
     Status {
         #[command(flatten)]
-        run: Run,
+        group: Group,
     },
     /// Bring in or remove a Member
     #[command(subcommand)]
     Member(MemberCommand),
-    /// Send a message to a Member, every Member of a Role, `leader` or `requester`
-    Send {
-        to: String,
-        #[command(flatten)]
-        message: Message,
-        #[command(flatten)]
-        run: Run,
-    },
-    /// Every message of the run, with who it reached
-    Log {
-        #[command(flatten)]
-        run: Run,
-    },
-    /// End the run: nothing more is delivered; its Panes stay
+    /// Interrupt every Member
     Stop {
-        /// Also close every Member's Pane but the Leader's
-        #[arg(long)]
-        close_members: bool,
         #[command(flatten)]
-        run: Run,
+        group: Group,
+    },
+    /// Let a paused group chat go on
+    Continue {
+        #[command(flatten)]
+        group: Group,
     },
 }
 
 #[derive(Subcommand)]
 pub(crate) enum MemberCommand {
-    /// Bring in a Member of a Role, in a Pane of its own, with an assignment
+    /// Bring in one more Member of a Role, and say something to it
     Add {
         role: String,
         #[command(flatten)]
         message: Message,
         #[command(flatten)]
-        run: Run,
+        group: Group,
     },
-    /// Close a Member's Pane
+    /// Remove a Member; its conversation stays with its agent CLI
     Remove {
         member: String,
         #[command(flatten)]
-        run: Run,
+        group: Group,
     },
 }
 
-/// Which run: the one named, else the Workspace's, else the calling Pane's.
 #[derive(clap::Args)]
-#[group(multiple = false)]
-pub(crate) struct Run {
-    /// A Team run's id
-    #[arg(long = "run", value_name = "ID")]
-    id: Option<TeamRunId>,
-    /// The Workspace's current or last run
-    #[arg(long, value_name = "ID")]
-    workspace: Option<u64>,
+pub(crate) struct Group {
+    /// The group chat's Pane; inside a Pane, the one it is a Member of, else the one it
+    /// opened, else its Workspace's only one
+    #[arg(long = "group", value_name = "PANE")]
+    pane: Option<u64>,
 }
 
-impl Run {
-    fn target(self) -> RunTarget {
-        match (self.id, self.workspace) {
-            (Some(id), _) => RunTarget::Run(id),
-            (None, Some(id)) => RunTarget::Workspace(WorkspaceId::from_u64(id)),
-            (None, None) => RunTarget::Caller,
+impl Group {
+    fn target(self, device: Option<&str>) -> GroupTarget {
+        GroupTarget {
+            group: self.pane.map(PaneId::from_u64),
+            by: caller(device),
         }
     }
 }
@@ -118,38 +123,46 @@ pub(crate) struct Message {
 
 impl Message {
     fn read(self) -> Result<Option<String>, CliError> {
-        Ok(match self.message_file {
-            Some(path) if path.as_os_str() == "-" => {
-                let mut text = String::new();
-                io::stdin().read_to_string(&mut text)?;
-                Some(text)
-            }
-            Some(path) => Some(std::fs::read_to_string(path)?),
-            None => self.text,
-        })
+        self.message_file
+            .map_or(Ok(self.text), |path| read(path).map(Some))
     }
+}
+
+/// The text of a file, or of stdin for `-`.
+fn read(path: PathBuf) -> Result<String, CliError> {
+    if path.as_os_str() != "-" {
+        return Ok(std::fs::read_to_string(path)?);
+    }
+    let mut text = String::new();
+    io::stdin().read_to_string(&mut text)?;
+    Ok(text)
 }
 
 pub(crate) fn run_team(device: Option<&str>, command: TeamCommand) -> i32 {
     run(device, |client| team(client, device, command))
 }
 
-/// The Pane this runs in, when it runs in one of this Device's Panes.
-fn caller(device: Option<&str>) -> Option<PaneId> {
-    super::pane::caller_pane(device).ok().map(PaneId::from_u64)
+/// An older Server, or one built without Teams, fails it as `unsupported` (ADR 0082).
+fn answered<T>(response: Result<T, condr_core::protocol::Failure>) -> Result<T, CliError> {
+    response.map_err(|failure| {
+        if failure.is(kind::UNSUPPORTED) {
+            let why = "this Server has no such Teams: it predates them or was built without them";
+            CliError::new("feature_unavailable", why)
+        } else {
+            failure.into()
+        }
+    })
 }
 
-/// One Team Call; an older Server, or one built without Teams, fails it as `unsupported`
-/// (ADR 0082).
 fn request(client: &mut ClientConnection, request: Request) -> Result<TeamResponse, CliError> {
-    match client.team(request)? {
-        Ok(response) => Ok(response),
-        Err(failure) if failure.is(kind::UNSUPPORTED) => Err(CliError::new(
-            "feature_unavailable",
-            "this Server keeps no Teams: it predates them or was built without them",
-        )),
-        Err(failure) => Err(failure.into()),
-    }
+    answered(client.team(request)?)
+}
+
+fn in_group(
+    client: &mut ClientConnection,
+    request: GroupRequest,
+) -> Result<GroupResponse, CliError> {
+    answered(client.group(request)?)
 }
 
 fn unexpected() -> CliError {
@@ -168,6 +181,11 @@ fn team_info(team: &Team) -> Value {
             "description": role.description,
             "prompt": role.prompt,
             "leader": role.leader,
+            "mode": role.settings.mode,
+            "model": role.settings.model,
+            "effort": role.settings.effort,
+            "speed": role.settings.speed,
+            "ultracode": role.settings.ultracode,
         })).collect::<Vec<_>>(),
     })
 }
@@ -192,6 +210,9 @@ fn parse_team(value: &Value) -> Result<Team, CliError> {
         .iter()
         .map(|role| {
             let agent = text(role, "agent")?;
+            let set = |field: &str| -> Result<Option<String>, CliError> {
+                Ok(Some(text(role, field)?).filter(|value| !value.is_empty()))
+            };
             Ok(Role {
                 name: text(role, "name")?,
                 agent: AgentKind::parse_label(&agent)
@@ -199,6 +220,13 @@ fn parse_team(value: &Value) -> Result<Team, CliError> {
                 description: text(role, "description")?,
                 prompt: text(role, "prompt")?,
                 leader: role.get("leader").and_then(Value::as_bool).unwrap_or(false),
+                settings: RoleSettings {
+                    mode: set("mode")?,
+                    model: set("model")?,
+                    effort: set("effort")?,
+                    speed: set("speed")?,
+                    ultracode: role.get("ultracode").and_then(Value::as_bool),
+                },
             })
         })
         .collect::<Result<_, CliError>>()?;
@@ -224,7 +252,7 @@ fn parse_team(value: &Value) -> Result<Team, CliError> {
     })
 }
 
-fn member_info(member: &MemberStatus) -> Value {
+fn member_info(member: &GroupMemberState) -> Value {
     json!({
         "name": member.name,
         "role": member.role,
@@ -232,50 +260,76 @@ fn member_info(member: &MemberStatus) -> Value {
         "pane": member.pane.as_u64(),
         "leader": member.leader,
         "agent_status": member.state.name(),
-        "queued": member.queued,
+        "detail": member.detail,
+        "waiting": member.waiting,
     })
 }
 
-fn run_info(run: &TeamRunStatus) -> Value {
+fn group_info(status: &GroupStatus) -> Value {
+    let state = &status.state;
     json!({
-        "run": run.id.to_string(),
-        "team": run.team,
-        "workspace": run.workspace.as_u64(),
-        "task": run.task.map(|task| task.to_string()),
-        "requester": run.requester.map(PaneId::as_u64),
-        "ended": run.ended,
-        "members": run.members.iter().map(member_info).collect::<Vec<_>>(),
+        "group": status.group.as_u64(),
+        "workspace": status.workspace.as_u64(),
+        "team": state.team,
+        "requester": state.requester.map(PaneId::as_u64),
+        "paused": state.paused.map(|paused| match paused {
+            GroupPause::Wakes => "wakes",
+            GroupPause::Restarted => "restarted",
+            GroupPause::Stopped => "stopped",
+        }),
+        "members": state.members.iter().map(member_info).collect::<Vec<_>>(),
+        "roles": state.roles.iter().map(|role| json!({
+            "name": role.name,
+            "agent": role.agent.id(),
+            "description": role.description,
+        })).collect::<Vec<_>>(),
+        "max_members": state.max_members,
+        "queue": state.queue.iter().map(queued_info).collect::<Vec<_>>(),
     })
 }
 
-fn entry_info(entry: &TeamLogEntry) -> Value {
+fn queued_info(queued: &GroupQueued) -> Value {
+    json!({
+        "at": queued.at,
+        "from": sender_info(&queued.message.from),
+        "to": queued.message.to,
+        "text": plain_text(&queued.message.parts),
+    })
+}
+
+fn entry_info(entry: &GroupEntry) -> Value {
     let mut info = json!({ "id": entry.id, "at": entry.at });
-    let event = match &entry.event {
-        TeamLogEvent::Started { team } => json!({ "event": "started", "team": team }),
-        TeamLogEvent::Joined { member, role, pane } => json!({
-            "event": "joined", "member": member, "role": role, "pane": pane.as_u64(),
-        }),
-        TeamLogEvent::Left { member } => json!({ "event": "left", "member": member }),
-        TeamLogEvent::Message(message) => json!({
+    let event = match &entry.content {
+        GroupEntryContent::Message(message) => json!({
             "event": "message",
-            "from": message.from,
+            "from": sender_info(&message.from),
+            "pane": message.pane.map(PaneId::as_u64),
             "to": message.to,
-            "text": message.text,
-            "file": message.file,
-            "deliveries": message.deliveries.iter().map(|delivery| json!({
-                "recipient": delivery.recipient,
-                "state": match delivery.state {
-                    DeliveryState::Waiting => "waiting",
-                    DeliveryState::Delivered { .. } => "delivered",
-                    DeliveryState::Undelivered => "undelivered",
-                },
-                "at": match delivery.state {
-                    DeliveryState::Delivered { at } => Some(at),
-                    _ => None,
-                },
-            })).collect::<Vec<_>>(),
+            "reply": message.reply.as_ref().map(|reply| reply.entry),
+            "text": plain_text(&message.parts),
+            "undelivered": message.undelivered,
         }),
-        TeamLogEvent::Ended => json!({ "event": "ended" }),
+        GroupEntryContent::Joined { member, role } => json!({
+            "event": "joined", "member": member, "role": role,
+        }),
+        GroupEntryContent::Left { member } => json!({ "event": "left", "member": member }),
+        GroupEntryContent::Answered {
+            member,
+            request,
+            outcome,
+            by,
+        } => json!({
+            "event": "answered", "member": member, "request": request, "outcome": outcome,
+            "by": sender_info(by),
+        }),
+        GroupEntryContent::Silent { member } => json!({ "event": "silent", "member": member }),
+        GroupEntryContent::Failed { member, detail } => json!({
+            "event": "failed", "member": member, "detail": detail,
+        }),
+        GroupEntryContent::Stopped { member, by } => json!({
+            "event": "stopped", "member": member, "by": by.as_ref().map(sender_info),
+        }),
+        GroupEntryContent::Unknown => json!({ "event": "unknown" }),
     };
     if let (Value::Object(info), Value::Object(event)) = (&mut info, event) {
         info.extend(event);
@@ -283,37 +337,33 @@ fn entry_info(entry: &TeamLogEntry) -> Value {
     info
 }
 
-fn run_request(
-    client: &mut ClientConnection,
-    device: Option<&str>,
-    run: Run,
-    action: RunAction,
-) -> Result<TeamRunResponse, CliError> {
-    let request = Request::ActOnTeamRun(TeamRunRequest {
-        target: run.target(),
-        caller: caller(device),
-        action,
-    });
-    match self::request(client, request)? {
-        TeamResponse::ActOnTeamRun(response) => Ok(response),
+fn message(target: GroupTarget, text: String, to: Vec<String>) -> GroupSend {
+    GroupSend {
+        target,
+        id: MessageId::from_uuid(uuid::Uuid::now_v7()),
+        parts: vec![MessagePart::Text(text)],
+        to,
+        reply_to: None,
+        steer: false,
+    }
+}
+
+fn status(client: &mut ClientConnection, target: GroupTarget) -> Result<GroupStatus, CliError> {
+    match in_group(client, GroupRequest::GetGroup(target))? {
+        GroupResponse::GetGroup(status) => Ok(status),
         _ => Err(unexpected()),
     }
 }
 
-/// The Leader or Member a request started, with where it went.
-fn started(started: TeamMemberStarted) -> Value {
-    let TeamMemberStarted {
-        run,
-        tab,
-        member,
-        warnings,
-    } = started;
-    json!({
-        "run": run.to_string(),
-        "tab": tab.as_u64(),
-        "member": member_info(&member),
-        "warnings": warnings,
-    })
+fn send(client: &mut ClientConnection, message: GroupSend) -> Result<Value, CliError> {
+    match in_group(client, GroupRequest::SendGroupMessage(message))? {
+        GroupResponse::SendGroupMessage(sent) => Ok(json!({
+            "group": sent.group.as_u64(),
+            "to": sent.to,
+            "queued": sent.queued,
+        })),
+        _ => Err(unexpected()),
+    }
 }
 
 fn team(
@@ -333,14 +383,7 @@ fn team(
             _ => Err(unexpected()),
         },
         TeamCommand::Set { file } => {
-            let text = if file.as_os_str() == "-" {
-                let mut text = String::new();
-                io::stdin().read_to_string(&mut text)?;
-                text
-            } else {
-                std::fs::read_to_string(file)?
-            };
-            let value: Value = serde_json::from_str(&text)
+            let value: Value = serde_json::from_str(&read(file)?)
                 .map_err(|error| invalid(format!("not JSON: {error}")))?;
             match request(client, Request::SetTeam(parse_team(&value)?))? {
                 TeamResponse::SetTeam(team) => Ok(team_info(&team)),
@@ -353,59 +396,87 @@ fn team(
         }
         TeamCommand::Start {
             team,
-            message,
+            message: said,
             workspace,
         } => {
-            let start = Request::StartTeam(TeamStart {
+            let by = caller(device);
+            let target = GroupTarget { group: None, by };
+            let start = GroupRequest::StartGroup(GroupStart {
                 team,
                 workspace: workspace.map(WorkspaceId::from_u64),
-                message: message.read()?,
-                caller: caller(device),
+                message: said.read()?.map(|text| message(target, text, Vec::new())),
+                by,
             });
-            match request(client, start)? {
-                TeamResponse::StartTeam(member) => Ok(started(member)),
-                _ => Err(unexpected()),
-            }
+            let started = match in_group(client, start)? {
+                GroupResponse::StartGroup(started) => started,
+                _ => return Err(unexpected()),
+            };
+            let mut info = group_info(&status(client, GroupTarget::of(started.group, by))?);
+            info["tab"] = started.tab.as_u64().into();
+            Ok(info)
         }
-        TeamCommand::Status { run } => match run_request(client, device, run, RunAction::Status)? {
-            TeamRunResponse::Run(run) => Ok(run_info(&run)),
-            _ => Err(unexpected()),
-        },
-        TeamCommand::Member(MemberCommand::Add { role, message, run }) => {
-            let message = message.read()?;
-            match run_request(client, device, run, RunAction::AddMember { role, message })? {
-                TeamRunResponse::Member(member) => Ok(started(member)),
-                _ => Err(unexpected()),
-            }
-        }
-        TeamCommand::Member(MemberCommand::Remove { member, run }) => {
-            run_request(client, device, run, RunAction::RemoveMember { member })?;
-            Ok(json!({ "ok": true }))
-        }
-        TeamCommand::Send { to, message, run } => {
-            let message = message.read()?.ok_or_else(|| {
+        TeamCommand::Send {
+            message: said,
+            to,
+            reply,
+            group,
+        } => {
+            let text = said.read()?.ok_or_else(|| {
                 CliError::new(kind::INVALID_MESSAGE, "give the text or --message-file")
             })?;
-            match run_request(client, device, run, RunAction::Send { to, message })? {
-                TeamRunResponse::Sent(TeamSent { run, recipients }) => Ok(json!({
-                    "run": run.to_string(),
-                    "recipients": recipients,
+            let message = GroupSend {
+                reply_to: reply,
+                ..message(group.target(device), text, to)
+            };
+            send(client, message)
+        }
+        TeamCommand::Log { last, group } => {
+            let page = GroupRequest::GetGroupEntries(GroupPageRequest {
+                target: group.target(device),
+                before: None,
+                limit: last,
+            });
+            match in_group(client, page)? {
+                GroupResponse::GetGroupEntries(page) => Ok(json!({
+                    "entries": page.entries.iter().map(entry_info).collect::<Vec<_>>(),
+                    "earlier": page.earlier,
                 })),
                 _ => Err(unexpected()),
             }
         }
-        TeamCommand::Log { run } => match run_request(client, device, run, RunAction::Log)? {
-            TeamRunResponse::Log(TeamLog { run, entries }) => Ok(json!({
-                "run": run.to_string(),
-                "entries": entries.iter().map(entry_info).collect::<Vec<_>>(),
-            })),
-            _ => Err(unexpected()),
-        },
-        TeamCommand::Stop { close_members, run } => {
-            match run_request(client, device, run, RunAction::Stop { close_members })? {
-                TeamRunResponse::Run(run) => Ok(run_info(&run)),
-                _ => Err(unexpected()),
+        TeamCommand::Status { group } => {
+            status(client, group.target(device)).map(|status| group_info(&status))
+        }
+        TeamCommand::Member(MemberCommand::Add {
+            role,
+            message: said,
+            group,
+        }) => {
+            let target = group.target(device);
+            let text = said.read()?;
+            let add = GroupRequest::AddGroupMember(GroupMemberAdd { target, role });
+            let member = match in_group(client, add)? {
+                GroupResponse::AddGroupMember(member) => member,
+                _ => return Err(unexpected()),
+            };
+            if let Some(text) = text {
+                send(client, message(target, text, vec![member.name.clone()]))?;
             }
+            Ok(member_info(&member))
+        }
+        TeamCommand::Member(MemberCommand::Remove { member, group }) => {
+            let target = group.target(device);
+            let remove = GroupMemberRemove { target, member };
+            in_group(client, GroupRequest::RemoveGroupMember(remove))?;
+            Ok(json!({ "ok": true }))
+        }
+        TeamCommand::Stop { group } => {
+            in_group(client, GroupRequest::StopGroup(group.target(device)))?;
+            Ok(json!({ "ok": true }))
+        }
+        TeamCommand::Continue { group } => {
+            in_group(client, GroupRequest::ContinueGroup(group.target(device)))?;
+            Ok(json!({ "ok": true }))
         }
     }
 }

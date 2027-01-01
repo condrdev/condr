@@ -1,6 +1,6 @@
 use super::*;
 use crate::widgets::avatar::{avatar_initial, identity_color};
-use crate::widgets::icons::{CondrIconName, agent_mark};
+use crate::widgets::icons::CondrIconName;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,10 +213,10 @@ pub(in crate::app) const fn agent_sidebar_status(state: AgentDisplayState) -> Si
 enum SidebarIconGraphic {
     /// A colored square with an initial.
     Avatar { initial: SharedString, color: Hsla },
-    /// An agent's mark with its status glyph tucked into the corner, so a row of
+    /// An agent's or a Team's mark with its status glyph tucked into the corner, so a row of
     /// agents reads by agent first and by state second.
     Agent {
-        kind: AgentKind,
+        worker: Worker,
         status: SidebarStatusVisual,
     },
 }
@@ -242,14 +242,14 @@ impl CondrSidebarIcon {
     }
 
     pub(in crate::app) fn agent(
-        kind: AgentKind,
+        worker: Worker,
         visual: SidebarStatusVisual,
         selector: impl Into<SharedString>,
         tooltip: impl Into<SharedString>,
     ) -> Self {
         Self {
             graphic: SidebarIconGraphic::Agent {
-                kind,
+                worker,
                 status: visual,
             },
             selector: selector.into(),
@@ -276,13 +276,13 @@ impl CondrSidebarIcon {
                 .text_color(gpui_kit::white())
                 .child(initial)
                 .into_any_element(),
-            SidebarIconGraphic::Agent { kind, status } => {
+            SidebarIconGraphic::Agent { worker, status } => {
                 // Past the mark's corner, on a disc of the sidebar's own color so it
                 // reads over any mark.
                 div()
                     .relative()
                     .size_4()
-                    .child(agent_mark(kind, cx.theme().sidebar_foreground).size_4())
+                    .child(worker.mark(cx.theme().sidebar_foreground).size_4())
                     .when_some(status_badge(status, cx), |this, badge| {
                         this.child(
                             div()

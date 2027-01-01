@@ -16,6 +16,7 @@ use condr_core::chat::{
     ChatImage, EntryContent, EntryId, MAX_PASTED_TEXT_BYTES, MessagePart, RequestAnswer,
     RequestKind, Sender, plain_text,
 };
+use condr_core::group::mentions;
 use condr_core::protocol::ChatRequest;
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentMedia, AttachmentStatus};
@@ -272,6 +273,34 @@ impl Composer {
             .update(cx, |input, cx| input.set_value("", window, cx));
     }
 
+    /// Has the text begin with `@name`, in place of those of `names` it begins with.
+    pub(super) fn address<H: Host>(
+        &mut self,
+        name: &str,
+        names: &[String],
+        window: &mut Window,
+        cx: &mut Context<H>,
+    ) {
+        let token = person_token(name);
+        let mut message = parts(&self.input.read(cx).content());
+        let mut before = String::new();
+        // What is typed and what was chosen are both text.
+        while let Some(MessagePart::Text(text)) = message.first() {
+            before.push_str(text);
+            message.remove(0);
+        }
+        let rest = unaddressed(&before, names);
+        let end = token.text().len();
+        message.insert(0, MessagePart::Text(format!("{} {rest}", token.text())));
+        let content = content(&message);
+        let content = content.clone().with_token(0..end, token).unwrap_or(content);
+        self.input.update(cx, |input, cx| {
+            let end = content.text().len();
+            input.set_value(content, window, cx);
+            input.set_selected_range(end..end, cx);
+        });
+    }
+
     pub(super) fn put<H: Host>(
         &mut self,
         message: Vec<MessagePart>,
@@ -299,6 +328,17 @@ impl Composer {
             input.set_selected_range(end..end, cx);
         });
     }
+}
+
+/// `text` without the names it begins with.
+fn unaddressed<'a>(text: &'a str, names: &[String]) -> &'a str {
+    let mut rest = text.trim_start();
+    while let Some(first) = mentions(rest, names.iter().map(String::as_str)).first()
+        && first.range.start == 0
+    {
+        rest = rest[first.range.end..].trim_start();
+    }
+    rest
 }
 
 /// What is `written`, on a line of its own after `message`.
@@ -859,11 +899,16 @@ impl ChatView {
                 t!("chat.composer.steer")
             }
             None if self.model.state().working => t!("chat.composer.queue"),
-            None if self.is_empty() => t!("chat.composer.message"),
+            None if self.is_empty() && self.facts.member.is_none() => {
+                t!("chat.composer.message")
+            }
             None => {
                 let text = plain_text(self.suggestion(cx).unwrap_or_default());
                 let words: Vec<_> = text.split_whitespace().collect();
-                words.join(" ").into()
+                match &self.facts.member {
+                    Some(name) if words.is_empty() => t!("group.goes.to", names = name),
+                    _ => words.join(" ").into(),
+                }
             }
         }
         .into();
@@ -1138,8 +1183,17 @@ impl ChatView {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
-    use super::{content, parts};
+    use super::{content, parts, unaddressed};
     use condr_core::chat::MessagePart;
+
+    #[test]
+    fn a_message_goes_to_another_without_those_it_began_with() {
+        let names = ["lead".to_owned(), "dev".to_owned()];
+        assert_eq!(unaddressed("@lead @dev look", &names), "look");
+        assert_eq!(unaddressed("@所有人 看一下@dev", &names), "看一下@dev");
+        assert_eq!(unaddressed("ask @dev", &names), "ask @dev");
+        assert_eq!(unaddressed("@dev ", &names), "");
+    }
 
     #[test]
     fn a_draft_is_read_back_as_it_was_written() {

@@ -1,20 +1,20 @@
 //! What the Server keeps in its database (`store`), written off its lock: the Device's
-//! Tasks (ADR 0068), the repository commands the person approved (ADR 0084), its Teams and
-//! their runs (ADR 0082), and what no agent CLI records of its Chats (ADR 0115). They live
+//! Tasks (ADR 0068), the repository commands the person approved (ADR 0084), its Teams
+//! (ADR 0082) and their group chats (ADR 0120), and what no agent CLI records of its Chats
+//! (ADR 0115). They live
 //! in the Server's state under its lock; this worker writes their changes, as the Snapshot
 //! worker writes the Session (ADR 0005).
 
 mod chats;
+mod groups;
 
 use crate::poison::{OrAbort, abort_server};
+use crate::server::StoredGroup;
 use crate::server::stored_chats::{ChatRow, MessageRow, StoredChat, Written};
 use condr_core::chat::{EntryId, MessageId, Sender};
-use condr_core::protocol::{
-    decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,
-};
-use condr_core::{
-    LastPlace, PaneId, Task, TaskId, Team, TeamId, TeamRunId, TeamRunRecord, WorkspaceId,
-};
+use condr_core::group::{GroupEntry, GroupRecord};
+use condr_core::protocol::{decode_team_record, encode_team_record};
+use condr_core::{LastPlace, PaneId, Task, TaskId, Team, TeamId, WorkspaceId};
 use rusqlite::{Connection, params};
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -34,7 +34,6 @@ const SHUTDOWN_WRITE_ATTEMPTS: usize = 4;
 enum Key {
     Task(TaskId),
     Team(TeamId),
-    TeamRun(TeamRunId),
     /// An approval, by its key (ADR 0084); kept once written, never changed.
     Approval(String),
     /// All a Chat's rows, gone before any of the next Chat in its Pane is written.
@@ -42,6 +41,10 @@ enum Key {
     Chat(PaneId),
     ChatMessage(PaneId, MessageId),
     ChatAnswer(PaneId, EntryId),
+    /// As [`Self::ChatGone`].
+    GroupGone(PaneId),
+    Group(PaneId),
+    GroupEntry(PaneId, u64),
 }
 
 /// A row's whole content.
@@ -49,11 +52,12 @@ enum Key {
 enum Row {
     Task(Task),
     Team(Team),
-    TeamRun(TeamRunRecord),
     Approval,
     Chat(ChatRow),
     ChatMessage(MessageRow),
     ChatAnswer(Sender),
+    Group(GroupRecord),
+    GroupEntry(GroupEntry),
 }
 
 /// A change to one row: the whole row, or `None` once it is deleted.
@@ -86,7 +90,7 @@ pub(crate) struct Opened {
     /// The approval keys recorded so far.
     pub(crate) approvals: HashSet<String>,
     pub(crate) teams: Vec<Team>,
-    pub(crate) runs: Vec<TeamRunRecord>,
+    pub(crate) groups: BTreeMap<PaneId, StoredGroup>,
     pub(crate) chats: BTreeMap<PaneId, StoredChat>,
 }
 
@@ -95,7 +99,7 @@ struct Read {
     tasks: Vec<Task>,
     approvals: HashSet<String>,
     teams: Vec<Team>,
-    runs: Vec<TeamRunRecord>,
+    groups: BTreeMap<PaneId, StoredGroup>,
     chats: BTreeMap<PaneId, StoredChat>,
 }
 
@@ -125,7 +129,7 @@ impl StoreWriter {
             tasks: read.tasks,
             approvals: read.approvals,
             teams: read.teams,
-            runs: read.runs,
+            groups: read.groups,
             chats: read.chats,
         })
     }
@@ -143,10 +147,6 @@ impl StoreWriter {
 
     pub(crate) fn schedule_team(&self, id: TeamId, team: Option<Team>) {
         self.schedule(Key::Team(id), team.map(Row::Team));
-    }
-
-    pub(crate) fn schedule_team_run(&self, id: TeamRunId, run: Option<TeamRunRecord>) {
-        self.schedule(Key::TeamRun(id), run.map(Row::TeamRun));
     }
 
     // A Chat's rows are written at once: a message is answered once its own is there.
@@ -183,6 +183,49 @@ impl StoreWriter {
         });
         drop(state);
         self.schedule_now(Key::ChatGone(pane), None, None);
+    }
+
+    /// A group chat's record where that changed, and its new and changed entries. `written` is
+    /// told once they are there, or that they will not be.
+    pub(crate) fn keep_group(
+        &self,
+        pane: PaneId,
+        record: Option<GroupRecord>,
+        entries: Vec<GroupEntry>,
+        written: Option<Written>,
+    ) {
+        let mut state = self.shared.state.lock().or_abort();
+        if state.stopping {
+            drop(state);
+            if let Some(written) = written {
+                written(false);
+            }
+            return;
+        }
+        if let Some(record) = record {
+            let row = Row::Group(record);
+            state.writes.insert(Key::Group(pane), Some(row));
+        }
+        for entry in entries {
+            let key = Key::GroupEntry(pane, entry.id);
+            state.writes.insert(key, Some(Row::GroupEntry(entry)));
+        }
+        state.waiting.extend(written);
+        if !state.writes.is_empty() || !state.waiting.is_empty() {
+            state.deadline = Some(Instant::now());
+            self.shared.wake.notify_one();
+        }
+    }
+
+    /// The group chat closed: all its rows go.
+    pub(crate) fn forget_group(&self, pane: PaneId) {
+        let mut state = self.shared.state.lock().or_abort();
+        state.writes.retain(|key, _| match key {
+            Key::Group(of) | Key::GroupEntry(of, _) => *of != pane,
+            _ => true,
+        });
+        drop(state);
+        self.schedule_now(Key::GroupGone(pane), None, None);
     }
 
     fn schedule_now(&self, key: Key, row: Option<Row>, written: Option<Written>) -> bool {
@@ -238,11 +281,7 @@ fn read(connection: &Connection) -> rusqlite::Result<Read> {
         tasks: read_tasks(connection)?,
         approvals: read_approvals(connection)?,
         teams: read_blobs(connection, "SELECT team FROM teams", decode_team_record)?,
-        runs: read_blobs(
-            connection,
-            "SELECT run FROM team_runs",
-            decode_team_run_record,
-        )?,
+        groups: groups::read(connection)?,
         chats: chats::read(connection)?,
     })
 }
@@ -393,25 +432,10 @@ fn write(connection: &mut Connection, writes: &Writes) -> rusqlite::Result<()> {
                 transaction.execute("DELETE FROM teams WHERE id = ?1", [id.to_string()])?;
                 continue;
             }
-            (Key::TeamRun(id), None) => {
-                transaction.execute("DELETE FROM team_runs WHERE id = ?1", [id.to_string()])?;
-                continue;
-            }
             (Key::Team(id), Some(Row::Team(team))) => {
                 transaction.execute(
                     "INSERT OR REPLACE INTO teams (id, team) VALUES (?1, ?2)",
                     params![id.to_string(), encode_team_record(team)],
-                )?;
-                continue;
-            }
-            (Key::TeamRun(id), Some(Row::TeamRun(run))) => {
-                let Ok(bytes) = encode_team_run_record(run) else {
-                    tracing::error!("cannot encode Team run {id}; it is not written");
-                    continue;
-                };
-                transaction.execute(
-                    "INSERT OR REPLACE INTO team_runs (id, run) VALUES (?1, ?2)",
-                    params![id.to_string(), bytes],
                 )?;
                 continue;
             }
@@ -444,6 +468,18 @@ fn write(connection: &mut Connection, writes: &Writes) -> rusqlite::Result<()> {
                     _ => None,
                 };
                 chats::write_answer(&transaction, *pane, id, sender)?;
+                continue;
+            }
+            (Key::GroupGone(pane), _) => {
+                groups::forget(&transaction, *pane)?;
+                continue;
+            }
+            (Key::Group(pane), Some(Row::Group(record))) => {
+                groups::write(&transaction, *pane, record)?;
+                continue;
+            }
+            (Key::GroupEntry(pane, _), Some(Row::GroupEntry(entry))) => {
+                groups::write_entry(&transaction, *pane, entry)?;
                 continue;
             }
             (_, Some(Row::Task(task))) => task,

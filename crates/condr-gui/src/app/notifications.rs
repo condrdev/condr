@@ -31,8 +31,16 @@ impl Condr {
         }
         // The rule the Server pushes to the Companion by too (ADR 0047). A Blocked that
         // waits for something new replaces the toast without asking for attention again.
-        let label = agent.kind.label();
-        let (title, attention) = match AgentAlert::between(previous, agent) {
+        let Some(connection) = self.connection(key) else {
+            return;
+        };
+        let worker = Worker::in_pane(&connection.model, pane_id, agent.kind);
+        let label = worker.name();
+        let alert = match &worker {
+            Worker::Team(_) => AgentAlert::in_group(previous, agent),
+            _ => AgentAlert::between(previous, agent),
+        };
+        let (title, attention) = match alert {
             Some(AgentAlert::Finished) => (t!("notifications.agent.finished", agent = label), true),
             Some(AgentAlert::Failed) => (t!("notifications.agent.failed", agent = label), true),
             Some(AgentAlert::NeedsInput { updated }) => (
@@ -40,9 +48,6 @@ impl Condr {
                 !updated,
             ),
             None => return,
-        };
-        let Some(connection) = self.connection(key) else {
-            return;
         };
         let workspace = connection.session().and_then(|session| {
             session
@@ -52,9 +57,13 @@ impl Condr {
         // What it waits for, or why it failed, comes first (ADR 0024): that is what
         // decides whether to come.
         let body = [
-            agent.detail.clone(),
+            worker.detail(agent),
             workspace,
-            connection.model.given_title(pane_id),
+            // A group chat's Team heads the toast already.
+            connection
+                .model
+                .given_title(pane_id)
+                .filter(|title| title != label),
             self.notified_device(connection),
         ]
         .into_iter()

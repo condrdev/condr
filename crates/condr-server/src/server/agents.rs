@@ -846,7 +846,7 @@ impl RuntimeState {
             managed.deadline = None;
         }
         self.complete_agent_waits();
-        self.team_agent_changed(pane_id);
+        self.group_agent_changed(pane_id);
     }
 
     fn agent_wait_result(&self, wait: &AgentWaiter) -> Option<Result<AgentInfo, Failure>> {

@@ -54,6 +54,11 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
             responder.fail(Failure::unsupported())
         }
         Request::Team(request) => teams::serve(requester, request.into_call(responder)),
+        // Its Team is kept by what keeps Teams.
+        Request::Group(_) if requester.state.lock().or_abort().teams.is_none() => {
+            responder.fail(Failure::unsupported())
+        }
+        Request::Group(request) => groups::serve(requester, request.into_call(responder)),
         Request::Agent(request) => agents::serve(requester, request.into_call(responder)),
         Request::Chat(request) => chats::serve(requester, request.into_call(responder)),
         Request::Layout(request) => layout::serve(requester, request.into_call(responder)),
@@ -64,7 +69,7 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
 /// Ends the watch `id` with its final Reply; one already ended is answered already.
 pub(super) fn cancel(requester: &Requester, id: u64) -> bool {
     let mut state = requester.state.lock().or_abort();
-    if let Some(watch) = state.take_team_log_watch(requester.client_id, id) {
+    if let Some(watch) = state.take_group_watch(requester.client_id, id) {
         return watch.end();
     }
     if let Some(watch) = state.take_chat_watch(requester.client_id, id) {

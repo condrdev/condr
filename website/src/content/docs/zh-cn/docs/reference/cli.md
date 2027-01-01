@@ -406,7 +406,7 @@ condr task delete [<id>]
 
 ### `team`
 
-Team 是由 Leader Agent 按需加入成员的一组 Role 及其协作消息（见 [Team](/zh-cn/docs/using/teams/)）。每台设备的 Server 各自保存其 Team。在 Pane 内执行与运行相关的命令时，默认指向该 Pane 所属的 Team run，否则指向所在 Workspace 的 Team run，且该 Pane 作为发起方或发送方；在 Pane 外执行时通过 `--run <id>` 或 `--workspace <id>` 指定。
+Team 是一组 Role，其 Agent 在一个群聊中工作（见 [Team](/zh-cn/docs/using/teams/)）。每台设备的 Server 各自保存其 Team。在 Pane 内执行时，默认指向该 Pane 作为成员所在的群聊，否则指向由它启动的群聊，再否则指向所在 Workspace 中唯一的群聊；其他情况通过 `--group <id>` 指定，即群聊所在 Pane 的 ID。
 
 ```bash
 # 列出设备上的 Team（不含各 Role 提示）；以 JSON 查看单个 Team（含全部提示）
@@ -417,19 +417,28 @@ condr team get <team>
 condr team set --file <path|->
 condr team delete <team>
 
-# 启动 Team run：在 Pane 所在 Workspace 新建 Tab 运行 Leader，并在旁打开 Team log
+# 在新 Tab 中打开 Team 的群聊，可附带第一条消息
 condr team start <team> [<text> | --message-file <path|->] [--workspace <id>]
 
-# 运行期间管理成员（仅 Leader 或非成员可执行）、发送消息、查看状态与日志，或停止运行
-condr team member add <role> [<text> | --message-file <path|->]   [--run <id> | --workspace <id>]
-condr team member remove <member>                                [--run <id> | --workspace <id>]
-condr team send <to> [<text> | --message-file <path|->]           [--run <id> | --workspace <id>]
-condr team status                                                [--run <id> | --workspace <id>]
-condr team log                                                   [--run <id> | --workspace <id>]
-condr team stop [--close-members]                                [--run <id> | --workspace <id>]
+# 在群聊中发消息：发给 Leader、文本中以 @ 指定的成员，或各个 --to
+condr team send [<text> | --message-file <path|->] [--to <name>]... [--reply <entry>] [--group <id>]
+
+# 读取群聊记录，默认最后 50 条；查看成员及各自正在做的事
+condr team log [--last <n>]                                       [--group <id>]
+condr team status                                                 [--group <id>]
+
+# 添加某个 Role 的成员，可附带给它的第一条消息；移出成员
+condr team member add <role> [<text> | --message-file <path|->]   [--group <id>]
+condr team member remove <member>                                 [--group <id>]
+
+# 中断所有成员；让暂停的群聊继续
+condr team stop                                                   [--group <id>]
+condr team continue                                               [--group <id>]
 ```
 
-`<to>` 可指定成员名（如 `dev-2`）、Role 名（发送给该 Role 的全部成员）、`leader` 或 `requester`。`start` 与 `member add` 返回 `.run`、`.tab` 以及含 `.pane` 的 `.member`；Agent 缺少 Hook 时额外返回 `.warnings`。相关错误码包括 `team_not_found`、`invalid_team`、`name_taken`、`team_run_going`、`no_team_run`、`team_run_ended`、`not_allowed`、`role_not_found`、`member_not_found`、`team_full`、`agent_unavailable` 与 `feature_unavailable`（目标 Server 不支持 Team）。
+`<name>` 可指定成员名（如 `dev-2`）、`leader`、`all`、`requester`（启动群聊的 Agent 所在的 Pane）或 `user`（只显示在群聊中，不叫醒任何成员）。`<entry>` 为 `team log` 输出的 `.entries[].id`。
+
+`start` 与 `status` 返回 `.group`、`.workspace`、`.members[]`（`name`、`role`、`agent`、`pane`、`agent_status`、`detail`、`waiting`），群聊暂停时还有 `.paused`（`wakes`、`restarted` 或 `stopped`）；`start` 另返回 `.tab`。`send` 返回 `.to`，消息需要等待时 `.queued` 为真。相关错误码包括 `team_not_found`、`invalid_team`、`name_taken`、`group_not_found`、`group_required`（符合条件的群聊不止一个，须指定 `--group`）、`role_not_found`、`member_not_found`、`message_not_found`、`team_full`、`queue_full`、`nothing_to_continue`、`not_allowed`（不能移出 Leader）、`agent_unavailable` 与 `feature_unavailable`（目标 Server 不支持群聊）。
 
 ### `port`
 

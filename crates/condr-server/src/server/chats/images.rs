@@ -60,7 +60,7 @@ pub(super) fn drop_files(directory: &Path, pane: PaneId, ids: &[String]) {
 }
 
 /// Starts a draft's time again for the images in `files`: their message leaves the queue.
-pub(super) fn back_in_draft(files: &[PathBuf]) {
+pub(in crate::server) fn back_in_draft(files: &[PathBuf]) {
     for path in files {
         let opened = fs::File::options().append(true).open(path);
         let _ = opened.and_then(|file| file.set_modified(SystemTime::now()));
@@ -93,6 +93,14 @@ pub(in crate::server) fn read(
     if !valid_image_id(id) {
         return Ok(None);
     }
+    {
+        let state = state.lock().or_abort();
+        if state.groups.contains(pane) {
+            let path = state.chats.image_file(pane, id);
+            drop(state);
+            return path.map_or(Ok(None), |path| read_file(&path));
+        }
+    }
     // One in the conversation is its Entry's by number.
     let entry = id.rsplit_once(':').and_then(|(entry, index)| {
         let index: usize = index.parse().ok()?;
@@ -105,7 +113,7 @@ pub(in crate::server) fn read(
             Some((entry, index)) => chat.staged_image(entry, *index),
             None => Some(id),
         };
-        let path = staged.and_then(|id| file(&state.chats.images, pane, id));
+        let path = staged.and_then(|id| state.chats.image_file(pane, id));
         let session = chat.recorded_in().map(str::to_owned);
         let recorded = session.zip(entry).map(|(session, (entry, index))| {
             let protocol = state.chats.protocol(chat.agent());
@@ -114,14 +122,10 @@ pub(in crate::server) fn read(
         (path, chat.talk.image(id), recorded)
     };
     if let Some(path) = path {
-        match fs::read(&path) {
-            Ok(data) => {
-                let mime = media_type(&data).unwrap_or("application/octet-stream");
-                return Ok(Some((mime.into(), data)));
-            }
-            // Its Turn ended just now, so the record has it.
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+        // Without one its Turn ended just now, so the record has it.
+        let read = read_file(&path)?;
+        if read.is_some() {
+            return Ok(read);
         }
     }
     if let Some(told) = told {
@@ -133,6 +137,18 @@ pub(in crate::server) fn read(
             protocol.image(&directory, &session, &entry, index)
         }
         _ => Ok(None),
+    }
+}
+
+/// An uploaded image; `None` once it is gone.
+fn read_file(path: &Path) -> io::Result<Option<(String, Vec<u8>)>> {
+    match fs::read(path) {
+        Ok(data) => {
+            let mime = media_type(&data).unwrap_or("application/octet-stream");
+            Ok(Some((mime.into(), data)))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
     }
 }
 

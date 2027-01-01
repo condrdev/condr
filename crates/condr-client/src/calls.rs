@@ -54,14 +54,6 @@ impl CallTable {
     // The answer goes straight to its owner, never kept.
     #[allow(clippy::result_large_err)]
     pub fn send(&self, call: Call) -> Result<ClientMessage, Answer> {
-        // A 0.3.3 Server takes every Team log watch as one set.
-        if !self.calls && compat::watches_team_log(&call.request) {
-            let mut pending = self.pending();
-            pending.insert(call.id, InFlight::new(call.request));
-            return Ok(compat::team_log_watch_set(
-                pending.values().map(|in_flight| &in_flight.request),
-            ));
-        }
         let message = if self.methods.contains(call.request.method()) {
             Some(ClientMessage::Call(call.clone()))
         } else if !self.calls || compat::flat_beside_calls(&call.request) {
@@ -81,15 +73,12 @@ impl CallTable {
     }
 
     /// What ends the watch `id` on the wire, if it is in flight; its updates and final
-    /// Reply are dropped here. A 0.3.3 Server, which has no final Reply, is sent the Team
-    /// logs still watched.
+    /// Reply are dropped here. A 0.3.3 Server has no watch to end.
     pub fn cancel(&self, id: u64) -> Option<ClientMessage> {
         let mut pending = self.pending();
         if !self.calls {
-            let in_flight = pending.remove(&id)?;
-            return compat::watches_team_log(&in_flight.request).then(|| {
-                compat::team_log_watch_set(pending.values().map(|in_flight| &in_flight.request))
-            });
+            pending.remove(&id);
+            return None;
         }
         pending.get_mut(&id)?.cancelled = true;
         Some(ClientMessage::Cancel { id })
@@ -182,10 +171,10 @@ impl InFlight {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use condr_core::TeamLogUpdate;
+    use condr_core::chat::Origin;
     use condr_core::protocol::{
-        CopySelection, DiffBase, EncodedPayload, GitOldFileRequest, GitRequest, PaneRequest,
-        ServerId, SessionId, TeamRequest, WorkspaceQuery, WorkspaceRequest,
+        Caller, CopySelection, DiffBase, EncodedPayload, GitOldFileRequest, GitRequest,
+        GroupRequest, GroupTarget, PaneRequest, ServerId, SessionId, WorkspaceRequest,
     };
     use condr_core::{PaneId, TerminalCommand, WorkspaceId};
 
@@ -220,14 +209,15 @@ mod tests {
         }
     }
 
-    fn watch(id: u64, workspace: u64) -> Call {
+    fn watch(id: u64, group: u64) -> Call {
         Call {
             id,
             server_id: ServerId(7),
             session_id: SessionId(1),
-            request: TeamRequest::WatchTeamLog(WorkspaceQuery {
-                workspace_id: WorkspaceId::from_u64(workspace),
-            })
+            request: GroupRequest::WatchGroup(GroupTarget::of(
+                PaneId::from_u64(group),
+                Caller::app(Origin::Desktop),
+            ))
             .into(),
         }
     }
@@ -248,7 +238,7 @@ mod tests {
         };
         let update = || reply(Ok(EncodedPayload::default()), true);
         for _ in 0..2 {
-            let Received::Answer(Answer::WatchTeamLog {
+            let Received::Answer(Answer::WatchGroup {
                 id: 3,
                 outcome: Ok(_),
                 ..
@@ -275,50 +265,6 @@ mod tests {
             "the final Reply took it out of flight"
         );
         assert_eq!(table.cancel(3), None);
-    }
-
-    #[test]
-    fn a_0_3_3_server_watches_every_team_log_as_one_set() {
-        let table = CallTable::new(&welcome(false));
-        let set = |message: Option<ClientMessage>| match message {
-            Some(ClientMessage::WatchTeamLog { workspaces }) => workspaces
-                .into_iter()
-                .map(WorkspaceId::as_u64)
-                .collect::<std::collections::BTreeSet<_>>(),
-            other => panic!("the set goes: {other:?}"),
-        };
-        let ids = |ids: &[u64]| {
-            ids.iter()
-                .copied()
-                .collect::<std::collections::BTreeSet<_>>()
-        };
-        assert_eq!(set(table.send(watch(3, 4)).ok()), ids(&[4]));
-        assert_eq!(set(table.send(watch(5, 6)).ok()), ids(&[4, 6]));
-        let log = |workspace| {
-            ServerMessage::TeamLog(TeamLogUpdate {
-                workspace: WorkspaceId::from_u64(workspace),
-                run: None,
-                entries: Vec::new(),
-                reset: true,
-            })
-        };
-        let Received::Answer(Answer::WatchTeamLog {
-            id: 5,
-            outcome: Ok(update),
-            ..
-        }) = table.receive(log(6))
-        else {
-            panic!("a flat update answers its Workspace's watch");
-        };
-        assert_eq!(update.workspace, WorkspaceId::from_u64(6));
-        assert!(
-            matches!(table.receive(log(6)), Received::Answer(_)),
-            "which goes on"
-        );
-
-        assert_eq!(set(table.cancel(3)), ids(&[6]));
-        assert!(matches!(table.receive(log(4)), Received::Message(_)));
-        assert_eq!(set(table.cancel(5)), ids(&[]));
     }
 
     #[test]

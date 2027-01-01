@@ -60,6 +60,7 @@ impl Home {
             conversation,
             until: None,
             settings,
+            trusted: false,
         };
         let mut chat = Chat::new(AppServer::new(AgentKind::Codex.chat().unwrap(), start));
         chat.piped = true;

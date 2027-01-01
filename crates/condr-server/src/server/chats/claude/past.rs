@@ -5,6 +5,7 @@ use super::content::{self, Said};
 use crate::server::chats::adapter::{self, OPENING_BYTES};
 use crate::server::chats::entries::{text, time};
 use condr_core::chat::{plain_text, summary_line};
+use condr_core::group::said_in;
 use condr_core::protocol::PastConversation;
 use condr_core::{AgentKind, real_path};
 use serde_json::Value;
@@ -180,6 +181,6 @@ fn prompt(row: &Value) -> Option<String> {
     let Said::Message(message) = content::said("", &row["message"]["content"]) else {
         return None;
     };
-    let said = plain_text(&message.parts).trim().to_owned();
+    let said = said_in(&plain_text(&message.parts)).trim().to_owned();
     (!said.is_empty()).then_some(said)
 }

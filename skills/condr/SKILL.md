@@ -66,7 +66,7 @@ Finish by telling the user which branch holds what.
 - Started on a Task: read the file your prompt names. `condr task get` shows the Task again.
 - Record follow-up work the user wants kept: `condr task create --title "…" --description-file -`.
 - Start an agent on a Task: `condr task start <task id> --kind claude`.
-- Start a Team: `condr team start <team> "<request>"`. Its messages reach your prompt as `[team · from …]`; reply with `condr team send leader "…"`.
+- Start a Team's group chat: `condr team start <team> "<request>"`. Its answers reach your prompt as `[<team> · <member>] …`; reply with `condr team send "…"`, `--to <member>` for one of them.
 
 ## Work on another Device
 

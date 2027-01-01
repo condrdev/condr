@@ -8,7 +8,7 @@ use condr_core::GitDiffStat;
 
 /// What a card shows of its Agent.
 pub(super) struct CardFacts {
-    pub(super) kind: AgentKind,
+    pub(super) worker: Worker,
     pub(super) title: String,
     pub(super) workspace: String,
     pub(super) branch: Option<String>,
@@ -67,7 +67,7 @@ impl Condr {
             .presented_session()?
             .workspace(card.workspace_id)?;
         let agent = connection.model.agents().get(&card.pane_id)?;
-        let kind = agent.kind;
+        let worker = Worker::in_pane(&connection.model, card.pane_id, agent.kind);
         // Every Agent in a Task's Workspace carries the Task's title (ADR 0068), unless the
         // person named it (ADR 0118).
         let model = &connection.model;
@@ -76,7 +76,7 @@ impl Condr {
             .map(str::to_owned)
             .or_else(|| Some(model.workspace_task(card.workspace_id)?.title.clone()))
             .or_else(|| model.given_title(card.pane_id))
-            .unwrap_or_else(|| kind.label().to_owned());
+            .unwrap_or_else(|| worker.name().to_owned());
         let git = connection.model.workspace_git().get(&card.workspace_id);
         let own = git.and_then(WorkspaceGitSnapshot::root_repository);
         let branch = own.and_then(|own| own.branch.clone());
@@ -85,29 +85,29 @@ impl Condr {
             .flat_map(WorkspaceGitSnapshot::change_entries);
         let changes = entries.filter_map(|entry| entry.stat).sum();
         Some(CardFacts {
-            kind,
+            detail: worker.detail(agent),
+            worker,
             title,
             workspace: workspace.name().to_owned(),
             branch,
             device: connection.label.clone(),
             changes,
             upstream: own.and_then(|own| own.upstream).and_then(upstream_counts),
-            detail: agent.detail.clone(),
         })
     }
 
     pub(super) fn card_icon(
         &self,
         card: &TaskCard,
-        kind: AgentKind,
+        worker: &Worker,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (key, pane) = (card.key, card.pane_id.as_u64());
         CondrSidebarIcon::agent(
-            kind,
+            worker.clone(),
             card.status,
             format!("tasks-status-{key}-{pane}-{}", card.status.key),
-            format!("{}: {}", kind.label(), card.status.label),
+            format!("{}: {}", worker.name(), card.status.label),
         )
         .render(cx)
     }
@@ -116,7 +116,7 @@ impl Condr {
         let Some(facts) = self.card_facts(card) else {
             return div().into_any_element();
         };
-        let icon = self.card_icon(card, facts.kind, cx);
+        let icon = self.card_icon(card, &facts.worker, cx);
         let (card_key, card_pane) = (card.key, card.pane_id);
         let selected = self
             .tasks_view()
@@ -200,7 +200,7 @@ impl Condr {
         let Some(facts) = self.card_facts(card) else {
             return div().into_any_element();
         };
-        let icon = self.card_icon(card, facts.kind, cx);
+        let icon = self.card_icon(card, &facts.worker, cx);
         let (card_key, card_pane) = (card.key, card.pane_id);
         let selected = self
             .tasks_view()
@@ -257,7 +257,7 @@ impl Condr {
         let Some(facts) = self.card_facts(card) else {
             return div().into_any_element();
         };
-        let icon = self.card_icon(card, facts.kind, cx);
+        let icon = self.card_icon(card, &facts.worker, cx);
         let (card_key, card_pane) = (card.key, card.pane_id);
         let selected = self
             .tasks_view()

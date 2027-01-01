@@ -192,11 +192,11 @@ impl AppServer {
             oldest: chat.oldest,
             abilities: ChatAbilities::of(chat),
             trust_names: trust_names(&start.directory),
+            trusted: start.trusted,
             start,
             last_id: 0,
             awaited: HashMap::new(),
             signed_in: false,
-            trusted: false,
             stopped: false,
             history: None,
             thread: None,
@@ -244,7 +244,7 @@ impl AppServer {
             Awaited::Config => match answer {
                 Ok(answer) => {
                     let config: wire::ConfigRead = wire::read(answer);
-                    self.trusted = self.decided(&config.config.projects);
+                    self.trusted |= self.decided(&config.config.projects);
                     self.open(out);
                 }
                 Err(error) => {

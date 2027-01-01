@@ -144,7 +144,7 @@ impl ServerState {
         for (pane_id, draft) in &self.drafts {
             if session
                 .pane(*pane_id)
-                .is_some_and(|pane| pane.chat().is_some())
+                .is_some_and(|pane| pane.chat().is_some() || pane.group().is_some())
             {
                 connection
                     .chats

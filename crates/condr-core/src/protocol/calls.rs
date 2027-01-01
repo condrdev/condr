@@ -15,11 +15,11 @@ mod agent;
 mod chat;
 mod files;
 mod git;
+mod group;
 mod layout;
 mod pane;
 mod repository;
 mod task;
-mod team;
 mod worktree;
 
 pub use admin::{
@@ -29,10 +29,10 @@ pub use admin::{
 pub use agent::{AgentHooks, AgentPrompt, AgentSkill, AgentStart, AgentUnread, AgentWait};
 pub use chat::{
     Caller, ChatActor, ChatAnswer, ChatChange, ChatDraft, ChatFile, ChatFileQuery, ChatFork,
-    ChatMessageRef, ChatOpen, ChatOpened, ChatPage, ChatPageRequest, ChatPlace, ChatRead,
-    ChatRequestPart, ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatSent, ChatTurns,
-    ChatWait, ChatWaited, ChatWatch, ConversationOpen, ConversationQuery, Conversations, Handover,
-    HandoverProgress, PastConversation,
+    ChatMessageRef, ChatOfferQuery, ChatOpen, ChatOpened, ChatPage, ChatPageRequest, ChatPlace,
+    ChatRead, ChatRequestPart, ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatSent,
+    ChatTurns, ChatWait, ChatWaited, ChatWatch, ConversationOpen, ConversationQuery, Conversations,
+    Handover, HandoverProgress, PastConversation,
 };
 pub use files::{
     BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest, RefreshWorkspace,
@@ -41,23 +41,27 @@ pub use git::{
     GitBranchesRequest, GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest,
     GitOldFileRequest,
 };
+pub use group::{
+    GroupMemberAdd, GroupMemberRemove, GroupMessageRef, GroupPage, GroupPageRequest, GroupSend,
+    GroupSent, GroupStart, GroupStarted, GroupStatus, GroupTarget,
+};
 pub use layout::LayoutApplied;
 pub use pane::{CopySelection, PaneText, ReadPane, SendInput, TerminalCopied};
 pub use repository::{SaveRepositorySettings, SaveRunConfigurations};
 pub use task::{
     TaskArchive, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskStart, TaskStarted, TaskUpdate,
 };
-pub use team::{TeamLog, TeamMemberStarted, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart};
 pub use worktree::WorkspaceQuery;
 
 // The responses' domain types; a message whose domain type has another name is aliased.
 use crate::agent::discovery::AgentInstallation;
 use crate::agent_hooks::HooksReport;
 use crate::agent_skill::SkillReport;
-use crate::chat::ChatUpdate;
+use crate::chat::{ChatOffer, ChatUpdate};
+use crate::group::{GroupMemberState, GroupUpdate};
 use crate::{
     BrowsedDirectory, CommitDetails, DirectoryListing, FileContent, FileDiff, GitBranches, GitLog,
-    OldFile, Task, TaskId, Team, TeamLogUpdate,
+    OldFile, Task, TaskId, Team,
 };
 /// The Agent CLIs `ListAvailableAgents` finds on the Server's PATH.
 pub type AgentInstallations = Vec<AgentInstallation>;
@@ -281,31 +285,29 @@ pub mod kind {
     pub const TASK_FILE_FAILED: &str = "task_file_failed";
     pub const WORKTREE_NOT_REMOVABLE: &str = "worktree_not_removable";
 
-    // What starting an Agent fails with, a Task's Start or a Team's (ADR 0068, ADR 0082).
+    // What starting an Agent fails with, a Task's Start among them (ADR 0068).
     pub const AGENT_UNAVAILABLE: &str = "agent_unavailable";
     /// The task file's path holds a character an npm `.cmd` shim refuses.
     pub const UNSUPPORTED_PATH: &str = "unsupported_path";
     pub const SHELL_NOT_READY: &str = "shell_not_ready";
     pub const AGENT_START_FAILED: &str = "agent_start_failed";
 
-    // A Team's (ADR 0082), which the CLI documents as `.error.code`.
+    // A Team's (ADR 0082) and its group chat's (ADR 0120), which the CLI documents as `.error.code`.
     pub const TEAM_NOT_FOUND: &str = "team_not_found";
     /// A field breaks its rule; the message names it.
     pub const INVALID_TEAM: &str = "invalid_team";
     pub const NAME_TAKEN: &str = "name_taken";
-    /// The request names no run and the caller's Workspace has none.
-    pub const NO_TEAM_RUN: &str = "no_team_run";
-    pub const TEAM_RUN_ENDED: &str = "team_run_ended";
-    /// The Workspace already has a Team run going, or one starting.
-    pub const TEAM_RUN_GOING: &str = "team_run_going";
-    /// Only the Leader, or someone who is no Member, may do this.
-    pub const NOT_ALLOWED: &str = "not_allowed";
     pub const ROLE_NOT_FOUND: &str = "role_not_found";
     pub const MEMBER_NOT_FOUND: &str = "member_not_found";
-    /// `max_members` Members are running already.
+    /// It has `max_members` Members already.
     pub const TEAM_FULL: &str = "team_full";
     pub const INVALID_MESSAGE: &str = "invalid_message";
-    pub const BRIEF_FAILED: &str = "brief_failed";
+    /// A group chat's (ADR 0120): the one named is not there, or none is the caller's.
+    pub const GROUP_NOT_FOUND: &str = "group_not_found";
+    /// The caller's Workspace has more than one, which the detail `groups` lists.
+    pub const GROUP_REQUIRED: &str = "group_required";
+    /// The Leader stays, and a Member's Pane does only what a Member's can.
+    pub const NOT_ALLOWED: &str = "not_allowed";
 
     // An Agent's (ADR 0035), which the CLI prints as `.error.code`.
     /// The Server is stopping; a 0.3.3 Client also heard it for a request naming another
@@ -381,8 +383,6 @@ enum Form {
     Call(u64),
     /// A 0.3.3 Client's flat member, answered with its own reply, compat(0.3.3).
     Legacy(compat::Legacy),
-    /// A 0.3.3 Client's watch, each update its own message and no end, compat(0.3.3).
-    LegacyWatch(compat::LegacyWatch),
 }
 
 /// The one answer a Call is owed, before its type is known: [`Respond`] is the typed
@@ -409,17 +409,10 @@ impl Responder {
         }
     }
 
-    pub(crate) fn legacy_watch(watch: compat::LegacyWatch, sink: Arc<dyn ReplySink>) -> Self {
-        Self {
-            form: Some(Form::LegacyWatch(watch)),
-            sink,
-        }
-    }
-
     fn finish(&mut self, outcome: Result<Response, Failure>) -> bool {
         let message = match self.form.take() {
             None | Some(Form::Call(0)) if outcome.is_ok() => return false,
-            None | Some(Form::LegacyWatch(_)) => return false,
+            None => return false,
             Some(Form::Call(id)) => ServerMessage::Reply(Reply::last(
                 id,
                 outcome.and_then(|response| encoded(&response)),
@@ -446,7 +439,7 @@ impl Responder {
 impl Drop for Responder {
     fn drop(&mut self) {
         let owed = match &self.form {
-            None | Some(Form::Call(0) | Form::LegacyWatch(_)) => false,
+            None | Some(Form::Call(0)) => false,
             Some(Form::Call(_) | Form::Legacy(_)) => true,
         };
         if owed {
@@ -535,9 +528,7 @@ impl<T> Watch<T> {
         if !self.is_open() {
             return false;
         }
-        let response = (self.wrap)(update);
-        // Measured as a Call's payload, so a 0.3.3 peer is refused alike.
-        let payload = match encoded(&response) {
+        let payload = match encoded(&(self.wrap)(update)) {
             Ok(payload) => payload,
             Err(failure) => return self.responder.finish(Err(failure)),
         };
@@ -547,10 +538,6 @@ impl<T> Watch<T> {
                 outcome: Ok(payload),
                 more: true,
             }),
-            Some(Form::LegacyWatch(watch)) => match compat::watch_update(watch, response) {
-                Some(message) => message,
-                None => return false,
-            },
             _ => return false,
         };
         match written {
@@ -564,7 +551,7 @@ impl<T> Watch<T> {
         self.responder.form.is_some()
     }
 
-    /// The Call id a `Cancel` names it by; `None` for a 0.3.3 Client's, which has none.
+    /// The Call id a `Cancel` names it by.
     pub fn id(&self) -> Option<u64> {
         match self.responder.form {
             Some(Form::Call(id)) => Some(id),

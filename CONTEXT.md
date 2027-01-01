@@ -66,7 +66,7 @@ A Client's request by method, one of a domain's protobuf services, which the Ser
 _Avoid_: RPC, command, request message
 
 **Watch**:
-A Call whose method returns a stream: the Server answers with the whole of what it watches, then each change, until its final answer, a Failure or the end of the Client's cancel (ADR 0104). It ends silently with its connection, and the Client opens each again after every Bootstrap. A Workspace's Team log and the Tasks are watched. An engineering term: the interface never says it.
+A Call whose method returns a stream: the Server answers with the whole of what it watches, then each change, until its final answer, a Failure or the end of the Client's cancel (ADR 0104). It ends silently with its connection, and the Client opens each again after every Bootstrap. A Chat, a group chat and the Tasks are watched. An engineering term: the interface never says it.
 _Avoid_: subscription (the Session's events), stream (ADR 0061's Stream)
 
 **Failure**:
@@ -131,7 +131,7 @@ A Workspace's view, optionally named by the user: a layout that owns an arrangem
 `Alt+1` through `Alt+9` (`Cmd+1` through `Cmd+9` on macOS) activate the corresponding displayed Tab number in the current Workspace, unless `[client.keybindings]` gives `go-to-tab-1` through `go-to-tab-9` other keys (ADR 0063). A missing number does nothing, and 9 means the ninth Tab, not the last. These GUI shortcuts are consumed before terminal input and do not switch Tabs while a modal dialog is open.
 
 **Pane**:
-A layout leaf within a Tab: a terminal, a Chat (ADR 0115), or a viewer, the Diff Pane, the Preview Pane or Git Graph (ADR 0078). A terminal Pane may show a shell or an Agent running inside that shell, and programs in it can draw images through the kitty graphics protocol (ADR 0065). Every Pane splits, zooms, moves and takes focus as a terminal does; splitting a viewer starts a terminal in the Workspace's Root Directory, splitting a Chat one in the Chat's directory. A Workspace has at most one viewer Pane of each kind: showing another file retargets it in place, and a viewer not yet open opens in a Tab of its own. A Pane of a kind a newer Condr added shows as an Unsupported Pane. The person may name a Pane, from its Agent's row or with `condr pane rename`; the name is Session state, stands wherever the Pane's title would, and ends with the Pane (ADR 0118).
+A layout leaf within a Tab: a terminal, a Chat (ADR 0115), a group chat, which holds a Chat for each Member (ADR 0120), or a viewer, the Diff Pane, the Preview Pane or Git Graph (ADR 0078). A terminal Pane may show a shell or an Agent running inside that shell, and programs in it can draw images through the kitty graphics protocol (ADR 0065). Every Pane splits, zooms, moves and takes focus as a terminal does; splitting a viewer starts a terminal in the Workspace's Root Directory, splitting a Chat one in the Chat's directory. A Workspace has at most one viewer Pane of each kind: showing another file retargets it in place, and a viewer not yet open opens in a Tab of its own. A Pane of a kind a newer Condr added shows as an Unsupported Pane. The person may name a Pane, from its Agent's row or with `condr pane rename`; the name is Session state, stands wherever the Pane's title would, and ends with the Pane (ADR 0118).
 _Avoid_: Agent
 
 **Diff Pane**:
@@ -256,30 +256,27 @@ Ending a Task, finished or dropped, which can be undone with Restore (ADR 0068).
 _Avoid_: Close (which ends a Workspace's terminals), Done and 完成 (an Agent's state)
 
 **Team**:
-A named set of Roles kept on a Device's Server, exactly one of them the Leader, and how many Members a run may have at once (ADR 0082). It defines Roles, not head counts: the Leader brings in as many Members of each Role as the work needs. It is kept and edited on the Experts page or with `condr team set`, and started there with Start or with `condr team start`.
+A named set of Roles kept on a Device's Server, exactly one of them the Leader, and how many Members a group chat may have (ADR 0082). It is kept and edited on the Experts page or with `condr team set`, and started as a group chat.
 _Avoid_: crew, squad, preset, and "team" for several people sharing a Server
 
 **Role**:
-What a Member of a Team can be: a name, a fully supported Agent, a description the Leader reads to decide when to bring one in, and a prompt its Members read (ADR 0082).
+What a Member of a Team can be: a name, an Agent that has a Chat, the model, effort and permission mode its Chat starts with, a description the other Members read, and a prompt its own Members read (ADR 0082, ADR 0120).
 
-**Leader**:
-The one Role a Team run starts with, and the Member of it, named `leader` in every run; only it, or someone who is no Member, brings Members in or out and stops the run (ADR 0082).
-
-**Team run**:
-A Team at work in one Workspace: a copy of the Team taken when it started, its Members, the messages waiting for each, and its Team log (ADR 0082). A Workspace has at most one going; its Members are the run's own records, never fields of a Pane.
-_Avoid_: instance, session (a Session is the Server's)
+**Group chat**:
+A Team at work in one Workspace: a Pane that holds its Members' Chats and what was said between them and the person, with a copy of the Team as it was at the start (ADR 0120). A Workspace may have any number. It has no end but the closing of its Pane, which deletes what was said in it.
+_Avoid_: Team run, room, channel
 
 **Member**:
-One Agent's place in a Team run: a name such as `dev-2`, a Role and a Pane (ADR 0082). A Member is its Pane, so an Agent started again there is the same Member. Messages to it wait until its Agent is at its prompt, then are typed in as one prompt.
+One Agent's place in a group chat: a name such as `dev` or `dev-2`, a Role and a Chat of its own, whose Pane is the group chat's and not the Tab's (ADR 0120). The person is none, nor is an Agent that writes in it from outside.
+
+**Leader**:
+The one Role, and its Member, that a message naming nobody goes to (ADR 0120). Everything else any Member or person can do as well.
 
 **Requester**:
-The Pane a Team run was started from, when it was started in one: named in the Briefs, sent to as `requester`, and no Member (ADR 0082). A run started from outside any Pane, the Experts page's Start among them, has none: the user, the sender `user`, talks to the Leader in its Pane.
+The Pane whose Agent opened a group chat, if one did: it is sent what is answered to it, and is no Member (ADR 0120).
 
-**Brief**:
-The file a Member's Agent reads first: the Task its Workspace holds, the Team, the Leader and the requester, its assignment and its Role's prompt; the Leader's also lists the Roles and the commands (ADR 0082).
-
-**Team log**:
-Every message of a Team run with who it reached, and its Members joining and leaving; also the viewer Pane that shows it beside the Leader (ADR 0082).
+**Wake**:
+To give a Member a message, which begins a Turn in its Chat (ADR 0120). Whom a message does not name is not woken, and is given what was said with the next message it is.
 
 **Experts**:
 The page under the Tasks row in the main window's sidebar where a Device's Teams are kept and started (ADR 0082): their cards above the templates, a Team read-only with Start, and its form.
@@ -332,6 +329,8 @@ Condr's interface, on the desktop and the phone, keeps its own concepts in Engli
 | Client | 客户端 | 用戶端 | クライアント |
 | Agent Conversation | Agent 会话 | Agent 對話 | Agentの会話 |
 | Chat | 对话 | 聊天 | チャット |
+| Group chat | 群聊 | 群組聊天 | グループチャット |
+| Member | 成员 | 成員 | メンバー |
 | Turn | 一轮 | 一輪 | ターン |
 | Permission request, Allow, Deny | 权限请求、允许、拒绝 | 權限請求、允許、拒絕 | 許可リクエスト、許可、拒否 |
 | Plan review | 计划确认 | 計畫確認 | プランの確認 |

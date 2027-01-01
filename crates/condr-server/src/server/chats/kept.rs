@@ -9,6 +9,7 @@ use condr_core::chat::{
     RequestOutcome, RequestState, TodoItem, TodoStatus, ToolDiff, Turn, TurnId, TurnOutcome,
     UserMessage, plain_text, summary_line,
 };
+use condr_core::group::said_in;
 
 pub(super) struct Kept {
     pub conversation: Conversation,
@@ -154,7 +155,7 @@ impl Kept {
             at: None,
             ended_at: None,
             status: EntryStatus::Completed,
-            summary: summary_line(&plain_text(&parts)),
+            summary: summary_line(&said_in(&plain_text(&parts))),
             cut: None,
             content: EntryContent::User(UserMessage {
                 id: Some(message.id),

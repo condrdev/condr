@@ -25,13 +25,6 @@ pub(super) fn temporary_task_files(socket_path: &Path) -> PathBuf {
         .join(format!("{}-tasks", server_log_stem(socket_path)))
 }
 
-/// Where a Server with no data directory writes its Team runs' Briefs and long messages.
-pub(super) fn temporary_team_files(socket_path: &Path) -> PathBuf {
-    condr_core::runtime_directory()
-        .unwrap_or_else(std::env::temp_dir)
-        .join(format!("{}-team-runs", server_log_stem(socket_path)))
-}
-
 /// Where a Server with no data directory keeps the images of its Chats' messages.
 pub(super) fn temporary_chat_images(socket_path: &Path) -> PathBuf {
     condr_core::runtime_directory()

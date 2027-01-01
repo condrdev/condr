@@ -176,6 +176,7 @@ impl Chat {
     /// The Agent is where `replaces` says: what came after leaves the Chat.
     pub(super) fn go_back(&mut self, replaces: &Replaces) {
         self.at_place_of = None;
+        self.conversations.0 += 1;
         let epoch = self.next_epoch();
         let next = replaces
             .until

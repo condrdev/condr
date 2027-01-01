@@ -37,6 +37,8 @@ macro_rules! call {
 
 #[path = "chats/back.rs"]
 mod back;
+#[path = "chats/groups.rs"]
+mod groups;
 #[path = "chats/handover.rs"]
 mod handover;
 

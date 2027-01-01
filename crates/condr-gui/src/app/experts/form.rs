@@ -3,12 +3,14 @@
 
 use super::super::{Continuation, shared};
 use super::*;
+use crate::widgets::agent_menu::agent_menu;
 use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
 use condr_core::{
     DEFAULT_TEAM_MEMBERS, MAX_ROLE_PROMPT_BYTES, MAX_TEAM_DESCRIPTION_BYTES, MAX_TEAM_MEMBERS,
-    MAX_TEAM_NAME_BYTES, MAX_TEAM_ROLES, Role, Team, TeamId, can_join_team, valid_role_name,
+    MAX_TEAM_NAME_BYTES, MAX_TEAM_ROLES, Role, RoleSettings, Team, TeamId, valid_role_name,
 };
 use gpui_kit::component::input::{NumberInput, Textarea, TextareaState};
+use gpui_kit::component::slider::SliderState;
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -29,6 +31,9 @@ pub(in crate::app) struct RoleForm {
     pub(in crate::app) description: Entity<InputState>,
     pub(in crate::app) prompt: Entity<TextareaState>,
     pub(in crate::app) leader: bool,
+    pub(in crate::app) settings: RoleSettings,
+    /// The effort in the model's menu, while that is open.
+    pub(super) effort: Option<WeakEntity<SliderState>>,
 }
 
 pub(in crate::app) struct TeamForm {
@@ -47,18 +52,13 @@ pub(in crate::app) struct TeamForm {
     pub(in crate::app) error: Option<(TeamField, String)>,
 }
 
-/// The Agent a new Role starts with: the first the Agent menu offers that the Device
-/// has installed, else the menu's first while the Device has not said.
-pub(in crate::app) fn first_agent(available: Option<&[AgentKind]>) -> AgentKind {
-    let offered = || {
-        AgentKind::ALL
-            .into_iter()
-            .filter(|agent| can_join_team(*agent))
-    };
-    offered()
-        .find(|agent| available.is_some_and(|kinds| kinds.contains(agent)))
-        .or_else(|| offered().next())
-        .unwrap_or(AgentKind::Claude)
+/// The Agent a new Role starts with: the first the Agent menu offers that can be chosen, or
+/// Claude Code where none can.
+pub(in crate::app) fn first_agent(connection: Option<&ServerConnection>) -> AgentKind {
+    let agents = connection.map(|connection| connection.agents.with_a_chat());
+    let mut agents = agents.into_iter().flatten();
+    let first = agents.find(|(_, installed)| *installed);
+    first.map_or(AgentKind::Claude, |(agent, _)| agent)
 }
 
 /// The Team a blank form starts from: one Leader Role on `agent`.
@@ -74,8 +74,14 @@ pub(in crate::app) fn blank(agent: AgentKind) -> Team {
             description: String::new(),
             prompt: String::new(),
             leader: true,
+            settings: RoleSettings::default(),
         }],
     }
+}
+
+/// Why no Role can have `agent`.
+fn no_chat(agent: AgentKind) -> String {
+    t!("experts.role.no_chat", agent = agent.label()).into()
 }
 
 fn text(input: &Entity<InputState>, cx: &App) -> String {
@@ -106,6 +112,8 @@ impl RoleForm {
                 prompt
             }),
             leader: role.leader,
+            settings: role.settings.clone(),
+            effort: None,
         }
     }
 
@@ -116,6 +124,7 @@ impl RoleForm {
             description: text(&self.description, cx).trim().to_owned(),
             prompt: self.prompt.read(cx).value().to_string(),
             leader: self.leader,
+            settings: self.settings.clone(),
         }
     }
 }
@@ -200,11 +209,14 @@ impl TeamForm {
         if team.name.is_empty() || team.name.len() > MAX_TEAM_NAME_BYTES {
             return Some((TeamField::Name, t!("experts.form.name_required").into()));
         }
-        if !(1..=MAX_TEAM_MEMBERS).contains(&team.max_members) {
-            return Some((
-                TeamField::MaxMembers,
-                t!("experts.form.max_members_range", max = MAX_TEAM_MEMBERS).into(),
-            ));
+        let least = team.roles.len() as u32;
+        if !(least..=MAX_TEAM_MEMBERS).contains(&team.max_members) {
+            let range = t!(
+                "experts.form.max_members_range",
+                min = least,
+                max = MAX_TEAM_MEMBERS
+            );
+            return Some((TeamField::MaxMembers, range.into()));
         }
         if team.description.len() > MAX_TEAM_DESCRIPTION_BYTES {
             return Some((TeamField::Form, t!("experts.form.too_long").into()));
@@ -224,6 +236,9 @@ impl TeamForm {
                     TeamField::Role(index),
                     t!("experts.role.name_taken", name = role.name).into(),
                 ));
+            }
+            if !can_join_team(role.agent) {
+                return Some((TeamField::Role(index), no_chat(role.agent)));
             }
             if role.description.len() > MAX_TEAM_DESCRIPTION_BYTES
                 || role.prompt.len() > MAX_ROLE_PROMPT_BYTES
@@ -460,21 +475,20 @@ impl Condr {
         if form.roles.len() >= MAX_TEAM_ROLES {
             return;
         }
-        let agent = first_agent(
-            self.connection(form.key)
-                .and_then(|connection| connection.agents.available.as_deref()),
-        );
+        let agent = first_agent(self.connection(form.key));
         let role = Role {
             name: String::new(),
             agent,
             description: String::new(),
             prompt: String::new(),
             leader: false,
+            settings: RoleSettings::default(),
         };
         let role = RoleForm::new(&role, window, cx);
         if let Some(form) = &mut self.experts.form {
             form.roles.push(role);
         }
+        self.ask_role_offers();
         cx.notify();
     }
 
@@ -502,14 +516,15 @@ impl Condr {
     ) -> AnyElement {
         let label =
             |text: Cow<'static, str>| div().text_sm().font_semibold().child(text.into_owned());
-        let available = connection.agents.available.as_deref();
+        let agents = connection.agents.with_a_chat();
         let roles = (0..form.roles.len())
-            .map(|index| self.render_role_form(form, index, available, cx))
+            .map(|index| self.render_role_form(form, index, &agents, cx))
             .collect::<Vec<_>>();
         let field_error = |field| crate::widgets::dialogs::field_error(form.error_for(field), cx);
         let (add_owner, cancel_owner, save_owner) =
             (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
-        let can_save = !form.saving && (form.id.is_none() || form.changed(cx));
+        let fit = form.roles.iter().all(|role| can_join_team(role.agent));
+        let can_save = fit && !form.saving && (form.id.is_none() || form.changed(cx));
         let fields = v_flex()
             .debug_selector(|| "team-form".into())
             .w_full()
@@ -617,7 +632,7 @@ impl Condr {
         &self,
         form: &TeamForm,
         index: usize,
-        available: Option<&[AgentKind]>,
+        agents: &[(AgentKind, bool)],
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let role = &form.roles[index];
@@ -625,41 +640,26 @@ impl Condr {
         let count = form.roles.len();
         let muted = cx.theme().muted_foreground;
         let chosen = role.agent;
-        let agents: Vec<(AgentKind, bool)> = AgentKind::ALL
-            .into_iter()
-            .filter(|agent| can_join_team(*agent))
-            .map(|agent| (agent, available.is_none_or(|kinds| kinds.contains(&agent))))
-            .collect();
-        let agent_owner = owner.clone();
+        let agents = agents.to_vec();
+        let (key, agent_owner, asking) = (form.key, owner.clone(), owner.clone());
         let agent = Button::new(("team-role-agent", index))
             .debug_selector(move || format!("team-role-agent-{index}"))
             .outline()
             .icon(crate::widgets::icons::agent_mark(chosen, muted))
             .label(chosen.label())
             .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                agents.iter().fold(menu, |menu, (agent, installed)| {
-                    let (owner, agent) = (agent_owner.clone(), *agent);
-                    let label = if *installed {
-                        agent.label().to_owned()
-                    } else {
-                        t!("experts.role.not_installed", agent = agent.label()).into_owned()
-                    };
-                    menu.item(
-                        PopupMenuItem::new(label)
-                            .icon(crate::widgets::icons::agent_mark(agent, muted))
-                            .checked(agent == chosen)
-                            .on_click(move |_, _, cx| {
-                                let _ = owner.update(cx, |this, cx| {
-                                    this.edit_team_role(
-                                        index,
-                                        |roles| roles[index].agent = agent,
-                                        cx,
-                                    )
-                                });
-                            }),
-                    )
-                })
+            .dropdown_menu(move |menu, window, cx| {
+                let owner = agent_owner.clone();
+                let choose = move |agent: AgentKind, cx: &mut App| {
+                    let _ = owner.update(cx, |this, cx| this.set_role_agent(index, agent, cx));
+                };
+                agent_menu(menu, &agents, chosen, choose, window, cx)
+            })
+            // One installed meanwhile is there to choose.
+            .on_open_change(move |open, _, cx| {
+                if *open {
+                    let _ = asking.update(cx, |this, _| this.ask_chat_agents(key));
+                }
             });
         let leader = role.leader;
         let more = Button::new(("team-role-more", index))
@@ -711,6 +711,7 @@ impl Condr {
                         }),
                 )
             });
+        let settings = self.render_role_settings(form, index, cx);
         let sublabel =
             |text: Cow<'static, str>| div().text_xs().text_color(muted).child(text.into_owned());
         v_flex()
@@ -738,9 +739,11 @@ impl Condr {
                     .child(more),
             )
             .children(crate::widgets::dialogs::field_error(
-                form.error_for(TeamField::Role(index)),
+                form.error_for(TeamField::Role(index))
+                    .or_else(|| (!can_join_team(chosen)).then(|| no_chat(chosen))),
                 cx,
             ))
+            .children(settings)
             .child(
                 v_flex()
                     .gap_1()

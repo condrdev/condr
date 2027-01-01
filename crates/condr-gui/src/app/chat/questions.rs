@@ -187,9 +187,13 @@ fn answers(
 }
 
 impl ChatView {
-    /// Has the form of the first question that waits, once it is here whole, and hands the
-    /// keyboard over as the form comes and goes.
-    pub(super) fn sync_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Has the form of the first question that waits, once it is here whole. Once that is
+    /// another or none, says whether the keyboard was in the one before.
+    pub(super) fn renew_questions(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
         let id = self.model.state().requests.iter().find(|id| {
             self.model
                 .entry(id)
@@ -197,7 +201,7 @@ impl ChatView {
                 .is_some_and(|request| matches!(request.kind, RequestKind::Question { .. }))
         });
         if self.questions.as_ref().map(|form| &form.request) == id {
-            return;
+            return None;
         }
         let id = id.cloned();
         let answered = self.questions.take().is_some_and(|form| {
@@ -206,8 +210,6 @@ impl ChatView {
                 .focus_handle()
                 .contains_focused(window, cx)
         });
-        let input = self.composer.input.focus_handle(cx);
-        let writing = input.is_focused(window);
         if let Some(id) = id {
             match self.request(&id) {
                 Some(Ok(RequestContent {
@@ -226,6 +228,16 @@ impl ChatView {
                 }
             }
         }
+        Some(answered)
+    }
+
+    /// Hands the keyboard over as the form comes and goes.
+    pub(super) fn sync_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.composer.input.focus_handle(cx);
+        let writing = input.is_focused(window);
+        let Some(answered) = self.renew_questions(window, cx) else {
+            return;
+        };
         let focus = match &self.questions {
             // Whoever is in the middle of a message must not answer with its next letter.
             Some(_) if writing && !self.composer.is_empty(cx) => self.focus_handle.clone(),

@@ -20,6 +20,7 @@ const LAYERS: &[&str] = &[
     "chat",
     "task",
     "team",
+    "group",
     "terminal",
     "protocol",
     "paths",

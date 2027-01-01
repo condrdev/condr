@@ -28,13 +28,13 @@ const MAX_ITEMS: usize = 100_000;
 macro_rules! wire_enum {
     ($encode:ident, $decode:ident, $domain:ty, $wire:ident, else $fallback:ident,
      $($variant:ident),+ $(,)?) => {
-        fn $encode(value: $domain) -> i32 {
+        pub(super) fn $encode(value: $domain) -> i32 {
             (match value {
                 $(<$domain>::$variant => super::$wire::$variant,)+
             }) as i32
         }
 
-        fn $decode(raw: i32) -> WireResult<$domain> {
+        pub(super) fn $decode(raw: i32) -> WireResult<$domain> {
             Ok(match enum_or(raw, stringify!($wire), super::$wire::$fallback)? {
                 super::$wire::Unspecified => unreachable!("enum_or rejects 0"),
                 $(super::$wire::$variant => <$domain>::$variant,)+
@@ -76,7 +76,7 @@ wire_enum!(encode_handover_step, decode_handover_step, domain::HandoverProgress,
     else Starting,
     Ending, Waiting, Starting, Done);
 
-fn message_id(bytes: Vec<u8>) -> WireResult<MessageId> {
+pub(super) fn message_id(bytes: Vec<u8>) -> WireResult<MessageId> {
     <[u8; 16]>::try_from(bytes.as_slice())
         .map(MessageId::from_bytes)
         .map_err(|_| malformed("a message id is not 16 bytes"))
@@ -101,7 +101,7 @@ fn known<T, U>(
 }
 
 /// Every one of `items`, or the whole message is unknown.
-fn every<T, U>(
+pub(super) fn every<T, U>(
     items: Vec<T>,
     what: &str,
     decode: impl Fn(T) -> WireResult<U>,
@@ -110,7 +110,7 @@ fn every<T, U>(
     items.into_iter().map(decode).collect()
 }
 
-fn encode_sender(sender: &Sender) -> ChatSender {
+pub(super) fn encode_sender(sender: &Sender) -> ChatSender {
     ChatSender {
         kind: encode_sender_kind(sender.kind),
         name: sender.name.clone(),
@@ -118,7 +118,7 @@ fn encode_sender(sender: &Sender) -> ChatSender {
     }
 }
 
-fn decode_sender(sender: ChatSender) -> WireResult<Sender> {
+pub(super) fn decode_sender(sender: ChatSender) -> WireResult<Sender> {
     Ok(Sender {
         kind: decode_sender_kind(sender.kind)?,
         name: sender.name,
@@ -147,7 +147,7 @@ fn decode_image(image: super::ChatImage) -> WireResult<ChatImage> {
     })
 }
 
-fn encode_part(part: &MessagePart) -> ChatMessagePart {
+pub(super) fn encode_part(part: &MessagePart) -> ChatMessagePart {
     use chat_message_part::Part;
     ChatMessagePart {
         part: Some(match part {
@@ -162,7 +162,7 @@ fn encode_part(part: &MessagePart) -> ChatMessagePart {
     }
 }
 
-fn decode_part(part: ChatMessagePart) -> WireResult<MessagePart> {
+pub(super) fn decode_part(part: ChatMessagePart) -> WireResult<MessagePart> {
     use chat_message_part::Part;
     Ok(match member(part.part)? {
         Part::Text(text) => MessagePart::Text(text),
@@ -779,29 +779,11 @@ fn decode_entries(entries: Vec<ChatEntry>) -> WireResult<Vec<Entry>> {
     every(entries, "Entries", decode_entry)
 }
 
-fn caller(pane: Option<u64>, origin: i32) -> WireResult<Caller> {
+pub(super) fn caller(pane: Option<u64>, origin: i32) -> WireResult<Caller> {
     Ok(Caller {
         pane: pane.map(PaneId::from_u64),
         origin: decode_origin(origin)?,
     })
-}
-
-/// A payload whose conversions are two expressions.
-macro_rules! payload {
-    ($domain:ty => $wire:ty, |$value:ident| $encode:expr, |$from:ident| $decode:expr $(,)?) => {
-        impl CallPayload for $domain {
-            type Wire = $wire;
-
-            fn to_wire(&self) -> Result<$wire, String> {
-                let $value = self;
-                Ok($encode)
-            }
-
-            fn from_wire($from: $wire) -> WireResult<Self> {
-                Ok($decode)
-            }
-        }
-    };
 }
 
 payload!(ChatUpdate => super::ChatUpdate,
@@ -1371,6 +1353,17 @@ payload!(domain::ChatFileQuery => ChatFileQuery,
         query: query.query,
     },
 );
+
+payload!(domain::ChatOfferQuery => ChatOfferQuery,
+    |query| ChatOfferQuery {
+        agent: super::AgentKind::from(query.agent) as i32,
+    },
+    |query| Self {
+        agent: agent_kind(query.agent)?,
+    },
+);
+
+payload!(ChatOffer => super::ChatOffer, |offer| encode_offer(offer), |offer| decode_offer(offer)?);
 
 payload!(domain::ChatFiles => ChatFiles,
     |files| ChatFiles {

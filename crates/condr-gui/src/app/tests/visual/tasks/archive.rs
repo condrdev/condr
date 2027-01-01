@@ -1,6 +1,7 @@
 //! Archiving a started Task and what happens to its Workspace.
 
 use super::*;
+use crate::app::worker::Worker;
 
 #[test]
 fn archiving_a_started_task_closes_a_workspace_its_start_made_and_keeps_a_borrowed_one() {
@@ -109,7 +110,10 @@ fn archiving_a_started_task_closes_a_workspace_its_start_made_and_keeps_a_borrow
     assert_eq!(facts.agents, 1);
     assert_eq!(
         facts.busy,
-        Some((AgentKind::Codex, condr_core::AgentDisplayState::Blocked))
+        Some((
+            Worker::Agent(AgentKind::Codex),
+            condr_core::AgentDisplayState::Blocked
+        ))
     );
     let archived = |sent: &std::sync::mpsc::Receiver<ClientMessage>| {
         sent.try_iter().find_map(|message| match message {

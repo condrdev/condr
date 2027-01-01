@@ -8,6 +8,7 @@ mod clipboard_image;
 mod clones;
 mod config;
 mod files;
+mod groups;
 mod images;
 mod launch;
 mod layout;
@@ -35,6 +36,8 @@ mod worktrees;
 
 #[cfg(feature = "store")]
 pub(crate) use chats::stored as stored_chats;
+#[cfg(feature = "store")]
+pub(crate) use groups::StoredGroup;
 
 use crate::client_writer::{ClientWriteItem, ClientWriter, ReliableSendError};
 use crate::endpoint::EndpointListener;
@@ -77,10 +80,7 @@ use config::{
 #[cfg(test)]
 use files::files_mutated;
 use layout::*;
-use local::{
-    default_data_directory, runtime_epoch, temporary_chat_images, temporary_task_files,
-    temporary_team_files,
-};
+use local::{default_data_directory, runtime_epoch, temporary_chat_images, temporary_task_files};
 use recovery::{observe_terminal_cwds, shutdown_cwd};
 use relative_path::RelativePathBuf;
 use request::*;
@@ -640,11 +640,10 @@ struct RuntimeState {
     tasks: Option<tasks::Tasks>,
     /// The connections that said `tasks` in `Hello`, which alone receive Tasks (ADR 0068).
     task_clients: std::collections::HashSet<u64>,
-    /// The Device's Teams and their runs (ADR 0082); `None` on a Server built without the
-    /// store.
+    /// The Device's Teams (ADR 0082); `None` on a Server built without the store.
     teams: Option<teams::Teams>,
-    /// Each connection's Team log watches, by Workspace (ADR 0082, ADR 0104).
-    team_log_watches: std::collections::HashMap<u64, Vec<teams::TeamLogWatch>>,
+    /// The Teams at work (ADR 0120).
+    groups: groups::Groups,
     /// Each connection's Tasks watches (ADR 0068, ADR 0104).
     task_watches: std::collections::HashMap<
         u64,
@@ -831,7 +830,7 @@ impl RuntimeState {
             None,
         );
         state.tasks = Some(tasks::Tasks::in_memory(temporary_task_files(socket_path)));
-        state.teams = Some(teams::Teams::in_memory(temporary_team_files(socket_path)));
+        state.teams = Some(teams::Teams::default());
         state
     }
 
@@ -878,7 +877,7 @@ impl RuntimeState {
             tasks: None,
             task_clients: std::collections::HashSet::new(),
             teams: None,
-            team_log_watches: std::collections::HashMap::new(),
+            groups: groups::Groups::default(),
             task_watches: std::collections::HashMap::new(),
             terminal_colors: None,
             shell_integration_dir: None,

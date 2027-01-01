@@ -16,9 +16,7 @@ use super::session::MAX_LOG_REFS;
 use super::task::{
     decode_task, decode_task_reply, decode_tasks, encode_task, encode_task_reply, encode_tasks,
 };
-use super::team::{
-    decode_team_log_update, decode_team_reply, encode_team_log_update, encode_team_reply,
-};
+use super::team::{decode_team_reply, encode_team_reply};
 use super::terminal::{
     decode_image_format, decode_terminal_colors, encode_image_format, encode_terminal_colors,
 };
@@ -36,7 +34,7 @@ use crate::session::MAX_SNAPSHOT_PANES;
 use crate::{
     CommitDetails, DirectoryListing, FileContent, FileDiff, GitLog, OldFile, PaneId,
     SessionSnapshot, TabId, TerminalCommand, TerminalProgress, TerminalProgressState, TerminalView,
-    TerminalViewFrame, WorkspaceId,
+    TerminalViewFrame,
 };
 
 fn encode_epoch(epoch: RuntimeEpoch) -> super::RuntimeEpoch {
@@ -385,11 +383,6 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 request_id: *request_id,
                 command: Some(command.try_into()?),
             }),
-            ClientMessage::WatchTeamLog { workspaces } => {
-                Message::WatchTeamLog(super::WatchTeamLog {
-                    workspaces: workspaces.iter().map(|id| id.as_u64()).collect(),
-                })
-            }
             ClientMessage::Call(call) => Message::Call(encode_call(call)?),
             ClientMessage::Cancel { id } => Message::Cancel(super::Cancel { id: *id }),
             ClientMessage::UnknownCall { .. } | ClientMessage::Unknown => {
@@ -526,20 +519,6 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 request_id: request.request_id,
                 command: required(request.command, "team command")?.try_into()?,
             },
-            Message::WatchTeamLog(watch) => {
-                bounded(
-                    watch.workspaces.len(),
-                    MAX_SNAPSHOT_PANES,
-                    "watched Workspaces",
-                )?;
-                ClientMessage::WatchTeamLog {
-                    workspaces: watch
-                        .workspaces
-                        .into_iter()
-                        .map(WorkspaceId::from_u64)
-                        .collect(),
-                }
-            }
             Message::WatchTerminals(watch) => {
                 bounded(watch.panes.len(), MAX_SNAPSHOT_PANES, "watched Panes")?;
                 ClientMessage::WatchTerminals {
@@ -1182,7 +1161,6 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
             ServerMessage::Team { request_id, result } => {
                 Message::Team(encode_team_reply(*request_id, result)?)
             }
-            ServerMessage::TeamLog(update) => Message::TeamLog(encode_team_log_update(update)?),
             ServerMessage::TerminalClipboard { pane_id, text } => {
                 Message::TerminalClipboard(super::PaneText {
                     pane_id: pane_id.as_u64(),
@@ -1444,7 +1422,6 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             request_id: reply.request_id,
             result: decode_team_reply(reply)?,
         },
-        Message::TeamLog(update) => ServerMessage::TeamLog(decode_team_log_update(update)?),
         Message::TerminalClipboard(text) => ServerMessage::TerminalClipboard {
             pane_id: pane(text.pane_id),
             text: text.text,

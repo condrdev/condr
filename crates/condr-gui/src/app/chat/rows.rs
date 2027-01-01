@@ -224,7 +224,10 @@ fn push(
 }
 
 /// Where `new` differs from `old`: the range of `old` to replace, and with how many rows.
-pub(super) fn difference(old: &[Row], new: &[Row]) -> Option<(std::ops::Range<usize>, usize)> {
+pub(super) fn difference<R: PartialEq>(
+    old: &[R],
+    new: &[R],
+) -> Option<(std::ops::Range<usize>, usize)> {
     let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     if start == old.len() && start == new.len() {
         return None;

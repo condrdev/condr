@@ -16,12 +16,31 @@ mod generated {
 }
 pub(crate) use generated::*;
 
+/// A payload whose conversions are two expressions.
+macro_rules! payload {
+    ($domain:ty => $wire:ty, |$value:ident| $encode:expr, |$from:ident| $decode:expr $(,)?) => {
+        impl CallPayload for $domain {
+            type Wire = $wire;
+
+            fn to_wire(&self) -> Result<$wire, String> {
+                let $value = self;
+                Ok($encode)
+            }
+
+            fn from_wire($from: $wire) -> WireResult<Self> {
+                Ok($decode)
+            }
+        }
+    };
+}
+
 mod admin;
 mod agent;
 mod calls;
 mod chat;
 mod files;
 mod git;
+mod group;
 mod handshake;
 mod layout;
 mod messages;
@@ -38,10 +57,9 @@ pub use chat::{
     decode_chat_message, decode_chat_request, decode_chat_sender, encode_chat_message,
     encode_chat_request, encode_chat_sender,
 };
+pub use group::{decode_group_entry, decode_group_record, encode_group_entry, encode_group_record};
 pub(crate) use messages::decode_bootstrap_record;
-pub use team::{
-    decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,
-};
+pub use team::{decode_team_record, encode_team_record};
 
 /// Why a wire value did not become a domain value.
 #[derive(Clone, Debug, Eq, PartialEq)]

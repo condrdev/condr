@@ -363,7 +363,7 @@ const OTHER: AgentSpec = AgentSpec {
     skills: skill::SkillsFolder::Shared,
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentKind {
     Claude,
@@ -589,6 +589,18 @@ impl AgentAlert {
             _ => None,
         }
     }
+
+    /// As [`Self::between`], for a group chat (ADR 0120): it is finished once it answered the
+    /// person, which is Done, and not whenever it rests. Another of its Members may fail while
+    /// one has.
+    pub fn in_group(previous: Option<&AgentSnapshot>, next: &AgentSnapshot) -> Option<Self> {
+        use AgentState::{Error, Idle};
+        match (previous?.state, next.state) {
+            (_, Idle) => None,
+            (Error, Error) => (previous?.detail != next.detail).then_some(Self::Failed),
+            _ => Self::between(previous, next),
+        }
+    }
 }
 
 /// A native conversation to reopen in a fresh shell after a Server restart.
@@ -760,5 +772,16 @@ mod tests {
                 next.state
             );
         }
+        // A group chat's is for an answer to the person, and for each Member that fails.
+        let in_group = |was: AgentSnapshot, is| AgentAlert::in_group(Some(&was), &is);
+        assert_eq!(
+            in_group(agent(Working, None), agent(Done, None)),
+            Some(Finished)
+        );
+        assert_eq!(in_group(agent(Working, None), agent(Idle, None)), None);
+        assert_eq!(in_group(agent(Blocked, None), agent(Idle, None)), None);
+        let failed = |who| agent(Error, Some(who));
+        assert_eq!(in_group(failed("dev"), failed("test")), Some(Failed));
+        assert_eq!(in_group(failed("dev"), failed("dev")), None);
     }
 }

@@ -1,3 +1,4 @@
+use super::chat::group::{ClosedGroup, lost_with};
 use super::*;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use rust_i18n::t;
@@ -241,6 +242,8 @@ impl Condr {
             });
             return true;
         }
+        // A Member shows in its group chat.
+        let (member, pane_id) = (pane_id, self.group_around(key, pane_id));
         let Some((workspace_id, tab_id, server_focused, can_mutate)) =
             self.connection(key).and_then(|connection| {
                 let session = connection.session()?;
@@ -285,6 +288,9 @@ impl Condr {
             cx,
         );
         self.reclaim_terminal_sizing(key, pane_id, cx);
+        if member != pane_id {
+            self.show_member(key, member, window, cx);
+        }
         cx.notify();
         true
     }
@@ -699,11 +705,16 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let command = LayoutCommand::ClosePane { pane_id };
+        let team = self.connection(key);
+        let team = team.is_some_and(|connection| connection.model.team(pane_id).is_some());
         let prompt = if self.only_pane_of_workspace(key, pane_id) {
-            Some(close_workspace_prompt())
+            Some(self.close_workspace_prompt(key, &command, cx))
         } else {
-            self.agents_closed_by(key, &command)
-                .map(|(_, description)| (t!("navigation.close_agent.title"), description))
+            let prompt = self.workers_closed_by(key, &command, cx);
+            prompt.map(|(title, description)| match team {
+                true => (title, description),
+                false => (t!("navigation.close_agent.title"), description),
+            })
         };
         self.close_after(key, command, prompt, window, cx);
     }
@@ -808,9 +819,9 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let prompt = if closes_workspace {
-            Some(close_workspace_prompt())
+            Some(self.close_workspace_prompt(key, &command, cx))
         } else {
-            self.agents_closed_by(key, &command)
+            self.workers_closed_by(key, &command, cx)
         };
         self.close_after(key, command, prompt, window, cx);
     }
@@ -839,51 +850,95 @@ impl Condr {
         );
     }
 
-    /// The confirmation a Pane or Tab close needs because it would stop a running agent.
-    fn agents_closed_by(
+    /// The Panes `command` closes.
+    fn panes_closed_by(&self, key: ConnectionKey, command: &LayoutCommand) -> Vec<PaneId> {
+        let session = self.connection(key).and_then(ServerConnection::session);
+        let Some(session) = session else {
+            return Vec::new();
+        };
+        let tabs = match *command {
+            LayoutCommand::ClosePane { pane_id } => return vec![pane_id],
+            LayoutCommand::CloseTab { tab_id } => session.tab(tab_id).into_iter().collect(),
+            LayoutCommand::CloseWorkspace { workspace_id } => session
+                .workspace(workspace_id)
+                .map_or_else(Vec::new, |workspace| workspace.tabs().iter().collect()),
+            _ => Vec::new(),
+        };
+        let panes = tabs.into_iter().flat_map(|tab| tab.panes());
+        panes.map(|pane| pane.id()).collect()
+    }
+
+    /// The group chats `command` closes that are not to go unasked.
+    fn groups_closed_by(
         &self,
         key: ConnectionKey,
         command: &LayoutCommand,
+        cx: &App,
+    ) -> Vec<ClosedGroup> {
+        let panes = self.panes_closed_by(key, command).into_iter();
+        panes
+            .filter_map(|pane| self.group_closed(key, pane, cx))
+            .collect()
+    }
+
+    /// The confirmation closing a whole Workspace needs, in which whatever runs ends.
+    fn close_workspace_prompt(
+        &self,
+        key: ConnectionKey,
+        command: &LayoutCommand,
+        cx: &App,
+    ) -> (Cow<'static, str>, String) {
+        let description = t!("navigation.close_workspace.description").into_owned();
+        let groups = self.groups_closed_by(key, command, cx);
+        let lines = std::iter::once(description).chain(lost_with(&groups));
+        (
+            t!("navigation.close_workspace.title"),
+            lines.collect::<Vec<_>>().join("\n"),
+        )
+    }
+
+    /// The confirmation a Pane or Tab close needs because it would stop a running Agent or
+    /// take a group chat with it.
+    fn workers_closed_by(
+        &self,
+        key: ConnectionKey,
+        command: &LayoutCommand,
+        cx: &App,
     ) -> Option<(Cow<'static, str>, String)> {
         let connection = self.connection(key)?;
-        let (pane, panes) = match *command {
-            LayoutCommand::ClosePane { pane_id } => (true, vec![pane_id]),
-            LayoutCommand::CloseTab { tab_id } => (
-                false,
-                connection
-                    .session()?
-                    .tab(tab_id)?
-                    .panes()
-                    .iter()
-                    .map(|pane| pane.id())
-                    .collect(),
-            ),
-            _ => return None,
-        };
+        let pane = matches!(command, LayoutCommand::ClosePane { .. });
+        let panes = self.panes_closed_by(key, command);
         let agents: Vec<_> = panes
             .iter()
             .filter(|pane_id| !connection.model.chat_is_empty(**pane_id))
+            .filter(|pane_id| connection.model.team(**pane_id).is_none())
             .filter_map(|pane_id| connection.model.agents().get(pane_id))
             .collect();
-        let description = match (agents.as_slice(), pane) {
-            ([], _) => return None,
-            ([agent], true) => t!("navigation.close_pane.agent", agent = agent.kind.label()),
-            ([agent], false) => t!("navigation.close_tab.agent", agent = agent.kind.label()),
-            (agents, true) => t!("navigation.close_pane.agents", count = agents.len()),
-            (agents, false) => t!("navigation.close_tab.agents", count = agents.len()),
+        let groups = self.groups_closed_by(key, command, cx);
+        let lost = lost_with(&groups);
+        if let ([], [group]) = (agents.as_slice(), groups.as_slice()) {
+            return Some((t!("group.close.title", name = group.team), lost?));
+        }
+        let stopped = match (agents.as_slice(), pane) {
+            ([], _) => None,
+            ([agent], true) => Some(t!(
+                "navigation.close_pane.agent",
+                agent = agent.kind.label()
+            )),
+            ([agent], false) => Some(t!("navigation.close_tab.agent", agent = agent.kind.label())),
+            (agents, true) => Some(t!("navigation.close_pane.agents", count = agents.len())),
+            (agents, false) => Some(t!("navigation.close_tab.agents", count = agents.len())),
         };
+        let lines = stopped.map(Cow::into_owned).into_iter().chain(lost);
+        let lines: Vec<String> = lines.collect();
+        if lines.is_empty() {
+            return None;
+        }
         let title = if pane {
             t!("navigation.close_pane.title")
         } else {
             t!("navigation.close_tab.title")
         };
-        Some((title, description.into_owned()))
+        Some((title, lines.join("\n")))
     }
-}
-
-fn close_workspace_prompt() -> (Cow<'static, str>, String) {
-    (
-        t!("navigation.close_workspace.title"),
-        t!("navigation.close_workspace.description").into_owned(),
-    )
 }

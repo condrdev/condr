@@ -37,7 +37,7 @@ Condr has two parts:
 - **Stays running** — Close your laptop or lose the connection, and your agents and long-running tasks carry on. Reconnect any time and pick up right where you left off.
 - **Remote access** — No more switching windows: see every local and remote agent in one place. SSH, Direct and zero-config P2P with NAT traversal are built in.
 - **Agent status** — The sidebar shows what each agent is doing. Condr notifies you when an agent finishes a task.
-- **Agent driven** — Agents can drive Condr in turn: create panes on their own, hand out tasks across panes, and talk to other agents. Set up a Team, and its lead agent brings in agents from other vendors and passes work between them.
+- **Agent driven** — Agents can drive Condr in turn: create panes on their own, hand out tasks across panes, and talk to other agents. Set up a Team with agents from different vendors, and work with all of them in one group chat.
 - **Worktrees** — Give each agent a git worktree of its own. Condr copies your ignored files, runs your setup before the agent starts, and cleans up when you remove it.
 - **Real terminals** — Real terminals built on Ghostty's terminal core keep the whole native shell ecosystem, and paste a screenshot across devices in one step.
 - **Chat** — Open an agent as a Chat on desktop or phone, with your own account and settings: read answers, tool calls and diffs, answer permission requests with buttons, attach files, and queue messages. Search and continue past conversations, or continue the same one in a Chat or a terminal with agents that support it.

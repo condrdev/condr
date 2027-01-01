@@ -460,7 +460,7 @@ impl Condr {
         let icon = card
             .as_ref()
             .zip(facts.as_ref())
-            .map(|(card, facts)| self.card_icon(card, facts.kind, cx));
+            .map(|(card, facts)| self.card_icon(card, &facts.worker, cx));
         let theme = cx.theme();
         let title = match (&facts, agent, &held) {
             (Some(facts), Some(_), _) => facts.title.clone(),
@@ -473,7 +473,7 @@ impl Condr {
             (Some(facts), _) => Some({
                 let mut place = vec![facts.workspace.clone()];
                 place.extend(facts.branch.clone());
-                place.push(facts.kind.label().to_owned());
+                place.push(facts.worker.name().to_owned());
                 place.push(facts.device.clone());
                 place.join(" · ")
             }),

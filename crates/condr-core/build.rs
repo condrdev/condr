@@ -20,6 +20,7 @@ fn main() {
         "files",
         "agent",
         "chat",
+        "group",
         "admin",
         "layout",
         "messages",

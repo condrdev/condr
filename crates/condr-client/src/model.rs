@@ -11,6 +11,7 @@ pub use events::AppliedEvent;
 pub use stream::{EventOrder, NextEvent, UNKNOWN_MESSAGE_WINDOW, UNREADABLE};
 
 use crate::frames::{ClientTerminal, apply_terminal_frame_batch};
+use condr_core::group::NAMES_APART;
 use condr_core::protocol::{
     ClientMessage, PaneTerminalFrame, RuntimeEpoch, ServerId, ServerSettings, SessionBootstrap,
     SessionId, TaskUpdate, TerminalFrameBatch, WorkspaceGitSnapshot,
@@ -518,11 +519,29 @@ impl SessionModel {
         self.session.as_ref()?.pane(pane_id)?.name()
     }
 
-    /// What the person calls the Pane, else the title its program set.
+    /// What the person calls the Pane, else the Team of its group chat (ADR 0120), else the
+    /// title its program set.
     pub fn given_title(&self, pane_id: PaneId) -> Option<String> {
         self.pane_name(pane_id)
+            .or_else(|| self.team(pane_id))
             .map(str::to_owned)
             .or_else(|| self.terminal_titles.get(&pane_id).cloned())
+    }
+
+    /// The Team at work in the Pane's group chat, `None` for a Pane that holds none.
+    pub fn team(&self, pane_id: PaneId) -> Option<&str> {
+        let group = self.session.as_ref()?.pane(pane_id)?.group()?;
+        Some(&group.team)
+    }
+
+    /// Who works in the group chat in `pane_id` (ADR 0120); nobody in any other Pane.
+    pub fn members_at_work(&self, pane_id: PaneId) -> Vec<String> {
+        let agent = self.agents.get(&pane_id);
+        let works = agent.filter(|agent| agent.state == AgentState::Working);
+        let names = works.and_then(|agent| agent.detail.as_deref());
+        let names = names.filter(|_| self.team(pane_id).is_some());
+        let names = names.into_iter().flat_map(|names| names.split(NAMES_APART));
+        names.map(str::to_owned).collect()
     }
 
     /// What a Pane is called: its given title, else its Agent's name.

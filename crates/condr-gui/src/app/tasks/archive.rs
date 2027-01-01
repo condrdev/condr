@@ -15,7 +15,7 @@ pub(in crate::app) struct ArchiveFacts {
     pub(in crate::app) created: bool,
     pub(in crate::app) agents: usize,
     /// One Agent that waits for the person, else one that works.
-    pub(in crate::app) busy: Option<(AgentKind, AgentDisplayState)>,
+    pub(in crate::app) busy: Option<(Worker, AgentDisplayState)>,
     pub(in crate::app) managed: bool,
     pub(in crate::app) dirty: bool,
     pub(in crate::app) branch: Option<String>,
@@ -40,9 +40,9 @@ pub(super) fn render_archive_choice(
     } else {
         t!("tasks.archive.agents_end.other", count = facts.agents)
     };
-    let busy = facts.busy.map(|(kind, state)| match state {
-        AgentDisplayState::Blocked => t!("tasks.archive.waiting", agent = kind.label()),
-        _ => t!("tasks.archive.working", agent = kind.label()),
+    let busy = facts.busy.as_ref().map(|(worker, state)| match state {
+        AgentDisplayState::Blocked => t!("tasks.archive.waiting", agent = worker.name()),
+        _ => t!("tasks.archive.working", agent = worker.name()),
     });
     let close_choice = choice.clone();
     let remove_choice = choice.clone();
@@ -263,13 +263,14 @@ impl Condr {
         let connection = self.connection(key)?;
         let task = connection.model.tasks()?.get(&task_id)?;
         let workspace = connection.session()?.workspace(task.workspace?)?;
-        let agents: Vec<(AgentKind, AgentDisplayState)> = workspace
+        let agents: Vec<(Worker, AgentDisplayState)> = workspace
             .tabs()
             .iter()
             .flat_map(|tab| tab.panes())
             .filter_map(|pane| {
                 let agent = connection.model.agents().get(&pane.id())?;
-                Some((agent.kind, connection.model.agent_display_state(pane.id())?))
+                let worker = Worker::in_pane(&connection.model, pane.id(), agent.kind);
+                Some((worker, connection.model.agent_display_state(pane.id())?))
             })
             .collect();
         let busy = agents
@@ -280,7 +281,7 @@ impl Condr {
                     .iter()
                     .find(|(_, state)| matches!(state, AgentDisplayState::Working))
             })
-            .copied();
+            .cloned();
         let managed = workspace
             .worktree()
             .is_some_and(|association| association.is_managed());

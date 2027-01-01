@@ -302,20 +302,56 @@ impl Condr {
             Answer::DeleteTeam { id, outcome, .. } => {
                 self.team_call_answered(key, id, outcome.map(TeamResponse::DeleteTeam), cx)
             }
-            Answer::StartTeam { id, outcome, .. } => {
-                self.team_call_answered(key, id, outcome.map(TeamResponse::StartTeam), cx)
+            Answer::GetChatOffer { id, outcome, .. } => {
+                self.offer_answered(key, id, outcome);
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
             }
-            Answer::ActOnTeamRun { id, outcome, .. } => {
-                self.team_call_answered(key, id, outcome.map(TeamResponse::ActOnTeamRun), cx)
-            }
-            Answer::WatchTeamLog {
+            Answer::StartGroup { id, outcome, .. } => IncomingEffect {
+                notify: self.group_started(key, id, outcome, cx),
+                ..IncomingEffect::default()
+            },
+            // As a Chat's, each has its own view.
+            Answer::WatchGroup {
                 id,
                 request,
                 outcome,
-            } => IncomingEffect {
-                notify: self.team_log_answered(key, id, request.workspace_id, outcome),
-                ..IncomingEffect::default()
-            },
+            } => {
+                self.group_updated(key, id, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::GetGroupEntries {
+                request, outcome, ..
+            } => {
+                self.group_page_answered(key, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::SendGroupMessage {
+                request, outcome, ..
+            } => {
+                self.group_message_answered(key, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::TakeBackGroupMessage {
+                request, outcome, ..
+            } => {
+                self.group_message_taken_back(key, request, outcome, cx);
+                IncomingEffect::default()
+            }
+            // Only the CLI asks for a group's state.
+            Answer::GetGroup { .. } => IncomingEffect::default(),
+            Answer::AddGroupMember { outcome, .. } => {
+                self.chat_done(outcome.map(|_| ()), cx);
+                IncomingEffect::default()
+            }
+            Answer::RemoveGroupMember { outcome, .. }
+            | Answer::StopGroup { outcome, .. }
+            | Answer::ContinueGroup { outcome, .. } => {
+                self.chat_done(outcome, cx);
+                IncomingEffect::default()
+            }
             // The GUI asks about hooks and the Skill and, for a Task's Start, the Agents on PATH
             // (ADR 0068).
             Answer::ListAvailableAgents { id, outcome, .. } => self.agent_call_answered(
@@ -631,7 +667,6 @@ impl Condr {
             | ServerMessage::RepositorySettings { .. }
             | ServerMessage::Task { .. }
             | ServerMessage::Team { .. }
-            | ServerMessage::TeamLog(_)
             | ServerMessage::AgentResult { .. }
             | ServerMessage::Reply(_) => IncomingEffect::default(),
             ServerMessage::WorktreeReady { copy_failures, .. } => {

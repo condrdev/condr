@@ -8,6 +8,7 @@ use condr_core::chat::{
     ToolCall, ToolCategory, ToolDiff, UserMessage, diff_stat, parse_unified_diff, plain_text,
     summary_line, valid_image_id,
 };
+use condr_core::group::said_in;
 use condr_core::{GitChangeStatus, text_hunks};
 use serde_json::Value;
 use std::path::Path;
@@ -280,7 +281,7 @@ pub(super) fn user(item: &Item, steered: bool) -> Option<(UserMessage, String)> 
             other => Some(MessagePart::Text(format!("[{other}]"))),
         })
         .collect();
-    let summary = summary_line(&plain_text(&parts));
+    let summary = summary_line(&said_in(&plain_text(&parts)));
     let message = UserMessage {
         id: message_id(item).1,
         sender: None,

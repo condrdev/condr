@@ -72,12 +72,12 @@ gpui_kit::assets::icon_assets!(
         RectangleEllipsis,
         // Bring Back, and Open in New Window in the sidebars' menus and Tasks mode's title.
         SquareArrowDownLeft,
-        // The Experts row and page, its Leader mark, and the Team log (ADR 0082).
+        // The Experts row and page, its Leader mark (ADR 0082), and a group chat (ADR 0120).
         UserRoundGroup,
         Crown,
         Sparkles,
         UserRound,
-        // A Team log message still waiting for its recipient, and Past conversations.
+        // A group chat's message that waits, and Past conversations.
         Clock,
         // The items that open a Chat (ADR 0115).
         MessageSquare,
@@ -159,6 +159,9 @@ gpui_kit::assets::icon_assets!(
         Wrench,
         X,
         Zap,
+        // A group chat's replies, and removing a Member (ADR 0120).
+        Reply,
+        UserRoundMinus,
     ]
 );
 

@@ -38,9 +38,16 @@ pub(super) fn search(
 ) -> Result<ChatFiles, Failure> {
     let (root, repositories, listing) = {
         let mut state = state.lock().or_abort();
-        state.chat_in(*pane)?;
+        // A group chat's message names files too, and is written in no Chat (ADR 0120).
+        if state
+            .session
+            .pane(*pane)
+            .is_none_or(|pane| pane.group().is_none())
+        {
+            state.chat_in(*pane)?;
+        }
         let workspace = state.session.workspace_for_pane(*pane);
-        let workspace = workspace.expect("a Chat's Pane is in a Workspace");
+        let workspace = workspace.expect("the Pane is in a Workspace");
         let (id, root) = (workspace.id(), workspace.root_directory().to_owned());
         let repositories = state.workspace_git.get(&id).into_iter().flatten();
         let repositories: Vec<_> = repositories.map(|git| git.repository.clone()).collect();

@@ -316,6 +316,8 @@ condr agent sessions [--workspace <id> | --all] [--kind <agent>] [--search <text
 
 **Teams**, in phase one, only deliver: a Member or a requester in a Chat still gets its messages, by ADR 0082's rules, those that came while it was busy as one once it is idle, through the way in above instead of by typing, so that they cannot land in what the person is writing. Those already waiting when a Chat's queue pauses wait with it, so a restart sends none by itself; one sent afterwards lets the queue run, as anyone's does. Starting Leaders and Members as Chats waits for the group chat's own decision.
 
+> ADR 0120 made that decision: a Team works in a group chat, a Pane that holds its Members' Chats. Its messages reach a Member by the way in above, and a Member's Pane is neither handed over to a terminal nor split.
+
 ## What comes later, and how it connects
 
 A Team's group chat and scheduled work each get an ADR. What they can rely on:

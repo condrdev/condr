@@ -10,25 +10,31 @@ mod device;
 mod entries;
 mod folds;
 mod foot;
+pub(super) mod group;
 mod host;
 mod image_strip;
 mod image_viewer;
 mod images;
 mod pages;
-mod pickers;
+pub(super) mod pickers;
 mod questions;
 mod requests;
 mod reveal;
 mod rows;
 #[cfg(all(feature = "test-support", any(test, target_os = "macos")))]
 pub(super) mod sample;
+mod scroll;
 mod steps;
 mod texts;
 mod view;
+mod watches;
 
+use self::completion::Completes as _;
 pub(super) use self::composer::DefaultSend;
 use self::composer::{Composes as _, Picture};
 pub(super) use self::device::{BY, DeviceChats};
+pub(super) use self::group::{DeviceGroups, GroupView};
+use self::host::Host;
 use self::texts::Places;
 use self::view::ChatFacts;
 pub(super) use self::view::ChatView;
@@ -36,16 +42,18 @@ use super::settings::{SettingPlace, SettingsPageId, SettingsTarget};
 use super::*;
 use condr_client::chat::Received;
 use condr_core::chat::{ChatUpdate, EntryId, MessagePart};
+use condr_core::group::said_parts;
 use condr_core::protocol::{
     ChatAnswer, ChatDraft, ChatFileQuery, ChatFiles, ChatMessageRef, ChatOpened, ChatPage,
     ChatPageRequest, ChatRequest, ChatRequestPart, ChatRequestPartQuery, ChatSend, ChatSent,
     Failure,
 };
 
-/// The Chats this Client has shown, one view for each.
+/// The Chats and the group chats this Client has shown, one view for each.
 #[derive(Default)]
 pub(super) struct ChatsState {
     pub(super) views: HashMap<(ConnectionKey, PaneId), Entity<ChatView>>,
+    groups: HashMap<(ConnectionKey, PaneId), Entity<GroupView>>,
 }
 
 impl Condr {
@@ -65,25 +73,17 @@ impl Condr {
         let session = connection.session()?;
         let workspace = session.workspace_for_pane(pane_id)?;
         let chat = session.pane(pane_id)?.chat()?;
-        let on_path = connection.agents.on_path.as_ref();
         Some(ChatFacts {
             agent: chat.agent,
+            group: session.group_of(pane_id).map(|(group, _)| group.id()),
+            member: session
+                .group_of(pane_id)
+                .map(|(_, member)| member.name.clone()),
             workspace: workspace.id(),
             directory: chat.directory.to_string_lossy().into_owned(),
             root: workspace.root_directory().to_path_buf(),
             places: Places::new(workspace.root_directory(), &chat.directory),
-            // One not known to be missing can be chosen; the Server says so if it is.
-            agents: AgentKind::ALL
-                .iter()
-                .copied()
-                .filter(|agent| agent.chat().is_some())
-                .map(|agent| {
-                    (
-                        agent,
-                        on_path.is_none_or(|on_path| on_path.contains(&agent)),
-                    )
-                })
-                .collect(),
+            agents: connection.agents.with_a_chat(),
             started: connection.chat_begun(pane_id, chat),
             connected: connection.status == ConnectionStatus::Connected,
             fonts: self.fonts.clone(),
@@ -91,22 +91,23 @@ impl Condr {
         })
     }
 
-    /// The Chats of `key` that a window shows.
-    fn chats_on_screen(&self, key: ConnectionKey) -> HashSet<PaneId> {
+    /// The Chats of `key` that a window shows, and the group chats.
+    fn chats_on_screen(&self, key: ConnectionKey, cx: &App) -> (HashSet<PaneId>, HashSet<PaneId>) {
         let Some(session) = self.connection(key).and_then(ServerConnection::session) else {
-            return HashSet::new();
+            return Default::default();
         };
-        self.windows
-            .iter()
-            .flat_map(|view| self.panes_shown(view))
-            .filter(|(shown, _)| *shown == key)
-            .map(|(_, pane)| pane)
-            .filter(|pane| {
-                session
-                    .pane(*pane)
-                    .is_some_and(|pane| pane.chat().is_some())
-            })
-            .collect()
+        let shown = self.windows.iter().flat_map(|view| self.panes_shown(view));
+        let shown = shown.filter(|(shown, _)| *shown == key);
+        let (mut chats, mut groups) = (HashSet::new(), HashSet::new());
+        for pane in shown.filter_map(|(_, pane)| session.pane(pane)) {
+            if pane.chat().is_some() {
+                chats.insert(pane.id());
+            } else if pane.group().is_some() {
+                groups.insert(pane.id());
+            }
+        }
+        chats.extend(self.chats_in_groups(key, &groups, cx));
+        (chats, groups)
     }
 
     /// The Panes `view`'s window draws: its Tab's, or the one of Tasks mode.
@@ -121,25 +122,39 @@ impl Condr {
             .collect()
     }
 
-    /// Has a view for each Chat `window` draws, and each Chat on any window's screen
-    /// watched; called with every change of what a window shows.
+    /// What is written in the Chat or group chat of `pane` and not sent.
+    fn chat_draft(&self, key: ConnectionKey, pane: PaneId) -> Vec<MessagePart> {
+        self.connection(key)
+            .and_then(|connection| connection.chats.drafts.get(&pane).cloned())
+            .unwrap_or_default()
+    }
+
+    /// The view of the Chat in `pane`, for `window`; `None` if it holds none.
+    fn present_chat(
+        &mut self,
+        key: ConnectionKey,
+        pane: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<ChatView>> {
+        let facts = self.chat_facts(key, pane)?;
+        if let Some(view) = self.chat_view(key, pane).cloned() {
+            view.update(cx, |view, cx| view.present(window, cx));
+            return Some(view);
+        }
+        let (owner, draft) = (cx.weak_entity(), self.chat_draft(key, pane));
+        let view = cx.new(|cx| ChatView::new(owner, key, pane, facts, draft, window, cx));
+        self.chats.views.insert((key, pane), view.clone());
+        Some(view)
+    }
+
+    /// Has a view for each Chat and group chat `window` draws, and each on any window's
+    /// screen watched; called with every change of what a window shows.
     pub(super) fn sync_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let owner = cx.weak_entity();
         for (key, pane) in self.panes_shown(self.window_view(window)) {
-            let Some(facts) = self.chat_facts(key, pane) else {
-                continue;
-            };
-            if let Some(view) = self.chats.views.get(&(key, pane)) {
-                view.update(cx, |view, cx| view.present(window, cx));
-                continue;
+            if self.present_chat(key, pane, window, cx).is_none() {
+                self.present_group(key, pane, window, cx);
             }
-            let draft = self
-                .connection(key)
-                .and_then(|connection| connection.chats.drafts.get(&pane).cloned())
-                .unwrap_or_default();
-            let owner = owner.clone();
-            let view = cx.new(|cx| ChatView::new(owner, key, pane, facts, draft, window, cx));
-            self.chats.views.insert((key, pane), view);
         }
         let keys: Vec<_> = self
             .connections
@@ -147,9 +162,10 @@ impl Condr {
             .map(|connection| connection.key)
             .collect();
         for key in keys {
-            let shown = self.chats_on_screen(key);
+            let (chats, groups) = self.chats_on_screen(key, cx);
             if let Some(connection) = self.connection_mut(key) {
-                connection.chats.watch(&mut connection.outbox, shown);
+                connection.chats.watch(&mut connection.outbox, chats);
+                connection.groups.watch(&mut connection.outbox, groups);
             }
         }
     }
@@ -162,24 +178,31 @@ impl Condr {
         let Some(session) = connection.model.session() else {
             return;
         };
-        let (mut open, mut panes) = (HashSet::new(), HashSet::new());
+        let (mut open, mut groups) = (HashSet::new(), HashSet::new());
+        let mut panes = HashSet::new();
         for pane in session
             .workspaces()
             .iter()
             .flat_map(Workspace::tabs)
-            .flat_map(Tab::panes)
+            .flat_map(Tab::all_panes)
         {
             panes.insert(pane.id());
             if pane.chat().is_some() {
                 open.insert(pane.id());
+            } else if pane.group().is_some() {
+                groups.insert(pane.id());
             }
         }
         connection.chats.retain(&open, &panes);
+        connection.groups.retain(&groups);
         connection.handovers.retain(&panes);
         connection.switches.retain(&panes);
         self.chats
             .views
             .retain(|(connection, pane), _| *connection != key || open.contains(pane));
+        self.chats
+            .groups
+            .retain(|(connection, pane), _| *connection != key || groups.contains(pane));
     }
 
     /// Lets go of every Chat of `key`: the Device is gone, or has another Server.
@@ -187,8 +210,12 @@ impl Condr {
         self.chats
             .views
             .retain(|(connection, _), _| *connection != key);
+        self.chats
+            .groups
+            .retain(|(connection, _), _| *connection != key);
         if let Some(connection) = self.connection_mut(key) {
             connection.chats.retain(&HashSet::new(), &HashSet::new());
+            connection.groups.retain(&HashSet::new());
             connection.handovers.retain(&HashSet::new());
             connection.switches.retain(&HashSet::new());
         }
@@ -283,7 +310,9 @@ impl Condr {
         match outcome {
             Ok(draft) => {
                 if let Some(view) = self.chat_view(key, pane) {
-                    view.update(cx, |view, cx| view.taken_back(id, draft.parts, cx));
+                    view.update(cx, |view, cx| {
+                        view.taken_back(id, said_parts(&draft.parts), cx)
+                    });
                 }
             }
             Err(failure) => self.report_error(failure.message, cx),
@@ -332,7 +361,12 @@ impl Condr {
         outcome: Result<ChatFiles, Failure>,
         cx: &mut Context<Self>,
     ) {
-        if let (Ok(files), Some(view)) = (outcome, self.chat_view(key, search.pane)) {
+        let Ok(files) = outcome else {
+            return;
+        };
+        if let Some(view) = self.chat_view(key, search.pane) {
+            view.update(cx, |view, cx| view.files_found(&search.query, files, cx));
+        } else if let Some(view) = self.group_view(key, search.pane) {
             view.update(cx, |view, cx| view.files_found(&search.query, files, cx));
         }
     }
@@ -390,7 +424,9 @@ impl Condr {
 
     /// A Client that says which Chat it looks at has its Done seen and gets no push about it.
     pub(super) fn look_at_chat(&mut self, focused: Option<(ConnectionKey, PaneId)>) {
-        let looked = focused.filter(|slot| self.chats.views.contains_key(slot));
+        let looked = focused.filter(|slot| {
+            self.chats.views.contains_key(slot) || self.chats.groups.contains_key(slot)
+        });
         for connection in &mut self.connections {
             let pane = looked
                 .filter(|(key, _)| *key == connection.key)
@@ -399,17 +435,21 @@ impl Condr {
         }
     }
 
-    /// The Chat with the keyboard in `window`.
+    /// The Chat with the keyboard in `window`, or the group chat with it in any of its
+    /// Members' Chats.
     pub(super) fn focused_chat(
         &self,
         window: &Window,
         cx: &App,
     ) -> Option<(ConnectionKey, PaneId)> {
-        self.chats
-            .views
-            .iter()
-            .find(|(_, view)| view.read(cx).has_focus(window, cx))
-            .map(|(slot, _)| *slot)
+        let mut groups = self.chats.groups.iter();
+        let group = groups.find(|(_, view)| view.read(cx).has_focus(window, cx));
+        let chat = || {
+            let mut chats = self.chats.views.iter();
+            let chat = chats.find(|(_, view)| view.read(cx).has_focus(window, cx));
+            chat.map(|(slot, _)| *slot)
+        };
+        group.map(|(slot, _)| *slot).or_else(chat)
     }
 
     /// Gives the keyboard to a Chat of the shown Tab: the focused Pane's, else the one that
@@ -425,7 +465,10 @@ impl Condr {
         let Some(tab) = session.tab(tab_id) else {
             return;
         };
-        let is_chat = |pane: &PaneId| session.pane(*pane).is_some_and(|it| it.chat().is_some());
+        let is_chat = |pane: &PaneId| {
+            let pane = session.pane(*pane);
+            pane.is_some_and(|pane| pane.chat().is_some() || pane.group().is_some())
+        };
         let chat = focused
             .into_iter()
             .chain(tab.focus_history().iter().rev().copied())
@@ -450,10 +493,13 @@ impl Condr {
         paths: &[String],
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(view) = self.chat_view(key, pane) else {
+        if let Some(view) = self.chat_view(key, pane) {
+            view.update(cx, |view, cx| view.insert_files(paths, cx));
+        } else if let Some(view) = self.group_view(key, pane) {
+            view.update(cx, |view, cx| view.insert_files(paths, cx));
+        } else {
             return false;
-        };
-        view.update(cx, |view, cx| view.insert_files(paths, cx));
+        }
         true
     }
 
@@ -466,20 +512,27 @@ impl Condr {
         paths: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Vec<PathBuf> {
-        let Some(view) = self.chat_view(key, pane) else {
-            return paths;
+        let is_image = |path: &PathBuf| {
+            path.file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .is_some_and(|name| condr_core::is_image(RelativePath::new(name)))
         };
-        view.update(cx, |view, cx| {
-            let (images, others): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| {
-                path.file_name()
-                    .and_then(std::ffi::OsStr::to_str)
-                    .is_some_and(|name| condr_core::is_image(RelativePath::new(name)))
+        fn attach<H: Host>(view: &Entity<H>, images: Vec<PathBuf>, cx: &mut App) {
+            view.update(cx, |view, cx| {
+                for image in images {
+                    view.attach(Picture::File(image), cx);
+                }
             });
-            for image in images {
-                view.attach(Picture::File(image), cx);
-            }
-            others
-        })
+        }
+        let (images, others) = paths.into_iter().partition(is_image);
+        if let Some(view) = self.chat_view(key, pane) {
+            attach(view, images, cx);
+        } else if let Some(view) = self.group_view(key, pane) {
+            attach(view, images, cx);
+        } else {
+            return [images, others].concat();
+        }
+        others
     }
 
     /// A terminal beside a Chat whose Agent has to be installed or signed in by hand.

@@ -1,9 +1,7 @@
 //! Teams (ADR 0082): a named set of Roles kept on a Device's Server, one of them the
-//! Leader, and the Team runs that put one to work in a Workspace. The Leader Agent brings
-//! in Members by Role; the Server carries messages between them and keeps the Team log.
+//! Leader, which works in a group chat (ADR 0120).
 
-use crate::{AgentKind, AgentState, PaneId, TabId, TaskId, WorkspaceId};
-use std::path::PathBuf;
+use crate::AgentKind;
 
 /// At most this many Roles in a Team.
 pub const MAX_TEAM_ROLES: usize = 8;
@@ -66,18 +64,13 @@ uuid_id!(
     /// A Team's id, a UUIDv7 its Server gives it.
     TeamId
 );
-uuid_id!(
-    /// A Team run's id, a UUIDv7 its Server gives it.
-    TeamRunId
-);
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Team {
     /// `None` only in a `Set` that creates it.
     pub id: Option<TeamId>,
     pub name: String,
     pub description: String,
-    /// How many Members a run may have at once, the Leader included.
+    /// How many Members a group chat may have at once, the Leader included.
     pub max_members: u32,
     pub roles: Vec<Role>,
 }
@@ -86,11 +79,22 @@ pub struct Team {
 pub struct Role {
     pub name: String,
     pub agent: AgentKind,
-    /// When to bring one in; the Leader reads it.
+    /// What to ask it for; the other Members read it.
     pub description: String,
     /// What its Members read; empty in a list.
     pub prompt: String,
     pub leader: bool,
+    pub settings: RoleSettings,
+}
+
+/// What its Members' Chats start with; `None` leaves the CLI's own (ADR 0120).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RoleSettings {
+    pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub speed: Option<String>,
+    pub ultracode: Option<bool>,
 }
 
 impl Team {
@@ -100,6 +104,12 @@ impl Team {
 
     pub fn role(&self, name: &str) -> Option<&Role> {
         self.roles.iter().find(|role| role.name == name)
+    }
+
+    /// How many Members may be in its group chat at once: one for each Role at least, whatever
+    /// a Team kept before ADR 0120 says.
+    pub fn places(&self) -> usize {
+        (self.max_members as usize).max(self.roles.len())
     }
 
     /// The Team without its Roles' prompts, as a list carries it.
@@ -129,6 +139,12 @@ impl Team {
         if self.roles.is_empty() || self.roles.len() > MAX_TEAM_ROLES {
             return Err(format!("roles: 1 to {MAX_TEAM_ROLES}"));
         }
+        if self.roles.len() > self.max_members as usize {
+            return Err(format!(
+                "max_members: at least {}, one for each Role",
+                self.roles.len()
+            ));
+        }
         if self.roles.iter().filter(|role| role.leader).count() != 1 {
             return Err("roles: exactly one is the Leader".into());
         }
@@ -148,7 +164,7 @@ impl Team {
             }
             if !can_join_team(role.agent) {
                 return Err(format!(
-                    "roles[{index}].agent: {} is not fully supported",
+                    "roles[{index}].agent: {} has no Chat",
                     role.agent.label()
                 ));
             }
@@ -167,8 +183,8 @@ impl Team {
     }
 }
 
-/// A Role's name builds its Members' names, `<role>-<n>`, so it cannot end like one, nor be
-/// `leader`, `requester` or `user`, which messages name.
+/// A Role's name is its first Member's, and the others' are `<role>-<n>`, so it cannot end like
+/// one, nor be `leader`, `requester` or `user`, which messages name.
 pub fn valid_role_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     let ends_numbered = name.rsplit_once('-').is_some_and(|(_, tail)| {
@@ -184,155 +200,9 @@ pub fn valid_role_name(name: &str) -> bool {
         && !matches!(name, "leader" | "requester" | "user")
 }
 
-/// An Agent a Role can name: one that reports its state, so messages reach it, and takes an
-/// initial prompt, so its Brief does.
+/// An Agent a Role can name: one with a Chat, since that is what a Member is (ADR 0120).
 pub fn can_join_team(agent: AgentKind) -> bool {
-    let spec = agent.spec();
-    spec.hooks().is_some() && spec.initial_prompt.args("").is_some()
-}
-
-/// Which Team run a command means: the one named, else `Workspace`'s, else the caller's.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RunTarget {
-    Run(TeamRunId),
-    Workspace(WorkspaceId),
-    /// The run the caller is a Member of, else its Workspace's.
-    Caller,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum RunAction {
-    Status,
-    AddMember {
-        role: String,
-        message: Option<String>,
-    },
-    RemoveMember {
-        member: String,
-    },
-    Send {
-        to: String,
-        message: String,
-    },
-    Log,
-    Stop {
-        close_members: bool,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TeamRunStatus {
-    pub id: TeamRunId,
-    /// The Team's name when the run started.
-    pub team: String,
-    pub workspace: WorkspaceId,
-    pub task: Option<TaskId>,
-    pub requester: Option<PaneId>,
-    pub members: Vec<MemberStatus>,
-    pub ended: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MemberStatus {
-    pub name: String,
-    pub role: String,
-    pub agent: AgentKind,
-    pub pane: PaneId,
-    pub leader: bool,
-    /// Of the Agent in its Pane, `Unknown` without one.
-    pub state: AgentState,
-    /// Messages waiting for it.
-    pub queued: u32,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TeamLogEntry {
-    pub id: u64,
-    /// Milliseconds since the Unix epoch.
-    pub at: u64,
-    pub event: TeamLogEvent,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TeamLogEvent {
-    Started {
-        team: String,
-    },
-    Joined {
-        member: String,
-        role: String,
-        pane: PaneId,
-    },
-    Left {
-        member: String,
-    },
-    Message(TeamMessage),
-    Ended,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TeamMessage {
-    /// A Member's name, `requester`, `pane-<id>`, or `user` from outside any Pane.
-    pub from: String,
-    /// As the sender wrote it.
-    pub to: String,
-    /// The whole text, or its first 4 KiB when `file` holds it.
-    pub text: String,
-    pub file: Option<PathBuf>,
-    pub deliveries: Vec<Delivery>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Delivery {
-    pub recipient: String,
-    pub state: DeliveryState,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DeliveryState {
-    Waiting,
-    Delivered { at: u64 },
-    Undelivered,
-}
-
-/// What a connection watching a Workspace's Team log receives (ADR 0082): its current or
-/// last run's status when that changed, and the entries added or changed. `reset` replaces
-/// all a Client had for the Workspace; a Workspace without a run resets to nothing.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TeamLogUpdate {
-    pub workspace: WorkspaceId,
-    pub run: Option<TeamRunStatus>,
-    pub entries: Vec<TeamLogEntry>,
-    pub reset: bool,
-}
-
-/// What a Server keeps of a Team run (ADR 0082), in `server.sqlite`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TeamRunRecord {
-    pub id: TeamRunId,
-    /// The Team as it was when the run started.
-    pub team: Team,
-    pub workspace: WorkspaceId,
-    pub task: Option<TaskId>,
-    pub requester: Option<PaneId>,
-    pub members: Vec<MemberRecord>,
-    pub log: Vec<TeamLogEntry>,
-    pub ended: bool,
-    /// The last number each Role's Members took, never reused within the run.
-    pub numbers: std::collections::BTreeMap<String, u32>,
-    /// The log entries of the messages waiting for the requester.
-    pub requester_queue: Vec<u64>,
-    /// The run's Tabs, in the order they opened.
-    pub tabs: Vec<TabId>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MemberRecord {
-    pub name: String,
-    pub role: String,
-    pub pane: PaneId,
-    /// The log entries of the messages waiting for it.
-    pub queue: Vec<u64>,
+    agent.chat().is_some()
 }
 
 #[cfg(test)]
@@ -369,6 +239,7 @@ mod tests {
             description: String::new(),
             prompt: String::new(),
             leader,
+            settings: RoleSettings::default(),
         };
         let team = |roles| Team {
             id: None,
@@ -382,6 +253,10 @@ mod tests {
                 .validate()
                 .is_ok()
         );
+        // Only one with a Chat can be a Member.
+        let mut silent = team(vec![role("lead", true)]);
+        silent.roles[0].agent = AgentKind::Copilot;
+        assert!(silent.validate().is_err());
         for roles in [
             vec![role("dev", false)],
             vec![role("lead", true), role("dev", true)],
@@ -392,5 +267,9 @@ mod tests {
         let mut crowded = team(vec![role("lead", true)]);
         crowded.max_members = MAX_TEAM_MEMBERS + 1;
         assert!(crowded.validate().is_err());
+        let mut tight = team(vec![role("lead", true), role("dev", false)]);
+        tight.max_members = 1;
+        assert!(tight.validate().is_err());
+        assert_eq!(tight.places(), 2);
     }
 }

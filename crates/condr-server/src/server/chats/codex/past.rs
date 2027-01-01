@@ -10,6 +10,7 @@ use crate::server::chats::adapter::{OPENING_BYTES, Past};
 use crate::server::chats::one_off::{OneOff, below};
 use condr_core::AgentKind;
 use condr_core::chat::{EntryId, cut_text, summary_line};
+use condr_core::group::said_in;
 use condr_core::protocol::PastConversation;
 use serde_json::{Value, json};
 use std::io;
@@ -29,7 +30,7 @@ pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<
         let thread: Thread = wire::read(thread);
         let folder = PathBuf::from(&thread.cwd);
         let title = thread.name.filter(|name| !name.trim().is_empty());
-        let title = title.unwrap_or_else(|| summary_line(&thread.preview));
+        let title = title.unwrap_or_else(|| summary_line(&said_in(&thread.preview)));
         // One that went back is listed once for each time, the last first.
         let again = |(past, _): &(PastConversation, String)| past.session_id == thread.id;
         if wanted(&folder)
@@ -38,7 +39,7 @@ pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<
             && thread.parent_thread_id.is_none()
             && !title.is_empty()
         {
-            let opening = cut_text(&thread.preview, OPENING_BYTES).to_owned();
+            let opening = cut_text(&said_in(&thread.preview), OPENING_BYTES).to_owned();
             let past = PastConversation {
                 agent: AgentKind::Codex,
                 session_id: thread.id,

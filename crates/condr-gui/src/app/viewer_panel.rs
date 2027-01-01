@@ -1,5 +1,5 @@
 //! A Pane without a terminal as a GPUI Dock panel: the Diff, the Preview or Git Graph
-//! (ADR 0078) or a Chat (ADR 0115) in a Pane's card, its header taking the Pane's click, drag
+//! (ADR 0078), a Chat (ADR 0115) or a group chat (ADR 0120) in a Pane's card, its header taking the Pane's click, drag
 //! and menu as a terminal's does.
 
 use super::dock::{DraggedPane, PANE_RADIUS};
@@ -76,15 +76,14 @@ impl BasePanel for ViewerPanel {
 impl Render for ViewerPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (key, pane_id) = (self.connection_key, self.pane_id);
-        let chat = self
-            .owner
-            .read_with(cx, |app, _| app.chat_view(key, pane_id).cloned())
+        let chat = self.owner.read_with(cx, |app, cx| {
+            let chat = app.chat_view(key, pane_id).map(|it| it.focus_handle(cx));
+            chat.or_else(|| Some(app.group_view(key, pane_id)?.focus_handle(cx)))
+        });
+        let focus = chat
             .ok()
-            .flatten();
-        let focus = match &chat {
-            Some(chat) => chat.focus_handle(cx),
-            None => self.focus_handle.clone(),
-        };
+            .flatten()
+            .unwrap_or_else(|| self.focus_handle.clone());
         // The viewers draw from Condr's state; a Dock panel renders after Condr has, so
         // Condr is free to update here.
         let rendered = self.owner.update(cx, |app, cx| {
@@ -175,19 +174,6 @@ impl Condr {
                     title,
                 )
             }
-            PaneContent::Viewer(Viewer::TeamLog) => {
-                let title = SharedString::from(ViewerKind::TeamLog.name());
-                (
-                    titled(
-                        "team-log-header",
-                        Icon::new(Glyph::UserRoundGroup).text_color(muted),
-                        title.clone(),
-                        cx,
-                    ),
-                    self.render_team_log(key, workspace_id, cx),
-                    title,
-                )
-            }
             PaneContent::Chat(chat) => {
                 let title: SharedString = connection
                     .pane_title(pane_id)
@@ -206,6 +192,45 @@ impl Condr {
                         .min_h_0()
                         .w_full()
                         // It says itself when it changed (ADR 0115).
+                        .children(view.map(|view| {
+                            cached_unless_a11y(
+                                view.into(),
+                                StyleRefinement::default().size_full(),
+                                window,
+                            )
+                        }))
+                        .into_any_element(),
+                    title,
+                )
+            }
+            PaneContent::Group(group) => {
+                let title: SharedString = connection
+                    .pane_title(pane_id)
+                    .unwrap_or_else(|| group.team.clone())
+                    .into();
+                let view = self.group_view(key, pane_id).cloned();
+                let busy = view.as_ref().is_some_and(|view| view.read(cx).is_busy());
+                let stop = (busy && can_mutate).then(|| {
+                    Button::new("group-stop")
+                        .debug_selector(|| "group-stop".into())
+                        .flex_none()
+                        .ghost()
+                        .xsmall()
+                        .icon(Glyph::Square)
+                        .label(t!("group.stop_all"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.stop_group(key, pane_id);
+                        }))
+                });
+                let mark = Icon::new(Glyph::UserRoundGroup).text_color(muted);
+                (
+                    titled("group-header", mark, title.clone(), cx).children(stop),
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        // As a Chat's.
                         .children(view.map(|view| {
                             cached_unless_a11y(
                                 view.into(),
@@ -238,7 +263,8 @@ impl Condr {
             .switch_offer(key, pane_id)
             .map(|offer| switch_button(&owner, key, pane_id, offer, can_mutate));
         let handover = self.render_handover(key, pane_id, &owner, cx);
-        let is_live_chat = self.chat_view(key, pane_id).is_some() && can_mutate;
+        let is_group = self.group_view(key, pane_id).is_some();
+        let is_live_chat = can_mutate && (self.chat_view(key, pane_id).is_some() || is_group);
         let menu = pane_menu(&owner, key, pane_id, can_mutate, false);
         let header = header
             .id(SharedString::from(format!(
@@ -319,7 +345,8 @@ impl Condr {
             .child(body)
             .relative()
             .children(handover)
-            .when(is_live_chat, |this| {
+            // A group chat knows whose message a file is dropped on.
+            .when(is_live_chat && !is_group, |this| {
                 this.child(super::pane_drop::drop_target(
                     owner,
                     key,

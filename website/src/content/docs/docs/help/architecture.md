@@ -73,7 +73,7 @@ Running `condr --device <name>` connects directly to a Device recorded in `[[cli
 | File | Format | Contents |
 | :--- | :--- | :--- |
 | `condr-server-<id>.snapshot` | Protocol Buffers | Session structure: Workspaces, Tabs, Pane layout and split ratios, working directories, Agent kind and resume session ID, the mode, model, effort, Fast mode and Ultracode set in a Chat, and worktree associations. Contains no terminal scrollback. |
-| `server.sqlite` | SQLite | Tasks, Teams and their runs, approved repository commands, and for each open Chat its queued messages, who sent each message and answered each request, and its process. The conversation itself stays in the Agent's own records. Opened only by the Server |
+| `server.sqlite` | SQLite | Tasks, Teams, group chats with their messages, approved repository commands, and for each open Chat its queued messages, who sent each message and answered each request, and its process. The conversation itself stays in the Agent's own records. Opened only by the Server |
 | `condr-gui.state` | Protocol Buffers | Window position and size, sidebar widths, and per-Device and per-Workspace View state. Read and written only by the window; the Server never accesses it. |
 | `config.toml` | TOML | Shared configuration file for desktop app, Server and CLI. All reads and writes go through `condr_core::{read_config_value, update_config_values}` under a cross-process file lock, preserving formatting. |
 

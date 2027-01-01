@@ -273,21 +273,15 @@ fn a_second_server_on_a_held_task_store_keeps_its_tasks_in_memory() {
     let _ = std::fs::remove_dir_all(data);
 }
 
-/// What a Start or a Team request opened closes again only while its Workspace keeps
-/// something else: closing a last Tab, or a last Pane, would close a Workspace it did not
-/// make.
+/// What a Start opened closes again only while its Workspace keeps something else: closing
+/// a last Tab would close a Workspace it did not make.
 #[test]
-fn what_a_request_opened_never_closes_a_workspace_by_its_last_tab_or_pane() {
+fn what_a_request_opened_never_closes_a_workspace_by_its_last_tab() {
     use crate::server::launch::{Opened, Placed};
     let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
     let workspace = state.session.create_workspace(empty_root()).unwrap();
     let only = state.session.workspace(workspace).unwrap().tabs()[0].id();
-    let alone = state.session.workspace(workspace).unwrap().tabs()[0].panes()[0].id();
     let opened = state.session.create_tab(workspace, None).unwrap();
-    let split = state
-        .session
-        .split_pane(alone, condr_core::SplitDirection::Horizontal, 0.5)
-        .unwrap();
     let state = Arc::new(Mutex::new(state));
     let undo = |opened| drop(Placed::with(&state, opened));
     let tabs = |state: &Arc<Mutex<RuntimeState>>| {
@@ -296,19 +290,12 @@ fn what_a_request_opened_never_closes_a_workspace_by_its_last_tab_or_pane() {
             .unwrap()
             .session
             .workspace(workspace)
-            .map(|workspace| (workspace.tabs().len(), workspace.tabs()[0].panes().len()))
+            .map(|workspace| workspace.tabs().len())
     };
     undo(Opened::Tab(opened));
-    assert_eq!(tabs(&state), Some((1, 2)), "the Tab it opened closed");
-    undo(Opened::Pane(split));
-    assert_eq!(tabs(&state), Some((1, 1)), "the Pane it split off closed");
-    undo(Opened::Pane(alone));
+    assert_eq!(tabs(&state), Some(1), "the Tab it opened closed");
     undo(Opened::Tab(only));
-    assert_eq!(
-        tabs(&state),
-        Some((1, 1)),
-        "the last Pane, the last Tab and their Workspace stay"
-    );
+    assert_eq!(tabs(&state), Some(1), "the last Tab and its Workspace stay");
 }
 
 /// A Server stopping during a Start keeps a Workspace the Start made, which comes back

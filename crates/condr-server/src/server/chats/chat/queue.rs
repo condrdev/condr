@@ -110,8 +110,6 @@ pub(super) struct Queue {
     /// After that of every message there ever was.
     next_position: i64,
     pause: Option<PauseReason>,
-    /// A Team's messages waited for the Chat when the Server restarted, which are not here.
-    team_waits: bool,
     changed: bool,
 }
 
@@ -204,21 +202,14 @@ impl Queue {
         self.changed = true;
     }
 
-    /// The Server restarted. A Team that waited for the Chat waits on until the queue runs.
-    pub(super) fn pause_after_restart(&mut self, team_waits: bool) {
-        self.team_waits = team_waits;
-        self.pause(PauseReason::ServerRestarted);
-    }
-
     pub(super) fn run(&mut self) {
         self.pause = None;
-        self.team_waits = false;
         self.changed = true;
     }
 
     /// What it was paused for did not happen: it runs again unless something waits by now.
     pub(super) fn run_if_nothing_waits(&mut self) {
-        if self.messages.is_empty() && !self.team_waits {
+        if self.messages.is_empty() {
             self.run();
         }
     }
@@ -357,12 +348,9 @@ mod tests {
     #[test]
     fn a_pause_is_told_while_messages_wait_and_ends_when_nothing_does() {
         let mut queue = Queue::default();
-        queue.pause_after_restart(true);
+        queue.pause(PauseReason::ServerRestarted);
         assert!(queue.is_paused());
         assert_eq!(queue.paused(), None);
-        queue.run_if_nothing_waits();
-        assert!(queue.is_paused(), "the Team waits");
-        queue.pause_after_restart(false);
         queue.put_back(message(1));
         queue.run_if_nothing_waits();
         assert_eq!(queue.paused(), Some(PauseReason::ServerRestarted));

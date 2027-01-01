@@ -12,6 +12,7 @@ mod experts;
 mod files;
 mod first_run;
 mod git_graph;
+mod groups;
 mod handover;
 mod layout;
 mod new_chat;

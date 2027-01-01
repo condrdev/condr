@@ -307,6 +307,7 @@ fn a_conversation_goes_on_from_the_last_thing_said_before_a_turn() {
             }),
             load: false,
             settings: Settings::default(),
+            trusted: false,
         };
         let adapter = claude.adapter(AgentKind::Claude.chat().unwrap(), start);
         adapter.map(|adapter| adapter.command().0.join(" "))

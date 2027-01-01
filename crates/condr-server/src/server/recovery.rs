@@ -187,27 +187,31 @@ impl RuntimeState {
             || temporary_task_files(socket_path),
             |directory| directory.join("tasks"),
         );
-        let team_files = data_directory.as_ref().map_or_else(
-            || temporary_team_files(socket_path),
-            |directory| directory.join("team-runs"),
-        );
         let mut stored = stored::open(data_directory.as_deref());
         state.tasks = stored
             .as_mut()
             .map(|stored| tasks::Tasks::open(stored, files));
-        state.teams = stored
-            .as_mut()
-            .map(|stored| teams::Teams::open(stored, team_files));
+        state.teams = stored.as_mut().map(teams::Teams::open);
         if let Some(tasks) = state.tasks.as_mut() {
             state.approvals = tasks.take_approvals();
         }
         if let Some(directory) = &data_directory {
             state.scripts_directory = directory.join("scripts");
             state.chats.keep_images_in(directory.join("chat-images"));
+            // compat(0.4.0): the Briefs and long messages of the Team runs there were (ADR 0120).
+            let _ = std::fs::remove_dir_all(directory.join("team-runs"));
         }
-        state.restore_chats(stored.unwrap_or_default());
+        let mut stored = stored.unwrap_or_default();
+        let groups = std::mem::take(&mut stored.groups);
+        #[cfg(feature = "store")]
+        let store = stored.store.clone();
+        state.restore_chats(stored);
+        state.restore_groups(
+            groups,
+            #[cfg(feature = "store")]
+            store,
+        );
         state.release_lost_task_workspaces();
-        state.release_lost_team_panes();
         let workspace_roots = state
             .session
             .workspaces()

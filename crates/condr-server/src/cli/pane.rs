@@ -215,8 +215,8 @@ pub(super) fn pane_info(
             Some(PaneContent::Viewer(Viewer::Diff { .. })) => "diff",
             Some(PaneContent::Viewer(Viewer::File { .. })) => "preview",
             Some(PaneContent::Viewer(Viewer::GitGraph)) => "git-graph",
-            Some(PaneContent::Viewer(Viewer::TeamLog)) => "team-log",
             Some(PaneContent::Chat(_)) => "chat",
+            Some(PaneContent::Group(_)) => "group",
             Some(PaneContent::Unsupported) => "unsupported",
         },
         focused: tab.focused_pane().is_some_and(|pane| pane.id() == pane_id),
@@ -225,9 +225,10 @@ pub(super) fn pane_info(
         pinned: pane.is_some_and(Pane::pinned),
         cwd: pane.and_then(Pane::cwd).map(Path::to_path_buf),
         name: pane.and_then(Pane::name).map(str::to_owned),
-        title: match pane.and_then(Pane::chat) {
-            Some(chat) => chat.title.clone(),
-            None => terminal.and_then(|terminal| terminal.title.clone()),
+        title: match content {
+            Some(PaneContent::Chat(chat)) => chat.title.clone(),
+            Some(PaneContent::Group(group)) => Some(group.team.clone()),
+            _ => terminal.and_then(|terminal| terminal.title.clone()),
         },
         exited: terminal.is_some_and(|terminal| terminal.exited),
         agent: agent.map(|agent| agent.kind.id()),

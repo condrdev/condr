@@ -88,7 +88,7 @@ enum Look {
         /// Why it is greyed, where the user could change that (ADR 0115).
         reason: Option<SharedString>,
     },
-    Agent(AgentKind, SidebarStatusVisual),
+    Agent(Worker, SidebarStatusVisual),
     Tab {
         icon: Glyph,
     },
@@ -449,6 +449,7 @@ impl Condr {
                             icon: match tab.focused_pane().map(|pane| pane.content()) {
                                 Some(PaneContent::Terminal { .. }) | None => Glyph::SquareTerminal,
                                 Some(PaneContent::Chat(_)) => Glyph::MessageSquare,
+                                Some(PaneContent::Group(_)) => Glyph::UserRoundGroup,
                                 Some(_) => Glyph::FileText,
                             },
                         },
@@ -461,7 +462,8 @@ impl Condr {
                         ) else {
                             continue;
                         };
-                        let kind = agent.kind.label();
+                        let worker = Worker::in_pane(&connection.model, pane_id, agent.kind);
+                        let kind = worker.name();
                         // Its name or title, its kind before either is there, as in the
                         // sidebar.
                         let title = connection
@@ -477,7 +479,7 @@ impl Condr {
                                 english: None,
                                 detail: format!("{name}{device}"),
                                 enabled: true,
-                                look: Look::Agent(agent.kind, status),
+                                look: Look::Agent(worker, status),
                             },
                         ));
                     }
@@ -842,9 +844,14 @@ fn render_row(entry: &Entry, ranges: &[Range<usize>], grouped: bool, cx: &mut Ap
     };
     let mark: Option<AnyElement> = match &entry.look {
         Look::Action { .. } => None,
-        Look::Agent(kind, status) => Some(
-            CondrSidebarIcon::agent(*kind, *status, format!("{selector}-mark"), status.label)
-                .render(cx),
+        Look::Agent(worker, status) => Some(
+            CondrSidebarIcon::agent(
+                worker.clone(),
+                *status,
+                format!("{selector}-mark"),
+                status.label,
+            )
+            .render(cx),
         ),
         Look::Tab { icon } => Some(
             Icon::new(*icon)

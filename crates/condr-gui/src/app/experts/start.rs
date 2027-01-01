@@ -1,11 +1,10 @@
-//! Start on a Team (ADR 0082): the Workspace its Leader starts in and what it is asked.
-//! The dialog stays until the Server answers; a refusal sits under the Workspace, and a
-//! started Team shows its new Tab, the Leader beside the Team log.
+//! Start on a Team (ADR 0120): the Workspace its group chat opens in. The dialog stays until
+//! the Server answers; a refusal sits under the Workspace, and a started Team shows its group
+//! chat, where the person says what it is for.
 
 use super::*;
 use condr_core::WorkspaceId;
-use condr_core::protocol::{Failure, TeamMemberStarted, TeamResponse, TeamStart};
-use gpui_kit::component::input::{Textarea, TextareaState};
+use condr_core::protocol::{Failure, GroupStarted};
 use gpui_kit::component::select::{SearchableVec, Select, SelectItem, SelectState};
 
 /// One Workspace Start offers.
@@ -31,10 +30,9 @@ pub(in crate::app) struct StartForm {
     pub(in crate::app) key: ConnectionKey,
     pub(in crate::app) team: String,
     pub(in crate::app) workspace: Entity<SelectState<SearchableVec<WorkspaceItem>>>,
-    pub(in crate::app) message: Entity<TextareaState>,
     pub(in crate::app) error: Option<String>,
-    /// Sent, and not answered yet.
-    pub(in crate::app) pending: bool,
+    /// The Call that was sent and not answered yet.
+    pub(in crate::app) pending: Option<u64>,
 }
 
 impl Condr {
@@ -77,30 +75,29 @@ impl Condr {
         let workspace = cx.new(|cx| {
             SelectState::new(SearchableVec::new(items), selected, window, cx).searchable(true)
         });
-        let message = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(3, 8)
-                .placeholder(t!("experts.start.message_placeholder"))
-        });
         self.experts.start = Some(StartForm {
             key,
             team: name.clone(),
             workspace,
-            message: message.clone(),
             error: None,
-            pending: false,
+            pending: None,
         });
         let owner = cx.weak_entity();
+        // Enter starts: the Workspace the window shows is chosen already.
+        let submit = cx.focus_handle();
         window.defer(cx, move |window, cx| {
+            let first = submit.clone();
             window.open_modal(cx, move |dialog, window, cx| {
-                let (content_owner, ok_owner, close_owner) =
-                    (owner.clone(), owner.clone(), owner.clone());
+                let submit = submit.clone();
+                let (content_owner, ok_owner, start_owner, close_owner) =
+                    (owner.clone(), owner.clone(), owner.clone(), owner.clone());
                 let (pending, can_start) = owner
                     .upgrade()
                     .and_then(|condr| {
                         let start = condr.read(cx).experts.start.as_ref()?;
                         let chosen = start.workspace.read(cx).selected_value().is_some();
-                        Some((start.pending, chosen && !start.pending))
+                        let pending = start.pending.is_some();
+                        Some((pending, chosen && !pending))
                     })
                     .unwrap_or_default();
                 dialog
@@ -129,15 +126,15 @@ impl Condr {
                             .child(
                                 Button::new("dialog-primary-action")
                                     .debug_selector(|| "dialog-primary-action".into())
+                                    .track_focus(&submit)
                                     .primary()
                                     .loading(pending)
                                     .disabled(!can_start)
                                     .label(t!("experts.start.submit"))
-                                    .on_click(|_, window, cx| {
-                                        window.dispatch_action(
-                                            Box::new(Confirm { secondary: false }),
-                                            cx,
-                                        )
+                                    // The Workspace's menu would take a `Confirm` for its own.
+                                    .on_click(move |_, _, cx| {
+                                        let _ = start_owner
+                                            .update(cx, |this, cx| this.submit_start_team(cx));
                                     }),
                             ),
                     )
@@ -150,7 +147,7 @@ impl Condr {
                         let _ = close_owner.update(cx, |this, _| this.experts.start = None);
                     })
             });
-            message.update(cx, |message, cx| message.focus(window, cx));
+            first.focus(window, cx);
         });
     }
 
@@ -158,86 +155,74 @@ impl Condr {
         let Some(start) = &self.experts.start else {
             return;
         };
-        if start.pending {
+        if start.pending.is_some() {
             return;
         }
         let Some(workspace) = start.workspace.read(cx).selected_value().copied() else {
             return;
         };
-        let message = start.message.read(cx).value().to_string();
-        let message = (!message.trim().is_empty()).then_some(message);
         let (key, team) = (start.key, start.team.clone());
-        let sent = self.connection_mut(key).and_then(|connection| {
-            connection.device_teams.send(
-                &mut connection.outbox,
-                TeamRequest::StartTeam(TeamStart {
-                    team,
-                    workspace: Some(workspace),
-                    message,
-                    caller: None,
-                }),
-                TeamPurpose::Start,
-            )
-        });
+        let sent = self.start_group(key, team, workspace);
         let device = self
             .connection(key)
             .map(|connection| connection.label.clone())
             .unwrap_or_default();
         let start = self.experts.start.as_mut().expect("checked");
-        match sent {
-            Some(_) => {
-                start.pending = true;
-                start.error = None;
-            }
-            None => start.error = Some(t!("experts.not_connected", device = device).into()),
-        }
+        start.pending = sent;
+        start.error = match sent {
+            Some(_) => None,
+            None => Some(t!("experts.not_connected", device = device).into()),
+        };
         cx.notify();
     }
 
-    /// The Server answered Start: the dialog closes on the new Tab's Leader, or keeps the
-    /// refusal under its Workspace. A dialog closed meanwhile takes the person nowhere.
-    pub(in crate::app) fn team_started(
+    /// The connection to `key` ended, and with it the answer to the dialog's Start.
+    pub(in crate::app) fn start_lost(&mut self, key: ConnectionKey) {
+        let connection = self.connection(key);
+        let device = connection.map_or_else(String::new, |it| it.label.to_string());
+        let start = self.experts.start.as_mut();
+        if let Some(start) = start.filter(|start| start.key == key && start.pending.is_some()) {
+            start.pending = None;
+            start.error = Some(t!("experts.not_connected", device = device).into());
+        }
+    }
+
+    /// The Server answered the dialog's Start, if the Call `id` is that: it closes on the new
+    /// group chat, or keeps the refusal under its Workspace.
+    pub(in crate::app) fn start_answered(
         &mut self,
         key: ConnectionKey,
-        result: Result<TeamResponse, Failure>,
+        id: u64,
+        outcome: &Result<GroupStarted, Failure>,
         cx: &mut Context<Self>,
-    ) {
-        let open = self
-            .experts
-            .start
-            .as_ref()
-            .is_some_and(|start| start.key == key && start.pending);
-        match result {
-            Ok(TeamResponse::StartTeam(TeamMemberStarted {
-                member, warnings, ..
-            })) if open => {
+    ) -> bool {
+        let asked = |start: &&mut StartForm| start.key == key && start.pending == Some(id);
+        let Some(start) = self.experts.start.as_mut().filter(asked) else {
+            return false;
+        };
+        match outcome {
+            Ok(started) => {
+                let group = started.group;
                 self.experts.start = None;
                 self.in_window(self.main_window(), cx, move |this, window, cx| {
                     // `close_dialog` skips the dialog's own `on_close`; `start` is gone already.
                     window.close_dialog(cx);
-                    this.select_pane(key, member.pane, window, cx);
-                    for warning in warnings {
-                        window.push_notification(Notification::warning(warning), cx);
-                    }
+                    this.select_pane(key, group, window, cx);
                 });
             }
-            Ok(_) => {}
-            Err(error) => match self.experts.start.as_mut().filter(|_| open) {
-                Some(start) => {
-                    start.pending = false;
-                    start.error = Some(error.message);
-                }
-                None => self.report_error(t!("experts.request_failed", error = error.message), cx),
-            },
+            Err(failure) => {
+                start.pending = None;
+                start.error = Some(failure.message.clone());
+            }
         }
         cx.notify();
+        true
     }
 }
 
-/// The dialog's fields: the Workspace with its refusal under it, then the message.
+/// The dialog's one field: the Workspace, with its refusal under it.
 fn render_start(start: &StartForm, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let label = |text: Cow<'static, str>| div().text_sm().child(text.into_owned());
     let no_workspace = start.workspace.read(cx).selected_value().is_none();
     v_flex()
         .debug_selector(|| "team-start".into())
@@ -245,7 +230,7 @@ fn render_start(start: &StartForm, cx: &App) -> AnyElement {
         .child(
             v_flex()
                 .gap_1()
-                .child(label(t!("experts.start.workspace")))
+                .child(div().text_sm().child(t!("experts.start.workspace")))
                 .child(
                     div()
                         .debug_selector(|| "team-start-workspace".into())
@@ -263,22 +248,6 @@ fn render_start(start: &StartForm, cx: &App) -> AnyElement {
                     start.error.clone(),
                     cx,
                 )),
-        )
-        .child(
-            v_flex()
-                .gap_1()
-                .child(label(t!("experts.start.message")))
-                .child(
-                    div()
-                        .debug_selector(|| "team-start-message".into())
-                        .child(Textarea::new(&start.message)),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t!("experts.start.message_hint")),
-                ),
         )
         .into_any_element()
 }

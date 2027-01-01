@@ -863,7 +863,7 @@ fn what_the_server_sends_itself_is_never_a_command() {
         replaces: None,
     };
     let mut rig = Rig::new(Some("s1"));
-    rig.chat.restore(None, vec![(id, row)], Vec::new(), false);
+    rig.chat.restore(None, vec![(id, row)], Vec::new());
     rig.settle();
     assert!(!rig.chat.talk.conversation.queue().messages[0].command);
 }
@@ -915,7 +915,7 @@ fn a_message_id_stays_taken_after_clear_and_a_restart() {
     rows.sort_by_key(|(_, row)| row.position);
     assert!(rows.iter().all(|(_, row)| row.parts.is_none()));
     let mut rig = Rig::new(None);
-    rig.chat.restore(None, rows, Vec::new(), false);
+    rig.chat.restore(None, rows, Vec::new());
     again(&mut rig);
     assert_eq!(rig.chat.content().model, None);
     assert!(rig.jobs.is_empty());
@@ -1269,6 +1269,21 @@ fn a_message_the_agent_has_no_trace_of_goes_back_though_its_turn_began() {
         panic!("its Turn is over");
     };
     assert_eq!(turn.outcome, TurnOutcome::Lost);
+    // Without a Turn of its own it waits, for a group chat that gave it.
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.chat.exited(rig.chat.generation(), "killed\n");
+    rig.settle();
+    rig.chat.looked_up(&RecordRead::AskProcess, &HashSet::new());
+    rig.settle();
+    let view = rig.chat.view(&[id], None);
+    assert!(view.paused && !view.working && !view.problem);
+    let waits = crate::server::groups::HandState::Unknown;
+    assert_eq!(view.hands, [(id, waits)]);
+    rig.chat.go_on(Origin::Desktop).unwrap();
+    rig.start_with(Vec::new(), RecordRead::AskProcess);
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.given(), ["one", "one"]);
 
     // One refused fails a Turn of no message, and is not sent again for ever.
     let mut rig = Rig::running();
@@ -1324,7 +1339,7 @@ fn a_turn_cut_by_a_restart_is_lost_and_nothing_goes_on_by_itself() {
         ),
         (MessageId::from_u128(2), row(MessageState::Queued, 1, "two")),
     ];
-    rig.chat.restore(turn, messages, Vec::new(), false);
+    rig.chat.restore(turn, messages, Vec::new());
     rig.settle();
     assert_eq!(rig.state().0, AgentState::Error);
     assert_eq!(rig.chat.paused(), Some(PauseReason::ServerRestarted));
@@ -1388,7 +1403,7 @@ fn a_failed_turn_goes_on_after_a_restart_and_in_a_past_conversation() {
     };
     let mut restored = Rig::new(Some("s1"));
     restored.chat.had_failed(why.clone());
-    restored.chat.restore(None, Vec::new(), Vec::new(), false);
+    restored.chat.restore(None, Vec::new(), Vec::new());
     assert_eq!(restored.state(), (AgentState::Error, Some(why)));
     continues(&mut restored);
 
@@ -1485,43 +1500,28 @@ fn a_handover_that_failed_stays_one_until_a_process_begins() {
 }
 
 #[test]
-fn a_chat_a_team_waits_for_is_stopped_by_a_restart_until_someone_sends() {
+fn a_turn_that_had_ended_before_a_restart_pauses_nothing() {
     let id = MessageId::from_u128(1);
+    let mut rig = Rig::new(Some("s1"));
     let turn = Some(("t1".to_owned(), Some(id)));
-    // Its Turn had ended, which the Server had not heard.
-    let ended = |waits| {
-        let mut rig = Rig::new(Some("s1"));
-        rig.chat
-            .restore(turn.clone(), Vec::new(), Vec::new(), waits);
-        rig.chat.wake();
-        let record = vec![
-            Event::TurnStarted {
-                id: TurnId::new("t1"),
-                message: Some(id),
-                at: Some(7),
-            },
-            Event::TurnEnded {
-                id: TurnId::new("t1"),
-                outcome: TurnOutcome::Completed,
-                detail: None,
-                at: None,
-            },
-        ];
-        rig.start_with(record, RecordRead::Whole);
-        rig.say(json!({"type": "ready"}));
-        rig
-    };
-    assert!(!ended(false).chat.is_paused());
-    let mut rig = ended(true);
-    assert!(rig.chat.is_paused());
-    assert_eq!(rig.chat.paused(), None, "nothing of its own waits");
-    rig.send(2, "two").unwrap();
+    rig.chat.restore(turn, Vec::new(), Vec::new());
+    rig.chat.wake();
+    let record = vec![
+        Event::TurnStarted {
+            id: TurnId::new("t1"),
+            message: Some(id),
+            at: Some(7),
+        },
+        Event::TurnEnded {
+            id: TurnId::new("t1"),
+            outcome: TurnOutcome::Completed,
+            detail: None,
+            at: None,
+        },
+    ];
+    rig.start_with(record, RecordRead::Whole);
+    rig.say(json!({"type": "ready"}));
     assert!(!rig.chat.is_paused());
-    assert_eq!(rig.given(), ["two"]);
-
-    let mut idle = Rig::new(Some("s1"));
-    idle.chat.restore(None, Vec::new(), Vec::new(), true);
-    assert!(idle.chat.is_paused());
 }
 
 #[test]
@@ -1537,12 +1537,8 @@ fn a_message_caught_by_a_restart_is_told_from_the_record() {
             parts: Some(vec![MessagePart::Text("one".into())]),
             replaces: None,
         };
-        rig.chat.restore(
-            turn,
-            vec![(MessageId::from_u128(1), row)],
-            Vec::new(),
-            false,
-        );
+        rig.chat
+            .restore(turn, vec![(MessageId::from_u128(1), row)], Vec::new());
         rig.chat.wake();
         rig.start_with(record, read);
         rig.say(json!({"type": "ready"}));
@@ -1610,7 +1606,7 @@ fn a_queued_message_the_agent_had_before_a_crash_is_not_sent_again() {
     let restored = |record: Vec<Event>, read| {
         let mut rig = Rig::new(Some("s1"));
         let rows = vec![(id(1), row(0, "one")), (id(2), row(1, "two"))];
-        rig.chat.restore(None, rows, Vec::new(), false);
+        rig.chat.restore(None, rows, Vec::new());
         rig.chat.left_behind();
         rig.chat.wake();
         rig.chat.ended(rig.chat.generation());
@@ -1643,7 +1639,7 @@ fn a_queued_message_the_agent_had_before_a_crash_is_not_sent_again() {
     // The first message, in a conversation whose id was not kept: nothing can tell.
     let mut rig = Rig::new(None);
     let rows = vec![(id(1), row(0, "one")), (id(2), row(1, "two"))];
-    rig.chat.restore(None, rows, Vec::new(), false);
+    rig.chat.restore(None, rows, Vec::new());
     rig.chat.left_behind();
     rig.settle();
     assert_eq!(rig.rows[&id(1)].state, MessageState::Unconfirmed);
@@ -1660,13 +1656,14 @@ fn a_request_that_holds_nothing_waits_on_after_a_restart_unless_it_was_answered(
         load: true,
         settings: Settings::default(),
         until: None,
+        trusted: false,
     });
     for line in [asks("r1", true), asks("r2", false), asks("r3", false)] {
         cli.receive(line, &mut record);
     }
     let mut rig = Rig::new(Some("s1"));
     let answers = vec![(EntryId::new("r2"), user())];
-    rig.chat.restore(None, Vec::new(), answers, false);
+    rig.chat.restore(None, Vec::new(), answers);
     rig.chat.load();
     rig.settle();
     let job = rig.jobs.pop().unwrap();
@@ -1695,7 +1692,7 @@ fn a_message_of_a_conversation_the_server_never_learned_of_is_unconfirmed() {
         replaces: None,
     };
     let id = MessageId::from_u128(1);
-    rig.chat.restore(None, vec![(id, row)], Vec::new(), false);
+    rig.chat.restore(None, vec![(id, row)], Vec::new());
     rig.settle();
     assert_eq!(rig.rows[&id].state, MessageState::Unconfirmed);
     let shown = rig.chat.talk.conversation.entry(&message_entry(id));
@@ -1769,7 +1766,7 @@ fn a_message_no_record_names_is_delivered_once_its_turn_began_and_unconfirmed_be
         replaces: None,
     };
     let turn = Some((id.to_string(), Some(id)));
-    rig.chat.restore(turn, vec![(id, row)], Vec::new(), false);
+    rig.chat.restore(turn, vec![(id, row)], Vec::new());
     rig.chat.wake();
     rig.start_with(Vec::new(), RecordRead::AskProcess);
     for (turn, text) in [("load:1", "one"), ("load:2", "elsewhere")] {
@@ -1807,7 +1804,7 @@ fn a_queued_message_no_record_names_is_unconfirmed_when_the_last_turn_reads_the_
             replaces: None,
         };
         let rows = vec![(id(1), row(0, first)), (id(2), row(1, vec![text("two")]))];
-        rig.chat.restore(None, rows, Vec::new(), false);
+        rig.chat.restore(None, rows, Vec::new());
         rig.chat.left_behind();
         rig.chat.wake();
         rig.chat.ended(rig.chat.generation());
@@ -1865,7 +1862,7 @@ fn a_turn_a_message_with_a_file_began_is_found_where_no_record_names_it() {
         replaces: None,
     };
     let turn = Some((id.to_string(), Some(id)));
-    rig.chat.restore(turn, vec![(id, row)], Vec::new(), false);
+    rig.chat.restore(turn, vec![(id, row)], Vec::new());
     rig.chat.wake();
     rig.start_with(Vec::new(), RecordRead::AskProcess);
     rig.say(json!({"type": "started", "turn": "load:1"}));
@@ -1927,6 +1924,56 @@ fn a_chat_nobody_looks_at_frees_its_entries_and_reads_them_again() {
     rig.settle();
     assert!(rig.jobs[0].start.load && !rig.jobs[0].run);
     assert!(rig.jobs[0].epoch > before, "what a Client has is void");
+}
+
+/// A group chat waits for a conversation to be read, also where the last Server's process has
+/// to end first.
+#[test]
+fn a_conversation_is_read_once_the_process_before_has_ended() {
+    let mut rig = Rig::new(Some("s1"));
+    rig.chat.left_behind();
+    rig.chat.load();
+    rig.settle();
+    assert!(rig.jobs.is_empty());
+    rig.chat.ended(rig.chat.generation());
+    rig.settle();
+    assert!(rig.jobs[0].start.load && !rig.jobs[0].run);
+}
+
+/// A group chat hears how a Turn ended that `/clear` followed at once.
+#[test]
+fn the_turn_before_clear_is_still_told() {
+    use crate::server::groups::HandState;
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.send(2, "/clear").unwrap();
+    rig.send(3, "fresh").unwrap();
+    rig.finish(1, "completed");
+    let hands = [1, 3, 9].map(MessageId::from_u128);
+    let view = rig.chat.view(&hands, None);
+    assert_eq!(view.conversation, (1, 0));
+    let [(_, one), (_, fresh), (_, unknown)] = view.hands.try_into().unwrap();
+    assert!(matches!(one, HandState::Ended(ended) if ended.outcome == TurnOutcome::Completed));
+    assert_eq!((fresh, unknown), (HandState::Waiting, HandState::Gone));
+}
+
+/// Its group chat says what a message waits for, which its own state leaves to the other Pane.
+#[test]
+fn a_group_hears_that_the_conversation_is_open_elsewhere() {
+    let mut rig = Rig::new(Some("s1"));
+    rig.send(1, "one").unwrap();
+    let job = rig.jobs.pop().unwrap();
+    let held = ChatProblem {
+        pane: Some(condr_core::PaneId::from_u64(7)),
+        ..ChatProblem::new(ChatProblemKind::HeldElsewhere, "")
+    };
+    rig.chat.start_failed(job.generation, held);
+    rig.settle();
+    assert_eq!(rig.state(), (AgentState::Idle, None));
+    let view = rig.chat.view(&[MessageId::from_u128(1)], None);
+    assert_eq!(view.state, AgentState::Error);
+    assert_eq!(view.detail.as_deref(), Some("open elsewhere"));
 }
 
 #[test]

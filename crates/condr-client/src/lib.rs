@@ -8,6 +8,7 @@ pub mod cloud;
 mod connection;
 mod forward;
 mod frames;
+pub mod group;
 mod io;
 mod key;
 mod model;

@@ -9,6 +9,7 @@ mod clone;
 mod config;
 mod files;
 mod git;
+pub mod group;
 #[cfg(feature = "runtime")]
 mod machine;
 mod network;
@@ -88,9 +89,10 @@ pub use protocol::RunConfiguration;
 #[cfg(feature = "runtime")]
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};
 pub use session::{
-    ChatContent, CloseOutcome, ForkPoint, Pane, PaneContent, PaneDirection, PaneId, PaneLayout,
-    PaneRect, Session, SessionSnapshot, SnapshotError, SplitDirection, Tab, TabId, Viewer,
-    ViewerKind, Workspace, WorkspaceId, WorktreeAssociation, valid_diff_path,
+    ChatContent, CloseOutcome, ForkPoint, GroupContent, GroupMember, Pane, PaneContent,
+    PaneDirection, PaneId, PaneLayout, PaneRect, Session, SessionSnapshot, SnapshotError,
+    SplitDirection, Tab, TabId, Viewer, ViewerKind, Workspace, WorkspaceId, WorktreeAssociation,
+    valid_diff_path,
 };
 #[cfg(feature = "runtime")]
 pub use task::default_task_branch;
@@ -99,11 +101,9 @@ pub use task::{
     TaskStatus,
 };
 pub use team::{
-    DEFAULT_TEAM_MEMBERS, Delivery, DeliveryState, MAX_ROLE_NAME_BYTES, MAX_ROLE_PROMPT_BYTES,
-    MAX_TEAM_DESCRIPTION_BYTES, MAX_TEAM_MEMBERS, MAX_TEAM_MESSAGE_BYTES, MAX_TEAM_NAME_BYTES,
-    MAX_TEAM_ROLES, MemberRecord, MemberStatus, Role, RunAction, RunTarget, Team, TeamId,
-    TeamLogEntry, TeamLogEvent, TeamLogUpdate, TeamMessage, TeamRunId, TeamRunRecord,
-    TeamRunStatus, can_join_team, valid_role_name,
+    DEFAULT_TEAM_MEMBERS, MAX_ROLE_NAME_BYTES, MAX_ROLE_PROMPT_BYTES, MAX_TEAM_DESCRIPTION_BYTES,
+    MAX_TEAM_MEMBERS, MAX_TEAM_MESSAGE_BYTES, MAX_TEAM_NAME_BYTES, MAX_TEAM_ROLES, Role,
+    RoleSettings, Team, TeamId, can_join_team, valid_role_name,
 };
 pub use terminal::{
     CELL_BLINK, CELL_BOLD, CELL_FAINT, CELL_INVERSE, CELL_INVISIBLE, CELL_ITALIC, CELL_OVERLINE,

@@ -52,7 +52,6 @@ mod startup;
 mod switch;
 mod syntax;
 mod tasks;
-mod team_log;
 mod teams;
 mod terminal_images;
 mod terminal_input;
@@ -61,6 +60,7 @@ mod transfers;
 mod updates;
 mod viewer_panel;
 mod window_view;
+mod worker;
 mod workspace;
 mod workspace_resources;
 
@@ -196,6 +196,7 @@ use terminal_input::{
 use terminal_panel::TerminalPanel;
 use updates::{PackageState, UpdateChannel, UpdateCheck, UpdateState, channel_label};
 use window_view::{ContentPage, Sidebars, WindowScope, WindowView, workspace_of_tab};
+use worker::Worker;
 use workspace_resources::{DeviceDiffs, DeviceFiles, DeviceGitLog, DeviceRepositories};
 
 pub(crate) use startup::run;
@@ -402,8 +403,6 @@ pub(crate) struct Condr {
     ports_form: Option<ports::PortsForm>,
     /// The Experts page's Device, selection and form, kept between visits (ADR 0082).
     experts: experts::ExpertsPage,
-    /// The Team log viewers' folding and scroll (ADR 0082).
-    team_log: team_log::TeamLogState,
     /// Wakes the GUI when a forward or a Stream connection changes.
     ports_events: Option<async_channel::Sender<()>>,
     /// Where the last download was saved this run; the save dialog opens there.
@@ -680,7 +679,6 @@ impl Condr {
             add_device: None,
             ports_form: None,
             experts: Default::default(),
-            team_log: Default::default(),
             ports_events: None,
             last_download_directory: None,
             next_transfer_id: 0,

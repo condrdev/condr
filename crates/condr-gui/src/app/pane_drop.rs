@@ -92,7 +92,11 @@ pub(super) fn drop_target(
         let owner = owner.clone();
         move |window: &mut Window, cx: &mut App| {
             let accepted = owner
-                .update(cx, |app, cx| app.press_pane(key, pane_id, window, cx))
+                .update(cx, |app, cx| {
+                    // A Member's Chat is in its group chat's Pane.
+                    let pane = app.group_around(key, pane_id);
+                    app.press_pane(key, pane, window, cx)
+                })
                 .unwrap_or(false);
             if accepted {
                 focus.focus(window, cx);

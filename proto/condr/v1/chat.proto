@@ -61,6 +61,8 @@ service ChatService {
   rpc HandOver(Handover) returns (stream HandoverProgress);
   // The Workspace's files and folders whose path fits `query`, best first.
   rpc SearchChatFiles(ChatFileQuery) returns (ChatFiles);
+  // What an Agent's CLI offers, without a Chat being open (ADR 0120).
+  rpc GetChatOffer(ChatOfferQuery) returns (ChatOffer);
 }
 
 // Who acts: a record, not a permission.
@@ -345,6 +347,10 @@ message ChatQueuedMessage {
   bool command = 6;
   // The message whose place it takes, by its Entry: that and all after it go with it.
   optional string replaces = 7;
+}
+
+message ChatOfferQuery {
+  AgentKind agent = 1;
 }
 
 message ChatOffer {

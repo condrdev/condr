@@ -2,6 +2,7 @@
 //! dialogs. A widget draws, at least two features use it, and it depends on no feature and
 //! not on the root entity; `tests::widgets_depend_on_no_feature` holds the line.
 
+pub(crate) mod agent_menu;
 pub(crate) mod avatar;
 pub(crate) mod choice;
 pub(crate) mod chooser;

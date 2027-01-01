@@ -376,7 +376,7 @@ fn what_cannot_be_taken_in_is_asked_for_again_whole_once() {
         ));
         let ended = Received::Ended(UNREADABLE.to_owned());
         assert_eq!(model.receive(lost()), ended);
-        model.reopened = Instant::now().checked_sub(UNKNOWN_MESSAGE_WINDOW);
+        model.reopened = Reopened(Instant::now().checked_sub(UNKNOWN_MESSAGE_WINDOW));
         assert_eq!(model.receive(lost()), Received::Reopen);
     }
     let gone = Failure::new("pane_not_found", "the Pane is closed");
@@ -584,6 +584,27 @@ fn an_edit_lets_go_of_what_came_after_and_says_whether_files_changed() {
     assert_eq!(model.last_editable().unwrap().id, id("m3"));
     let forks: Vec<_> = model.turns().iter().map(|turn| model.forks(turn)).collect();
     assert_eq!(forks, [true, true, false]);
+
+    // What a group chat gave its Member was not written in this Chat (ADR 0120).
+    let given = condr_core::group::write_wake(&condr_core::group::Wake {
+        team: "pair",
+        member: "dev",
+        about: None,
+        background: &[],
+        left_out: 0,
+        messages: &[("user".into(), vec![MessagePart::Text("fix it".into())])],
+    });
+    let EntryContent::User(message) = user() else {
+        unreachable!("a message");
+    };
+    let given = EntryContent::User(UserMessage {
+        parts: given,
+        ..message
+    });
+    let told = Told::default().turn("t1", TurnOutcome::Completed);
+    let mut member = told.entry("m1", Some("t1"), given).model();
+    member.offer.abilities.edit = true;
+    assert_eq!(member.last_editable(), None);
 
     // One sent since, on which nothing has begun yet, is the last, and cannot be edited yet.
     let sent = |unconfirmed| {

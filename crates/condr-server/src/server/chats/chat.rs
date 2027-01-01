@@ -6,6 +6,7 @@
 mod back;
 mod queue;
 
+use super::super::groups::Ended;
 use super::adapter::{
     Adapter, Event, Message, Output, Part, RecordRead, Settings, Start, StartFrom,
 };
@@ -18,9 +19,10 @@ use condr_core::chat::{
     CLEAR_COMMAND, ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatState,
     EFFORT_COMMAND, Entry, EntryContent, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED,
     MODEL_COMMAND, Marker, MarkerKind, MessageId, MessagePart, Origin, PauseReason, RequestAnswer,
-    RequestContent, RequestState, STANDARD_SPEED, Sender, SenderKind, Turn, TurnId, TurnOutcome,
-    ULTRACODE, UserMessage, cut_text, goes_on, plain_text, summary_line,
+    RequestContent, RequestOutcome, RequestState, STANDARD_SPEED, Sender, SenderKind, Turn, TurnId,
+    TurnOutcome, ULTRACODE, UserMessage, cut_text, goes_on, plain_text, summary_line,
 };
+use condr_core::group::said_in;
 use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, kind};
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent, ForkPoint};
 use queue::{Images, Place, Queue, Queued};
@@ -236,6 +238,8 @@ pub(super) struct Chat {
     arriving: bool,
     /// Start again once the process that ends has ended.
     again: bool,
+    /// Or only read the conversation then.
+    load_again: bool,
     queue: Queue,
     sent: Vec<Sent>,
     caught: Vec<Caught>,
@@ -268,6 +272,12 @@ pub(super) struct Chat {
     /// Images of messages the Turn under way has, gone with it.
     staged: Vec<(EntryId, Vec<String>)>,
     epoch: u64,
+    /// How often its conversation was another from some point on, and how often it was
+    /// compacted, since the Server started: a group chat tells a Member again how it works.
+    pub(super) conversations: (u64, u64),
+    /// The last Turn of the conversation `/clear` took, and the messages it was for: it may
+    /// have ended only just before.
+    pub(super) cleared: Option<(Vec<MessageId>, Ended)>,
     /// Something changed besides a growing text.
     pub(super) loud: bool,
     effects: Vec<Effect>,
@@ -312,6 +322,7 @@ impl Chat {
             problem: None,
             arriving: false,
             again: false,
+            load_again: false,
             queue: Queue::default(),
             sent: Vec::new(),
             caught: Vec::new(),
@@ -332,6 +343,8 @@ impl Chat {
             busy: now.awake,
             staged: Vec::new(),
             epoch: now.clock,
+            conversations: (0, 0),
+            cleared: None,
             loud: true,
             effects: Vec::new(),
             kept: (None, None),
@@ -352,7 +365,6 @@ impl Chat {
         turn: TurnRow,
         messages: Vec<(MessageId, MessageRow)>,
         answers: Vec<(EntryId, Sender)>,
-        team_waits: bool,
     ) {
         self.actors.answers = answers.into_iter().collect();
         if let Some((id, message)) = turn {
@@ -378,8 +390,8 @@ impl Chat {
                 MessageState::Sent | MessageState::Delivered => self.catch(message),
             }
         }
-        if self.cut.is_some() || self.queued() > 0 || team_waits {
-            self.queue.pause_after_restart(team_waits);
+        if self.cut.is_some() || self.queued() > 0 {
+            self.queue.pause(PauseReason::ServerRestarted);
         }
         self.show_unconfirmed();
         // The Server stopped before it could keep which conversation that is.
@@ -462,7 +474,7 @@ impl Chat {
         let mut waiting = self.queue.iter();
         self.title.clone().or_else(|| {
             let first = waiting.find(|queued| !queued.command.as_ref().is_some_and(own))?;
-            let opening = summary_line(&plain_text(&first.parts));
+            let opening = summary_line(&said_in(&plain_text(&first.parts)));
             Some(if opening.is_empty() {
                 "Image".into()
             } else {
@@ -482,6 +494,14 @@ impl Chat {
 
     pub(super) fn problem(&self) -> Option<&ChatProblem> {
         self.problem.as_ref()
+    }
+
+    /// Which of Condr's Panes has its conversation open, in a line.
+    pub(super) fn held_elsewhere(&self) -> Option<String> {
+        let elsewhere = |problem: &&ChatProblem| {
+            problem.kind == ChatProblemKind::HeldElsewhere && problem.pane.is_some()
+        };
+        self.problem.as_ref().filter(elsewhere).map(problem_line)
     }
 
     /// Its process starts, and has neither shaken hands nor met a problem.
@@ -573,6 +593,10 @@ impl Chat {
         }
     }
 
+    pub(super) fn was_cut_by_restart(&self) -> bool {
+        self.cut.as_ref().is_some_and(|cut| cut.restart)
+    }
+
     pub(super) fn turn_row(&self) -> TurnRow {
         if let Some(cut) = self.cut.as_ref().filter(|cut| cut.restart) {
             return Some((cut.turn.to_string(), cut.message));
@@ -584,7 +608,7 @@ impl Chat {
     /// Why the last Turn failed, while nothing has gone on with it. One cut off by a restart
     /// is still in [`Self::turn_row`].
     pub(super) fn failure_row(&self) -> Option<String> {
-        let cut = self.cut.as_ref().is_some_and(|cut| cut.restart);
+        let cut = self.was_cut_by_restart();
         self.failure.clone().filter(|_| self.unfinished && !cut)
     }
 
@@ -657,9 +681,23 @@ impl Chat {
     /// Reads the conversation if it is not here, starting a process only where nothing else
     /// tells it.
     pub(super) fn load(&mut self) {
-        let idle = matches!(self.process, Process::None) && !self.looking && !self.held;
-        if !self.loaded && self.problem.is_none() && idle {
-            self.start(false, None);
+        if self.loaded || self.problem.is_some() || self.held {
+            return;
+        }
+        match self.process {
+            Process::None if !self.looking => self.start(false, None),
+            Process::None | Process::Ending => self.load_again = true,
+            _ => {}
+        }
+    }
+
+    /// What was to begin once the process that ended had ended.
+    fn begin_again(&mut self) {
+        let load = std::mem::take(&mut self.load_again);
+        if std::mem::take(&mut self.again) {
+            self.wake();
+        } else if load {
+            self.load();
         }
     }
 
@@ -705,6 +743,7 @@ impl Chat {
                 until,
                 load: !self.loaded,
                 settings: self.settings(),
+                trusted: false,
             },
             actors: self.actors.clone(),
             epoch,
@@ -972,6 +1011,13 @@ impl Chat {
                 }
             }
             Event::Put(entry) if self.said(&entry) => {}
+            Event::Put(entry) => {
+                let compacted = matches!(&entry.content, EntryContent::Marker(marker)
+                    if marker.kind == MarkerKind::Compacted);
+                let new = self.talk.conversation.entry(&entry.id).is_none();
+                self.conversations.1 += u64::from(compacted && new);
+                self.talk.apply(Event::Put(entry), &self.actors, now);
+            }
             event => self.talk.apply(event, &self.actors, now),
         }
     }
@@ -1392,7 +1438,7 @@ impl Chat {
         if matches!(self.process, Process::Starting) {
             self.process = Process::None;
         }
-        self.again = false;
+        (self.again, self.load_again) = (false, false);
         self.loud = true;
     }
 
@@ -1605,9 +1651,7 @@ impl Chat {
                 None => self.resolve(Found::Only(&HashSet::new())),
             }
         }
-        if std::mem::take(&mut self.again) {
-            self.wake();
-        }
+        self.begin_again();
     }
 
     /// What the CLI's record says of the messages caught in between: those of `ids` are in it.
@@ -1628,9 +1672,7 @@ impl Chat {
             self.session = None;
             self.talk.session = None;
         }
-        if std::mem::take(&mut self.again) {
-            self.wake();
-        }
+        self.begin_again();
     }
 
     /// Settles each message caught in between.
@@ -1767,17 +1809,17 @@ impl Chat {
     }
 
     /// Whether its Agent is at work, or a subagent is, which over ACP may outlast its Turn.
-    fn is_working(&self) -> bool {
+    pub(super) fn is_working(&self) -> bool {
         self.talk.turn.is_some() || !self.sent.is_empty() || !self.talk.subagents.is_empty()
     }
 
     /// Whether the next message goes as soon as its process is where that goes.
-    fn is_about_to_work(&self) -> bool {
+    pub(super) fn is_about_to_work(&self) -> bool {
         self.has_process() && self.queue.is_due()
     }
 
     /// Whether its process has something to do or to wait for, apart from what it left running.
-    fn is_busy(&self) -> bool {
+    pub(super) fn is_busy(&self) -> bool {
         self.is_working()
             || self.queued() > 0
             || self.talk.requests.iter().any(|request| {
@@ -2029,7 +2071,7 @@ impl Chat {
 
     /// Whether a message sent now has a Turn to join: the one under way, or the one that what
     /// is before it is about to begin; none that is being stopped.
-    fn has_turn_ahead(&self) -> bool {
+    pub(super) fn has_turn_ahead(&self) -> bool {
         let waits = self.queued() > 0 && !self.queue.is_paused();
         self.interrupted.is_none() && (self.talk.turn.is_some() || !self.sent.is_empty() || waits)
     }
@@ -2092,8 +2134,9 @@ impl Chat {
         }
     }
 
-    /// Goes on after a problem, a Turn that came to nothing, or a pause.
-    pub(super) fn go_on(&mut self, origin: Origin) -> Result<(), Failure> {
+    /// Goes on after a problem, a Turn that came to nothing, or a pause, and gives the message
+    /// that does.
+    pub(super) fn go_on(&mut self, origin: Origin) -> Result<Option<MessageId>, Failure> {
         if let Some(problem) = &self.problem {
             let refuse = |kind, message: &str| Err(Failure::new(kind, message));
             match problem.kind {
@@ -2113,8 +2156,10 @@ impl Chat {
         let first = self.queue.iter().next();
         let replaced = first.is_some_and(|first| first.replaces.is_some());
         let idle = self.talk.turn.is_none() && self.sent.is_empty();
+        let mut with = None;
         if self.unfinished && idle && !replaced {
             let id = MessageId::from_uuid(uuid::Uuid::new_v4());
+            with = Some(id);
             let sender = Sender {
                 kind: SenderKind::Condr,
                 name: None,
@@ -2127,9 +2172,13 @@ impl Chat {
             self.enqueue(message, Place::First)?;
             self.unfinished = false;
             self.problem = None;
-        } else if self.paused().is_some() {
+        } else if self.paused().is_some() || !self.caught.is_empty() {
             self.queue.run();
             self.problem = None;
+            // Those caught in between may be for the next process to tell of.
+            if !self.caught.is_empty() {
+                self.wake();
+            }
         } else if self.problem.take().is_some() {
             self.wake();
         } else {
@@ -2139,7 +2188,7 @@ impl Chat {
             ));
         }
         self.loud = true;
-        Ok(())
+        Ok(with)
     }
 
     /// Someone trusts the folder, which the Chat has to ask for.
@@ -2269,6 +2318,7 @@ impl Chat {
         if matches!(self.process, Process::Starting) {
             self.process = Process::None;
         }
+        self.conversations.0 += 1;
         let epoch = self.next_epoch();
         let offer = self.talk.conversation.offer().clone();
         let mut talk = Talk::new(epoch);
@@ -2320,6 +2370,7 @@ impl Chat {
         self.unanswered.clear();
         self.looking = false;
         self.at_work();
+        self.cleared = self.last_ended(&self.taken);
         self.start_over(true);
         self.drop_staged();
     }
@@ -2363,6 +2414,18 @@ impl Chat {
         Ok(())
     }
 
+    /// What the Request `id` asked, in a line, and what came of it.
+    pub(super) fn answered(&self, id: &EntryId) -> (String, Option<RequestOutcome>) {
+        let Some(entry) = self.talk.conversation.entry(id) else {
+            return (String::new(), None);
+        };
+        let outcome = match entry.request().map(|request| &request.state) {
+            Some(RequestState::Answered { outcome, .. }) => Some(*outcome),
+            _ => None,
+        };
+        (requests::detail(entry), outcome)
+    }
+
     /// Another Pane has the conversation now, so this one gives way until it lets go.
     pub(super) fn give_way(&mut self, problem: ChatProblem) {
         self.stop();
@@ -2380,14 +2443,29 @@ impl Chat {
 
     /// What became of the message a sender waits for; `None` while there is nothing to say.
     pub(super) fn waited(&self, id: MessageId) -> Option<Result<ChatWaited, Failure>> {
-        let ended = |turn: &Turn| {
-            Some(Ok(ChatWaited::Ended {
+        match self.turn_of(id)? {
+            Ok(turn) if turn.outcome == TurnOutcome::Running => {
+                let requests = self.waiting_requests(&mut { REQUESTS_BYTES });
+                // One interrupted is about to end.
+                let blocked = self.interrupted.is_none() && !requests.is_empty();
+                blocked.then_some(Ok(ChatWaited::Blocked { requests }))
+            }
+            Ok(turn) => Some(Ok(ChatWaited::Ended {
                 turn: turn.clone(),
                 answer: self.talk.answer(&turn.id),
-            }))
-        };
+            })),
+            Err(()) => Some(Err(Failure::new(
+                kind::MESSAGE_NOT_FOUND,
+                "the Chat has no such message",
+            ))),
+        }
+    }
+
+    /// The Turn a message began or joined, or that the Chat has it no longer; `None` while
+    /// that is not known yet.
+    pub(super) fn turn_of(&self, id: MessageId) -> Option<Result<&Turn, ()>> {
         if let Some(turn) = self.done.iter().find(|turn| turn.message == Some(id)) {
-            return ended(turn);
+            return Some(Ok(turn));
         }
         let conversation = &self.talk.conversation;
         // One caught in between may go back to the queue yet. Where only the next process can
@@ -2404,21 +2482,18 @@ impl Chat {
             conversation.turn(entry.turn.as_ref()?)
         });
         match turn {
-            Some(turn) if turn.outcome == TurnOutcome::Running => {
-                let requests = self.waiting_requests(&mut { REQUESTS_BYTES });
-                // One interrupted is about to end.
-                let blocked = self.interrupted.is_none() && !requests.is_empty();
-                blocked.then_some(Ok(ChatWaited::Blocked { requests }))
-            }
-            Some(turn) => ended(turn),
+            Some(turn) => Some(Ok(turn)),
             None if self.sent_index(Some(id)).is_some() => None,
             // It may be there once the conversation is.
             None if !self.loaded && self.knows(id) => None,
-            None => Some(Err(Failure::new(
-                kind::MESSAGE_NOT_FOUND,
-                "the Chat has no such message",
-            ))),
+            None => Some(Err(())),
         }
+    }
+
+    /// Whether only the next process can tell what became of the message, and there is none.
+    pub(super) fn awaits_process(&self, id: MessageId) -> bool {
+        let none = matches!(self.process, Process::None) && !self.looking;
+        none && self.caught.iter().any(|caught| caught.message.id == id)
     }
 
     pub(super) fn is_queued(&self, id: MessageId) -> bool {
@@ -2806,7 +2881,7 @@ fn user_entry(message: &Queued, steered: bool, at: u64) -> Entry {
         at: Some(at),
         ended_at: Some(at),
         status: EntryStatus::Completed,
-        summary: summary_line(&plain_text(&message.parts)),
+        summary: summary_line(&said_in(&plain_text(&message.parts))),
         cut: None,
         content: EntryContent::User(UserMessage {
             id: Some(message.id),

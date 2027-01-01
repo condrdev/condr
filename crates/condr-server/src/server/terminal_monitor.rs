@@ -432,10 +432,22 @@ pub(super) fn apply_agent_refresh(
                     | condr_core::AgentState::Error
             )
     });
+    // A Member's state is its group chat's to tell, and only to who watches that (ADR 0120).
+    if state.groups.of(pane_id).is_some() {
+        match next {
+            Some(agent) => _ = state.agents.insert(pane_id, agent),
+            None => _ = state.agents.remove(&pane_id),
+        }
+        state.agent_changed(pane_id, turn_moved);
+        return;
+    }
     // The one place that sees both states, so pushes are found here (ADR 0047).
     let alert = next
         .as_ref()
-        .and_then(|next| condr_core::AgentAlert::between(previous, next));
+        .and_then(|next| match state.groups.contains(pane_id) {
+            true => condr_core::AgentAlert::in_group(previous, next),
+            false => condr_core::AgentAlert::between(previous, next),
+        });
     let is_done = |agent: Option<&AgentSnapshot>| {
         agent.is_some_and(|agent| agent.state == condr_core::AgentState::Done)
     };

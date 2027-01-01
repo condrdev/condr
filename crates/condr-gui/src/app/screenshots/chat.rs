@@ -635,7 +635,7 @@ fn asking(chinese: bool) -> Sample {
         vec![
             option("diff", "Diff Pane", ""),
             option("graph", "Git Graph", ""),
-            option("log", "Team Log", ""),
+            option("files", "Files", ""),
         ],
     );
     second.multiple = true;

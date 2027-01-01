@@ -388,7 +388,7 @@ Server 继承启动它的进程的环境变量，不会自行读取 Shell 配置
 | `config.toml` | 配置 | 窗口、Server 与 CLI 共用的配置 | 全部设置回退为默认值，已保存的远程设备列表清空 |
 | `device-key` | 数据 | 设备 Ed25519 密钥 | 下次启动重新生成密钥，原有对端设备需重新配对 |
 | `authorized-clients.json` | 数据 | 已配对设备列表（JSON 数组，每台设备一项） | 已配对设备下次连接时被拒绝，需重新配对 |
-| `server.sqlite` | 数据 | Server 数据库，保存 Task、Team 及其运行记录、已确认的仓库命令，以及对话中排队的消息 | 需在 Server 停止时操作；删除后上述内容丢失 |
+| `server.sqlite` | 数据 | Server 数据库，保存 Task、Team、群聊及其消息、已确认的仓库命令，以及对话中排队的消息 | 需在 Server 停止时操作；删除后上述内容丢失 |
 | `updates/` | 数据 | 已下载的更新安装包（仅 macOS 与 Windows） | 下次检查更新时重新下载 |
 | `condr-server-<id>.snapshot` | 状态 | Session 快照（Workspace、Tab 与 Pane 布局） | 需在 Server 停止时操作；下次启动丢弃所有会话布局（磁盘文件与 Worktree 不受影响） |
 | `condr-gui.state` | 状态 | 窗口位置与尺寸、侧边栏宽度以及各 Workspace 的视图状态 | 窗口恢复默认尺寸与布局 |

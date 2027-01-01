@@ -85,7 +85,7 @@ fn refused(server: &Server, pane: PaneId, to_chat: bool, why: &str) -> Failure {
 impl Server {
     /// The first Pane of a new Workspace of `work`, with a shell in it. The folder is
     /// trusted, which the CLIs ask about in a terminal before anything else.
-    fn shell(&self, client: &mut ClientConnection) -> PaneId {
+    pub(super) fn shell(&self, client: &mut ClientConnection) -> PaneId {
         let work = self.work.to_str().unwrap();
         let key = if cfg!(windows) {
             &work.replace('\\', "/")
@@ -126,7 +126,7 @@ impl Server {
     }
 
     /// The Agent under `name` in a terminal, with one Turn.
-    fn terminal(&self, client: &mut ClientConnection, name: &str) -> PaneId {
+    pub(super) fn terminal(&self, client: &mut ClientConnection, name: &str) -> PaneId {
         let pane = self.shell(client);
         let shown = pane.as_u64().to_string();
         let kind = self.agent.id();
@@ -136,7 +136,7 @@ impl Server {
         pane
     }
 
-    fn shows(&self, pane: PaneId, text: &str) {
+    pub(super) fn shows(&self, pane: PaneId, text: &str) {
         let read = ["pane", "read", &pane.as_u64().to_string()];
         until(text, || {
             let screen = self.condr(None, &read).output().unwrap().stdout;
@@ -294,43 +294,6 @@ fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
         };
         assert!(known, "{senders:?}");
     });
-}
-
-/// It is the Member it was, and hears its Team as any Chat hears a sender.
-#[test]
-fn a_teams_message_reaches_a_member_that_became_a_chat() {
-    let server = Server::new();
-    let mut client = server.connect();
-    server.shell(&mut client);
-    let workspace = client.session().unwrap().workspaces()[0].id().as_u64();
-    let workspace = workspace.to_string();
-    let team = server.root.join("solo.json");
-    let role = json!({ "name": "lead", "agent": "claude", "prompt": "Lead.", "leader": true });
-    let solo = json!({ "name": "solo", "max_members": 1, "roles": [role] });
-    std::fs::write(&team, solo.to_string()).unwrap();
-    server.run(&["team", "set", "--file", team.to_str().unwrap()]);
-    let started = server.run(&["team", "start", "solo", "--workspace", &workspace]);
-    let pane = PaneId::from_u64(started["member"]["pane"].as_u64().unwrap());
-    idle(&mut client);
-    server.prompt(pane, "scenario short");
-
-    hand_over(&server, pane, true);
-    let send = ["team", "send", "leader", "scenario answer", "--workspace"];
-    server.run(&[&send[..], &[&workspace]].concat());
-    let mut view = View::open(&server, pane);
-    view.until("it has answered", |model| {
-        let last = model.turns().last();
-        model.turns().len() == 2 && last.unwrap().outcome == TurnOutcome::Completed
-    });
-    let turns = view.model.turns();
-    let sender = turns[1].sender.as_ref().unwrap();
-    assert_eq!(sender.origin, Origin::Server);
-    let said = conversation(&view.model);
-    let message = said.iter().find(|text| text.contains("scenario answer"));
-    assert!(
-        message.unwrap().starts_with("[team · from the user]"),
-        "{said:?}"
-    );
 }
 
 /// Something for the shell to run beside the Agent. Not `cmd.exe`: as it starts it turns the

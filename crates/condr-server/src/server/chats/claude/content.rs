@@ -11,6 +11,7 @@ use condr_core::chat::{
     RequestContent, RequestKind, RequestOutcome, RequestState, TodoItem, TodoStatus, UserMessage,
     plain_text, summary_line,
 };
+use condr_core::group::said_in;
 use relative_path::RelativePathBuf;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -492,7 +493,7 @@ pub(super) fn said(uuid: &str, content: &Value) -> Said {
 }
 
 pub(super) fn message(place: &Place, uuid: &str, message: UserMessage) -> Entry {
-    let summary = summary_line(&plain_text(&message.parts));
+    let summary = summary_line(&said_in(&plain_text(&message.parts)));
     place.entry(uuid, summary, EntryContent::User(message))
 }
 

@@ -1,9 +1,10 @@
 //! The Server's database, opened once as the Server starts for the Tasks (ADR 0068), the
-//! approved repository commands (ADR 0084), the Teams (ADR 0082) and what it needs of the
-//! Chats across a restart (ADR 0115).
+//! approved repository commands (ADR 0084), the Teams (ADR 0082), their group chats (ADR 0120)
+//! and what it needs of the Chats across a restart (ADR 0115).
 
 use super::chats::stored::StoredChat;
-use condr_core::{PaneId, Task, Team, TeamRunRecord};
+use super::groups::StoredGroup;
+use condr_core::{PaneId, Task, Team};
 use std::collections::BTreeMap;
 
 /// What the database held when the Server started, and the writer that keeps it.
@@ -14,7 +15,7 @@ pub(super) struct Stored {
     pub(super) tasks: Vec<Task>,
     pub(super) approvals: std::collections::HashSet<String>,
     pub(super) teams: Vec<Team>,
-    pub(super) runs: Vec<TeamRunRecord>,
+    pub(super) groups: BTreeMap<PaneId, StoredGroup>,
     pub(super) chats: BTreeMap<PaneId, StoredChat>,
 }
 
@@ -39,7 +40,7 @@ pub(super) fn open(data_directory: Option<&std::path::Path>) -> Option<Stored> {
                 tasks: opened.tasks,
                 approvals: opened.approvals,
                 teams: opened.teams,
-                runs: opened.runs,
+                groups: opened.groups,
                 chats: opened.chats,
             },
             Err(error) => {

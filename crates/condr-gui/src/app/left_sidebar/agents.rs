@@ -391,7 +391,8 @@ impl Condr {
                         .into_any_element(),
                 ));
             }
-            let kind = agent.kind.label();
+            let worker = Worker::in_pane(&connection.model, pane_id, agent.kind);
+            let kind = worker.name();
             let title = connection
                 .model
                 .given_title(pane_id)
@@ -407,13 +408,13 @@ impl Condr {
                     title,
                 )
                 .icon(CondrSidebarIcon::agent(
-                    agent.kind,
+                    worker.clone(),
                     status,
                     format!("agents-status-{key}-{pane}-{}", status.key),
                     format!("{kind}: {}", status.label),
                 ))
                 // What it waits for or why it halted, while it says so (ADR 0024).
-                .when_some(agent.detail.clone(), |item, text| item.detail(text))
+                .when_some(worker.detail(agent), |item, text| item.detail(text))
                 // By state, or pinned, its heading does not name its Workspace, so the row
                 // does, and its mark's badge its state.
                 .when(order.by_state || pinned, |item| {

@@ -217,11 +217,16 @@ fn the_store_is_the_persons_alone() {
     drop(opened);
 }
 
-/// ADR 0082: Teams and their runs come back as they were written, and a deleted one does
-/// not.
+/// ADR 0082, ADR 0120: Teams and group chats come back as they were written, and a deleted
+/// one does not.
 #[test]
-fn teams_and_their_runs_survive_a_restart() {
-    use condr_core::{AgentKind, Role, TabId, TeamRunRecord};
+fn teams_and_group_chats_survive_a_restart() {
+    use condr_core::chat::{MessagePart, Origin, SenderKind};
+    use condr_core::group::{
+        GroupEntry, GroupEntryContent, GroupMessage, GroupPause, GroupQueued, GroupRecord, Hand,
+        MemberRecord, Waiting,
+    };
+    use condr_core::{AgentKind, Role, RoleSettings};
     let directory = TestDirectory::new();
     let team = |id: u128, name: &str| Team {
         id: Some(TeamId::from_u128(id)),
@@ -234,36 +239,95 @@ fn teams_and_their_runs_survive_a_restart() {
             description: "leads".into(),
             prompt: "You lead.".into(),
             leader: true,
+            settings: RoleSettings {
+                model: Some("opus".into()),
+                ultracode: Some(true),
+                ..RoleSettings::default()
+            },
         }],
     };
-    let run = TeamRunRecord {
-        id: TeamRunId::from_u128(9),
-        team: team(1, "pair"),
-        workspace: WorkspaceId::from_u64(3),
-        task: None,
-        requester: None,
-        members: Vec::new(),
-        log: Vec::new(),
-        ended: true,
-        numbers: [("lead".to_owned(), 1)].into(),
-        requester_queue: Vec::new(),
-        tabs: vec![TabId::from_u64(2)],
+    let message = |id| GroupMessage {
+        id: MessageId::from_u128(id),
+        from: Sender {
+            kind: SenderKind::User,
+            name: None,
+            origin: Origin::Phone,
+        },
+        pane: None,
+        parts: vec![MessagePart::Text("修好它".into())],
+        to: vec!["lead".into()],
+        reply: None,
+        undelivered: Vec::new(),
+        changed: None,
     };
+    let entry = |id, content| GroupEntry { id, at: 7, content };
+    let (kept, gone, lead) = (
+        PaneId::from_u64(4),
+        PaneId::from_u64(8),
+        PaneId::from_u64(5),
+    );
+    let member = MemberRecord {
+        seen: 2,
+        briefed: true,
+        waiting: vec![Waiting {
+            entry: 2,
+            asks: true,
+        }],
+        hands: vec![Hand {
+            id: MessageId::from_u128(3),
+            messages: Vec::new(),
+            cut: true,
+        }],
+        failed: Some(4),
+        cut: true,
+    };
+    let record = GroupRecord {
+        team: team(1, "pair"),
+        requester: Some(PaneId::from_u64(1)),
+        members: [(lead, member)].into(),
+        numbers: [("lead".to_owned(), 1)].into(),
+        queue: vec![GroupQueued {
+            at: 9,
+            message: message(6),
+        }],
+        outside: [(PaneId::from_u64(1), vec![2])].into(),
+        paused: Some(GroupPause::Stopped),
+        wakes: 12,
+        asked: true,
+        answered: false,
+    };
+    let joined = GroupEntryContent::Joined {
+        member: "lead".into(),
+        role: "lead".into(),
+    };
+    let mut said = entry(2, GroupEntryContent::Message(message(5)));
     let opened = StoreWriter::open(&directory.store()).unwrap();
-    opened
-        .store
-        .schedule_team(TeamId::from_u128(1), Some(team(1, "pair")));
-    opened
-        .store
-        .schedule_team(TeamId::from_u128(2), Some(team(2, "gone")));
-    opened.store.schedule_team_run(run.id, Some(run.clone()));
-    opened.store.schedule_team(TeamId::from_u128(2), None);
-    opened.store.shutdown().unwrap();
+    let store = &opened.store;
+    store.schedule_team(TeamId::from_u128(1), Some(team(1, "pair")));
+    store.schedule_team(TeamId::from_u128(2), Some(team(2, "gone")));
+    store.schedule_team(TeamId::from_u128(2), None);
+    for pane in [kept, gone] {
+        let entries = vec![entry(1, joined.clone()), said.clone()];
+        store.keep_group(pane, Some(record.clone()), entries, None);
+    }
+    // An entry changed, the record as it was.
+    if let GroupEntryContent::Message(message) = &mut said.content {
+        message.undelivered.push("lead".into());
+    }
+    let (written, is_written) = std::sync::mpsc::channel();
+    let tell = move |kept: bool| written.send(kept).unwrap();
+    store.keep_group(kept, None, vec![said.clone()], Some(Box::new(tell)));
+    assert!(is_written.recv().unwrap());
+    store.forget_group(gone);
+    store.shutdown().unwrap();
     drop(opened);
 
     let reopened = StoreWriter::open(&directory.store()).unwrap();
     assert_eq!(reopened.teams, vec![team(1, "pair")]);
-    assert_eq!(reopened.runs, vec![run]);
+    assert_eq!(reopened.groups.keys().collect::<Vec<_>>(), [&kept]);
+    let group = &reopened.groups[&kept];
+    assert_eq!(group.record.as_ref(), Some(&record));
+    assert_eq!(group.entries, [entry(1, joined), said]);
     assert!(reopened.tasks.is_empty());
 }
 

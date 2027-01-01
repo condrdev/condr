@@ -6,9 +6,15 @@ use condr_core::chat::{
     Editing, Entry, EntryContent, EntryId, QueuedMessage, Turn, TurnOutcome, editing,
     last_compaction,
 };
+use condr_core::group::read_wake;
 
 impl ChatModel {
     pub fn editing(&self, message: &Entry) -> Editing {
+        // What a group chat gave its Member was not written here.
+        if matches!(&message.content, EntryContent::User(user) if read_wake(&user.parts).is_some())
+        {
+            return Editing::No;
+        }
         let compacted = last_compaction(self.entries.iter());
         editing(message, self.offer.abilities, compacted)
     }

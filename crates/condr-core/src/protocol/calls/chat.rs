@@ -306,6 +306,12 @@ pub enum HandoverProgress {
     Done,
 }
 
+/// What an Agent's CLI offers, without a Chat being open.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChatOfferQuery {
+    pub agent: AgentKind,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChatFileQuery {
     pub pane: PaneId,

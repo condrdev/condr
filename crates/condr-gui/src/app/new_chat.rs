@@ -363,10 +363,19 @@ pub(super) fn item_with_reason(
     reason: Option<SharedString>,
 ) -> PopupMenuItem {
     let label = label.into();
-    let Some(reason) = reason else {
-        return PopupMenuItem::new(label);
-    };
-    let name = format!("{label}: {reason}");
+    match reason {
+        Some(reason) => item_with_aside(label, reason).disabled(true),
+        None => PopupMenuItem::new(label),
+    }
+}
+
+/// A menu item with something said at its end.
+pub(super) fn item_with_aside(
+    label: impl Into<SharedString>,
+    aside: impl Into<SharedString>,
+) -> PopupMenuItem {
+    let (label, aside) = (label.into(), aside.into());
+    let name = format!("{label}: {aside}");
     PopupMenuItem::element(move |_, cx| {
         h_flex()
             .flex_1()
@@ -375,13 +384,15 @@ pub(super) fn item_with_reason(
             .child(label.clone())
             .child(
                 div()
+                    .min_w_0()
+                    .max_w(rems(14.))
+                    .truncate()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(reason.clone()),
+                    .child(aside.clone()),
             )
     })
     .accessibility_label(name)
-    .disabled(true)
 }
 
 #[cfg(test)]

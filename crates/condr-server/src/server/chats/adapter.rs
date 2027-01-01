@@ -99,6 +99,8 @@ pub(in crate::server) struct Start {
     pub load: bool,
     /// What was changed in this Chat; `None` leaves the CLI's own.
     pub settings: Settings,
+    /// The folder is Condr's own, so nobody is asked to trust it.
+    pub trusted: bool,
 }
 
 /// The conversation a process has from its start.

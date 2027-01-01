@@ -138,12 +138,6 @@ pub enum ClientMessage {
         request_id: u64,
         command: crate::protocol::TeamRequest,
     },
-    /// A 0.3.3 Client's Team log watches, the Workspaces it wants, replacing any earlier
-    /// set (ADR 0082); each gets [`ServerMessage::TeamLog`] now and on every change,
-    /// compat(0.3.3).
-    WatchTeamLog {
-        workspaces: Vec<WorkspaceId>,
-    },
     /// A request by method (ADR 0104), answered with one [`ServerMessage::Reply`], or a
     /// watch's Replies until the final one.
     Call(crate::protocol::Call),
@@ -1176,9 +1170,6 @@ pub enum ServerMessage {
         request_id: u64,
         result: Result<TeamReply, crate::protocol::Failure>,
     },
-    /// A watched Workspace's Team log changed (ADR 0082), to a 0.3.3 Client,
-    /// compat(0.3.3).
-    TeamLog(crate::TeamLogUpdate),
     /// A program in the Pane copied text with OSC 52; every subscribed client receives it.
     TerminalClipboard {
         pane_id: PaneId,
@@ -1231,16 +1222,12 @@ pub enum AgentReply {
 }
 
 /// A 0.3.3 peer's answer to [`ClientMessage::Team`], each `TeamService` response (ADR
-/// 0104), compat(0.3.3): a Done or a Member answers a run's action and another method alike.
+/// 0104), compat(0.3.3).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TeamReply {
     Teams(Vec<crate::Team>),
     Team(crate::Team),
     Done,
-    Run(crate::TeamRunStatus),
-    Member(crate::protocol::TeamMemberStarted),
-    Sent(crate::protocol::TeamSent),
-    Log(crate::protocol::TeamLog),
 }
 
 /// A 0.3.3 peer's answer to [`ClientMessage::ServerAdmin`], each `AdminService`

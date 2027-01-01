@@ -426,8 +426,10 @@ impl Condr {
         let Some(agent) = model.agents().get(&pane_id) else {
             return;
         };
-        let title = (model.terminal_titles().get(&pane_id).cloned())
-            .unwrap_or_else(|| agent.kind.label().to_owned());
+        let title = (model.terminal_titles().get(&pane_id).cloned()).unwrap_or_else(|| {
+            let worker = Worker::in_pane(model, pane_id, agent.kind);
+            worker.name().to_owned()
+        });
         let shown = (model.pane_name(pane_id)).map_or_else(|| title.clone(), str::to_owned);
         self.prompt_text_input(
             TextPrompt {

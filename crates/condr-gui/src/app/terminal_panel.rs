@@ -738,9 +738,10 @@ pub(super) fn pane_menu(
                 .ok()
                 .flatten();
             let (chat_owner, move_owner) = (menu_owner.clone(), menu_owner.clone());
-            let (switch, handover) = menu_owner
+            let (is_group, switch, handover) = menu_owner
                 .read_with(cx, |app, cx| {
                     (
+                        app.group_view(key, pane_id).is_some(),
                         app.switch_offer(key, pane_id),
                         app.handover_offer(key, pane_id, cx),
                     )
@@ -755,6 +756,17 @@ pub(super) fn pane_menu(
                 }
                 (None, None) => menu,
             };
+            // Any other Agent's Pane is named in the sidebar alone.
+            let menu = menu.when(is_group, |menu| {
+                let owner = menu_owner.clone();
+                let rename =
+                    PopupMenuItem::new(t!("sidebar.agent_menu.rename")).disabled(!can_mutate);
+                menu.item(rename.on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |app, cx| {
+                        app.prompt_rename_agent_on(key, pane_id, window, cx)
+                    });
+                }))
+            });
             let menu = if is_terminal {
                 menu.menu_with_enable(t!("terminal.pane_menu.find"), Box::new(Find), can_mutate)
             } else {

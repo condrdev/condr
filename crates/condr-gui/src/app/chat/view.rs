@@ -11,6 +11,7 @@ use super::images::ChatImages;
 use super::questions::Questions;
 use super::reveal::Reveal;
 use super::rows::{Row, difference, rows};
+use super::scroll;
 use super::texts::{Places, Texts};
 use crate::app::settings::{FontSetting, Fonts};
 use crate::app::{Condr, ConnectionKey};
@@ -22,10 +23,8 @@ use condr_core::chat::{
 };
 use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend, Failure, kind};
 use condr_core::{AgentKind, PaneId, WorkspaceId};
-use gpui_kit::base::TextSelection;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use relative_path::RelativePathBuf;
@@ -40,9 +39,6 @@ const RESTORING_AFTER: Duration = Duration::from_millis(200);
 
 /// The widest the conversation runs, in rems.
 pub(super) const COLUMN: f32 = 47.;
-/// How far beyond the window rows are built, which is also how early an earlier page is
-/// asked for.
-const OVERDRAW: Pixels = px(400.);
 /// Below this width the Pane is narrow: less at the sides, wider messages. At the default
 /// text size, as larger text needs more.
 const NARROW: Pixels = px(480.);
@@ -52,6 +48,10 @@ const NARROW: Pixels = px(480.);
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::app) struct ChatFacts {
     pub(in crate::app) agent: AgentKind,
+    /// The Pane of the group chat whose Member it is (ADR 0120).
+    pub(in crate::app) group: Option<PaneId>,
+    /// What it is called there.
+    pub(in crate::app) member: Option<String>,
     pub(in crate::app) workspace: WorkspaceId,
     /// The Chat's directory, as the Device names it.
     pub(in crate::app) directory: String,
@@ -216,8 +216,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let list = ListState::new(0, ListAlignment::Top, OVERDRAW);
-        list.set_follow_mode(FollowMode::Tail);
+        let list = scroll::conversation();
         let view = cx.weak_entity();
         // A long answer is read off the UI thread; its row's height counts once it is.
         list.set_item_measurement_readiness(move |ix, cx| {
@@ -573,8 +572,10 @@ impl ChatView {
             queued: busy && !(message.steer && self.model.steers()) && message.replaces.is_none(),
             answered: false,
         });
-        let key = self.key;
+        let (key, pane) = (self.key, self.pane);
         let _ = self.owner.update(cx, |app, cx| {
+            // A Member's is its Role's choice.
+            let fixed = fixed.filter(|_| app.group_around(key, pane) == pane);
             if fixed.is_some() && app.remembered.chat_agent != fixed {
                 app.remember(cx, |state| state.chat_agent = fixed);
             }
@@ -717,23 +718,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The conversation stays put while text in it is selected, whatever is added.
-    fn hold_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let held = TextSelection::has_selection(window, cx);
-        if held == self.held {
-            return;
-        }
-        self.held = held;
-        if held {
-            self.list.set_follow_mode(FollowMode::Normal);
-        } else {
-            let top = self.list.logical_scroll_top();
-            self.list.set_follow_mode(FollowMode::Tail);
-            // Where it is; the list follows on from here if that is the end.
-            self.list.scroll_to(top);
-        }
-    }
-
     /// How much larger the text is than by default.
     pub(super) fn scale(&self) -> f32 {
         self.facts.fonts.interface.size / FontSetting::DEFAULT_SIZE
@@ -831,18 +815,11 @@ impl ChatView {
         }
     }
 
-    /// There is more below, which new text does not scroll to.
-    fn is_away(&self) -> bool {
-        // As the scrollbar has it: the list knows no end of its own before every row was drawn.
-        let above = -self.list.scroll_px_offset_for_scrollbar().y;
-        !self.list.is_following_tail() && above + px(1.) < self.list.max_offset_for_scrollbar().y
-    }
-
     /// The conversation, and the way back down from the middle of it.
     fn render_conversation(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.weak_entity();
         let waits = !self.model.state().requests.is_empty();
-        let away = self.is_away();
+        let waits = waits.then(|| t!("chat.jump.request").into());
+        let away = scroll::is_away(&self.list);
         let margin = self.aside_margin(window);
         div()
             .id("chat-conversation")
@@ -859,21 +836,11 @@ impl ChatView {
                 )
                 .size_full(),
             )
-            .child(
-                canvas(
-                    // The list knows where its end is only once it is laid out.
-                    move |_, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            if this.is_away() != away {
-                                cx.notify();
-                            }
-                        });
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_0(),
-            )
+            .child(scroll::watch_away(
+                away,
+                |this: &Self| scroll::is_away(&this.list),
+                cx,
+            ))
             .vertical_scrollbar(&self.list)
             .when(self.says_restoring && self.is_restoring(), |this| {
                 this.child(
@@ -894,32 +861,9 @@ impl ChatView {
                         .right(margin.map_or(px(0.), |margin| margin - px(22.)))
                         .bottom_2()
                         .justify_center()
-                        .child(self.render_jump(waits, cx)),
+                        .child(scroll::jump_button(waits, Self::follow, cx)),
                 )
             })
-            .into_any_element()
-    }
-
-    fn render_jump(&self, waits: bool, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        Button::new("chat-jump")
-            .debug_selector(|| "chat-jump".into())
-            .small()
-            .icon(IconName::ArrowDown)
-            .rounded(px(999.))
-            .bg(theme.popover)
-            .border_1()
-            .border_color(if waits { theme.danger } else { theme.border })
-            .shadow_sm()
-            .map(|this| {
-                if waits {
-                    this.label(t!("chat.jump.request"))
-                } else {
-                    this.tooltip(t!("chat.jump.end"))
-                        .accessibility_label(t!("chat.jump.end"))
-                }
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.follow(cx)))
             .into_any_element()
     }
 
@@ -959,14 +903,14 @@ fn is_shown(model: &ChatModel, id: MessageId) -> bool {
 }
 
 /// Tells Condr when the keyboard comes to a Chat and when it leaves.
-fn watch_focus(
+pub(super) fn watch_focus<H: Host>(
     handle: &FocusHandle,
     window: &mut Window,
-    cx: &mut Context<ChatView>,
+    cx: &mut Context<H>,
 ) -> [Subscription; 2] {
     // This view is leased while the callback runs, and Condr looks at every Chat.
-    let changed = |this: &mut ChatView, window: &mut Window, cx: &mut Context<ChatView>| {
-        let owner = this.owner.clone();
+    let changed = |this: &mut H, window: &mut Window, cx: &mut Context<H>| {
+        let owner = this.owner().clone();
         window.defer(cx, move |window, cx| {
             let _ = owner.update(cx, |app, cx| app.sync_terminal_focus(window, cx));
         });
@@ -998,7 +942,7 @@ impl Render for ChatView {
         {
             self.renders += 1;
         }
-        self.hold_selection(window, cx);
+        scroll::hold_selection(&self.list, &mut self.held, window, cx);
         self.advance_fold(window, cx);
         self.settle_composer(window, cx);
         self.sync_page_focus(window, cx);
@@ -1015,7 +959,6 @@ impl Render for ChatView {
                 .children(self.render_aside(cx))
                 .into_any_element()
         };
-        let (view, width) = (cx.weak_entity(), self.width);
         div()
             .debug_selector(|| "chat".into())
             .track_focus(&self.focus_handle)
@@ -1025,20 +968,10 @@ impl Render for ChatView {
             .text_size(rems(0.875))
             .line_height(relative(1.5))
             .child(body)
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        if bounds.size.width != width {
-                            let _ = view.update(cx, |this, cx| {
-                                this.width = bounds.size.width;
-                                cx.notify();
-                            });
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(scroll::watch_width(
+                self.width,
+                |this, width| this.width = width,
+                cx,
+            ))
     }
 }

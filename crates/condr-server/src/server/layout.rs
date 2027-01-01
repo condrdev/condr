@@ -779,9 +779,8 @@ pub(super) fn commit_layout_candidate(
             removed_terminals.extend(state.terminal_pane_closed(*pane_id));
             state.agent_pane_closed(*pane_id);
             state.chat_pane_closed(*pane_id);
-            state.team_pane_closed(*pane_id);
+            state.group_pane_closed(*pane_id);
         }
-        state.team_workspaces_closed();
     }
     let started_terminals = started
         .map(|(pane_id, runtime, updates)| state.install_terminal(pane_id, runtime, updates));

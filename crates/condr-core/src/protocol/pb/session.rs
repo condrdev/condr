@@ -11,8 +11,8 @@ use crate::{
     AgentKind, AgentResume, AgentSnapshot, AgentState, ChatContent, CommitDetails, CommitPerson,
     CommitSummary, DiffHunk, DiffLine, DiffLineKind, DirectoryEntry, DirectoryListing, FileContent,
     FileDiff, FileDiffContent, FileKind, ForkPoint, GitChangeEntry, GitChangeStatus, GitChanges,
-    GitDiffStat, GitLog, GitRef, GitUpstream, PaneContent, PaneDirection, PaneId, SessionSnapshot,
-    SplitDirection, TabId, Viewer, WorkspaceId, WorktreeAssociation,
+    GitDiffStat, GitLog, GitRef, GitUpstream, MAX_TEAM_MEMBERS, PaneContent, PaneDirection, PaneId,
+    SessionSnapshot, SplitDirection, TabId, Viewer, WorkspaceId, WorktreeAssociation,
     agent::discovery::AgentInstallation,
     agent_hooks::{HooksAction, HooksReport, HooksState},
 };
@@ -216,27 +216,27 @@ impl TryFrom<&PaneSnapshot> for super::PaneSnapshot {
                         path: path.to_string(),
                     }),
                     Viewer::GitGraph => Kind::GitGraph(super::Empty {}),
-                    Viewer::TeamLog => Kind::TeamLog(super::Empty {}),
                 }),
             ),
-            PaneContent::Chat(chat) => (
+            PaneContent::Chat(chat) => (None, None, Some(Kind::Chat(encode_chat_content(chat)?))),
+            PaneContent::Group(group) => (
                 None,
                 None,
-                Some(Kind::Chat(super::ChatContent {
-                    agent: super::AgentKind::from(chat.agent) as i32,
-                    directory: path_text(&chat.directory)?,
-                    session_id: chat.session_id.clone(),
-                    title: chat.title.clone(),
-                    mode: chat.mode.clone(),
-                    model: chat.model.clone(),
-                    effort: chat.effort.clone(),
-                    speed: chat.speed.clone(),
-                    ultracode: chat.ultracode,
-                    fork_of: chat.fork_of.as_ref().map(|fork| super::ChatForkPoint {
-                        session_id: fork.session_id.clone(),
-                        last: fork.until.last.to_string(),
-                        next: fork.until.next.as_ref().map(ToString::to_string),
-                    }),
+                Some(Kind::Group(super::GroupContent {
+                    team: group.team.clone(),
+                    members: group
+                        .members
+                        .iter()
+                        .map(|member| {
+                            Ok(super::GroupMember {
+                                name: member.name.clone(),
+                                role: member.role.clone(),
+                                leader: member.leader,
+                                pane_id: member.pane().as_u64(),
+                                chat: Some(encode_chat_content(member.chat())?),
+                            })
+                        })
+                        .collect::<Result<_, String>>()?,
                 })),
             ),
             // Unset, as it arrived.
@@ -277,25 +277,26 @@ impl TryFrom<super::PaneSnapshot> for PaneSnapshot {
                 path: relative_path(file.path)?,
             }),
             (true, Some(Kind::GitGraph(_))) => PaneContent::Viewer(Viewer::GitGraph),
-            (true, Some(Kind::TeamLog(_))) => PaneContent::Viewer(Viewer::TeamLog),
-            (true, Some(Kind::Chat(chat))) => PaneContent::Chat(ChatContent {
-                agent: agent_kind(chat.agent)?,
-                directory: PathBuf::from(chat.directory),
-                session_id: chat.session_id,
-                title: chat.title,
-                mode: chat.mode,
-                model: chat.model,
-                effort: chat.effort,
-                speed: chat.speed,
-                ultracode: chat.ultracode,
-                fork_of: chat.fork_of.map(|fork| ForkPoint {
-                    session_id: fork.session_id,
-                    until: Until {
-                        last: TurnId::new(fork.last),
-                        next: fork.next.map(TurnId::new),
-                    },
-                }),
-            }),
+            (true, Some(Kind::Chat(chat))) => PaneContent::Chat(decode_chat_content(chat)?),
+            (true, Some(Kind::Group(group))) => {
+                bounded(group.members.len(), MAX_TEAM_MEMBERS as usize, "Members")?;
+                PaneContent::Group(crate::GroupContent {
+                    team: group.team,
+                    members: group
+                        .members
+                        .into_iter()
+                        .map(|member| {
+                            Ok(crate::GroupMember::new(
+                                member.name,
+                                member.role,
+                                member.leader,
+                                PaneId::from_u64(member.pane_id),
+                                decode_chat_content(required(member.chat, "Member's Chat")?)?,
+                            ))
+                        })
+                        .collect::<WireResult<_>>()?,
+                })
+            }
             (true, None) => PaneContent::Unsupported,
         };
         Ok(Self {
@@ -305,6 +306,46 @@ impl TryFrom<super::PaneSnapshot> for PaneSnapshot {
             name: pane.name,
         })
     }
+}
+
+fn encode_chat_content(chat: &ChatContent) -> Result<super::ChatContent, String> {
+    Ok(super::ChatContent {
+        agent: super::AgentKind::from(chat.agent) as i32,
+        directory: path_text(&chat.directory)?,
+        session_id: chat.session_id.clone(),
+        title: chat.title.clone(),
+        mode: chat.mode.clone(),
+        model: chat.model.clone(),
+        effort: chat.effort.clone(),
+        speed: chat.speed.clone(),
+        ultracode: chat.ultracode,
+        fork_of: chat.fork_of.as_ref().map(|fork| super::ChatForkPoint {
+            session_id: fork.session_id.clone(),
+            last: fork.until.last.to_string(),
+            next: fork.until.next.as_ref().map(ToString::to_string),
+        }),
+    })
+}
+
+fn decode_chat_content(chat: super::ChatContent) -> WireResult<ChatContent> {
+    Ok(ChatContent {
+        agent: agent_kind(chat.agent)?,
+        directory: PathBuf::from(chat.directory),
+        session_id: chat.session_id,
+        title: chat.title,
+        mode: chat.mode,
+        model: chat.model,
+        effort: chat.effort,
+        speed: chat.speed,
+        ultracode: chat.ultracode,
+        fork_of: chat.fork_of.map(|fork| ForkPoint {
+            session_id: fork.session_id,
+            until: Until {
+                last: TurnId::new(fork.last),
+                next: fork.next.map(TurnId::new),
+            },
+        }),
+    })
 }
 
 impl From<&LayoutSnapshot> for super::LayoutSnapshot {

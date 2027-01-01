@@ -237,7 +237,6 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                         path: path.to_string(),
                     }),
                     Viewer::GitGraph => show_viewer::Viewer::GitGraph(super::Empty {}),
-                    Viewer::TeamLog => show_viewer::Viewer::TeamLog(super::Empty {}),
                 }),
             }),
             LayoutCommand::MoveTabInto {
@@ -414,7 +413,6 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                         path: relative_path(file.path)?,
                     },
                     show_viewer::Viewer::GitGraph(_) => Viewer::GitGraph,
-                    show_viewer::Viewer::TeamLog(_) => Viewer::TeamLog,
                 },
             },
             Command::MoveTabInto(target) => Self::MoveTabInto {

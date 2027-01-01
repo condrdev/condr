@@ -53,7 +53,8 @@ impl ChatView {
         let buttons = h_flex().flex_wrap().justify_center().gap_2();
         let buttons = if trust {
             buttons
-                .child(
+                // A Member has no Pane of its own to close.
+                .children(self.facts.group.is_none().then(|| {
                     Button::new("chat-trust-no")
                         .debug_selector(|| "chat-trust-no".into())
                         .outline()
@@ -63,8 +64,8 @@ impl ChatView {
                             let _ = this
                                 .owner
                                 .update(cx, |app, cx| app.close_pane_on(key, pane, window, cx));
-                        })),
-                )
+                        }))
+                }))
                 .child(
                     Button::new("chat-trust-yes")
                         .debug_selector(|| "chat-trust-yes".into())
@@ -83,7 +84,7 @@ impl ChatView {
                         .icon(Glyph::SquareTerminal)
                         .label(t!("chat.problem.open_terminal"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let (key, pane) = (this.key, this.pane);
+                            let (key, pane) = (this.key, this.facts.group.unwrap_or(this.pane));
                             let _ = this
                                 .owner
                                 .update(cx, |app, _| app.open_terminal_beside(key, pane));
@@ -125,7 +126,7 @@ impl ChatView {
                 })
                 .child(buttons)
                 // Another Agent may know the folder, or be here.
-                .when(self.model.state().empty, |this| {
+                .when(self.picks_agent(), |this| {
                     this.child(self.render_agent_picker(cx))
                 })
                 .into_any_element(),
@@ -180,9 +181,12 @@ impl ChatView {
                         Tone::Warning,
                         button("chat-go-to-pane", t!("chat.problem.go_to_pane").into()).on_click(
                             cx.listener(move |this, _, window, cx| {
-                                let key = this.key;
-                                let _ = this.owner.update(cx, |app, cx| {
-                                    app.select_pane_as(key, pane, true, window, cx)
+                                let (key, owner) = (this.key, this.owner.clone());
+                                // It presents what is on screen again, this Chat too.
+                                window.defer(cx, move |window, cx| {
+                                    let _ = owner.update(cx, |app, cx| {
+                                        app.select_pane_as(key, pane, true, window, cx)
+                                    });
                                 });
                             }),
                         ),

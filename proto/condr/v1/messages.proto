@@ -27,6 +27,8 @@ message ClientMessage {
   reserved 17, 18;
   // The answer to a new worktree's setup question, which ADR 0087 removed.
   reserved 32;
+  // A 0.3.3 Client's Team log watches, which ADR 0120 removed.
+  reserved 37;
   oneof message {
     SessionRequest snapshot_request = 1;
     SessionRequest overview_request = 2;
@@ -61,7 +63,6 @@ message ClientMessage {
     WorkspaceQuery repository_settings = 34;
     WorkspaceQuery worktree_removal = 35;
     TeamRequest team = 36;
-    WatchTeamLog watch_team_log = 37;
     SaveRepositorySettings save_repository_settings = 38;
     SaveRunConfigurations save_run_configurations = 39;
     // The control plane (ADR 0104): every request a domain's service names. The flat
@@ -105,6 +106,8 @@ message ServerMessage {
   reserved 25, 26;
   // The Run Command dialog's list, which Repository Settings replaced (ADR 0086).
   reserved 39;
+  // A watched Team log's update to a 0.3.3 Client, which ADR 0120 removed.
+  reserved 43;
   oneof message {
     BootstrapHeader bootstrap = 1;
     SessionOverview overview = 2;
@@ -146,9 +149,6 @@ message ServerMessage {
     // toast: a worktree an archive kept (ADR 0085).
     string notice = 41;
     TeamReply team = 42;
-    // A watched Team log's update to a 0.3.3 Client, compat(0.3.3): a Client now gets each
-    // as a `WatchTeamLog` Reply.
-    TeamLogUpdate team_log = 43;
     // The answer to a Call (ADR 0104).
     Reply reply = 45;
   }

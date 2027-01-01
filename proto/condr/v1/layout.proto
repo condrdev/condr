@@ -106,12 +106,13 @@ message RunCommand {
 // Retargets the Workspace's one Pane of the viewer's kind, or opens it in a Tab of its
 // own (ADR 0078).
 message ShowViewer {
+  // The Team log, which ADR 0120 removed.
+  reserved 5;
   uint64 workspace_id = 1;
   oneof viewer {
     ViewerPath diff = 2;
     ViewerPath file = 3;
     Empty git_graph = 4;
-    Empty team_log = 5;
   }
 }
 

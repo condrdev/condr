@@ -24,6 +24,8 @@ pub(super) mod images;
 mod json_file;
 #[cfg(test)]
 mod kept;
+mod member;
+mod offer;
 mod one_off;
 mod open;
 mod process;
@@ -74,6 +76,10 @@ pub(super) struct Chats {
     limits_checked: Duration,
     swept: Option<Duration>,
     images: PathBuf,
+    /// The group chat each Member's Chat is in, which has the images of what it is given.
+    groups: HashMap<PaneId, PaneId>,
+    /// What CLIs offered that were asked without a Chat, and when by [`Self::awake`].
+    offers: HashMap<AgentKind, (Duration, condr_core::chat::ChatOffer)>,
     files: files::Listings,
     /// The Server stops: what still comes back from a process changes nothing.
     stopping: bool,
@@ -130,6 +136,8 @@ impl Chats {
             limits_checked: Duration::ZERO,
             swept: None,
             images,
+            groups: HashMap::new(),
+            offers: HashMap::new(),
             files: files::Listings::default(),
             stopping: false,
             #[cfg(feature = "store")]
@@ -154,9 +162,18 @@ impl Chats {
         self.images = directory;
     }
 
-    /// Where the images of the Chat in `pane` are kept; `None` without one.
+    /// An empty folder of Condr's own, that only the person can write to: what is in it counts
+    /// for an Agent that starts there.
+    fn empty_folder(&self) -> std::io::Result<PathBuf> {
+        let folder = self.images.with_file_name("chat-offer");
+        crate::persistence::create_private_directory(&folder)?;
+        Ok(folder)
+    }
+
+    /// Where the images of the Chat or group chat in `pane` are kept; `None` without one.
     pub(super) fn images_for(&self, pane: PaneId) -> Option<PathBuf> {
-        self.contains(pane).then(|| self.images.clone())
+        let has = self.contains(pane) || self.groups.values().any(|group| *group == pane);
+        has.then(|| self.images.clone())
     }
 
     pub(super) fn contains(&self, pane: PaneId) -> bool {
@@ -187,6 +204,11 @@ impl Chats {
         self.chat(pane).is_some_and(Chat::is_paused)
     }
 
+    /// Whether something has to be dealt with before the Chat in `pane` can go on.
+    pub(super) fn is_stuck(&self, pane: PaneId) -> bool {
+        self.chat(pane).is_some_and(|chat| chat.problem().is_some())
+    }
+
     /// `None` for an Agent without a Chat.
     pub(super) fn protocol(&self, agent: AgentKind) -> Option<&'static dyn Protocol> {
         let spec = agent.chat()?;
@@ -198,7 +220,7 @@ impl Chats {
     }
 
     /// The Server is about to stop, or does.
-    fn is_stopping(&self) -> bool {
+    pub(super) fn is_stopping(&self) -> bool {
         let server = self.server.as_ref();
         self.stopping || server.is_some_and(|(_, lifecycle)| lifecycle.is_stopping())
     }
@@ -322,9 +344,8 @@ impl RuntimeState {
         if loud {
             self.chat_changed(pane);
         }
-        // Its Agent's state may be what it was, after a `/model` for one.
-        if goes_on {
-            self.team_agent_changed(pane);
+        if loud || goes_on {
+            self.group_agent_changed(pane);
         }
         Some(result)
     }
@@ -436,14 +457,15 @@ impl RuntimeState {
         let due = |swept| awake - swept >= SWEEP_INTERVAL;
         if self.chats.swept.is_none_or(due) {
             self.chats.swept = Some(awake);
-            self.chats.sweep_images();
+            let of_groups = self.groups.needed_images();
+            self.chats.sweep_images(&of_groups);
         }
     }
 
     /// Puts a Chat in a Pane whose content the Session has already, in the same step: the one
     /// it had before, when that conversation comes back. The first thing done with it tells
     /// the Clients.
-    fn install_chat(&mut self, pane: PaneId, name: Option<String>) {
+    pub(super) fn install_chat(&mut self, pane: PaneId, name: Option<String>) {
         let Some(content) = self.session.pane(pane).and_then(|pane| pane.chat()) else {
             return;
         };
@@ -482,7 +504,7 @@ impl RuntimeState {
             .workspaces()
             .iter()
             .flat_map(|workspace| workspace.tabs())
-            .flat_map(|tab| tab.panes())
+            .flat_map(|tab| tab.all_panes())
             .filter(|pane| pane.chat().is_some())
             .map(|pane| pane.id())
             .collect();
@@ -493,12 +515,11 @@ impl RuntimeState {
                 answers,
             } = stored.remove(&pane).unwrap_or_default();
             self.install_chat(pane, None);
-            let team_waits = self.team_messages_wait(pane);
             self.with_slot(pane, |slot| {
                 if let Some(why) = row.failure {
                     slot.chat.had_failed(why);
                 }
-                slot.chat.restore(row.turn, messages, answers, team_waits);
+                slot.chat.restore(row.turn, messages, answers);
                 if let Some(process) = row.process {
                     slot.chat.left_behind();
                     slot.identity = Some(process);
@@ -523,7 +544,7 @@ impl RuntimeState {
                 ..ChatContent::new(resume.kind, PathBuf::new())
             };
             let mut chat = Chat::new(&content, PathBuf::new(), self.chats.now());
-            chat.restore(None, stored.messages, stored.answers, false);
+            chat.restore(None, stored.messages, stored.answers);
             let parked = handover::Parked::new(chat, None);
             self.chats.parked.insert(pane, parked);
         }
@@ -613,7 +634,7 @@ impl RuntimeState {
         except: Option<PaneId>,
     ) -> Option<PaneId> {
         let panes = self.session.workspaces().iter();
-        let panes = panes.flat_map(|w| w.tabs()).flat_map(|tab| tab.panes());
+        let panes = panes.flat_map(|w| w.tabs()).flat_map(|tab| tab.all_panes());
         let mut chat = None;
         for pane in panes.filter(|pane| Some(pane.id()) != except) {
             let resume = pane.agent_resume();
@@ -669,14 +690,14 @@ impl RuntimeState {
         }
     }
 
-    /// Who acts, as every message and answer records it: the Agent or Team Member of the
+    /// Who acts, as every message and answer records it: the Agent or group chat's Member of the
     /// Pane the request came from, else the user.
     pub(super) fn chat_sender(&self, by: Caller) -> Sender {
         let user = Sender::user(by.origin);
         let Some(pane) = by.pane else {
             return user;
         };
-        if let Some(name) = self.team_member_name(pane) {
+        if let Some(name) = self.group_member_name(pane) {
             return Sender {
                 kind: SenderKind::TeamMember,
                 name: Some(name),
@@ -853,10 +874,8 @@ impl RuntimeState {
             }),
             None => self.chats.forget_rows(pane),
         }
-        let images = self.chats.images.join(pane.as_u64().to_string());
-        self.chats.off_lock(move |_, _| {
-            let _ = std::fs::remove_dir_all(images);
-        });
+        self.chats.groups.remove(&pane);
+        self.chats.drop_images(pane);
     }
 
     /// The folder `root` is about to go: each Chat of `workspace`, and any other at work in
@@ -1005,11 +1024,19 @@ impl Chats {
         });
     }
 
+    /// Every image uploaded for the Pane goes.
+    fn drop_images(&self, pane: PaneId) {
+        let images = self.images.join(pane.as_u64().to_string());
+        self.off_lock(move |_, _| {
+            let _ = std::fs::remove_dir_all(images);
+        });
+    }
+
     /// Whether each uploaded image of `parts` is here.
-    fn has_images(&self, pane: PaneId, parts: &[MessagePart]) -> Result<(), Failure> {
+    pub(super) fn has_images(&self, pane: PaneId, parts: &[MessagePart]) -> Result<(), Failure> {
         for part in parts {
             if let MessagePart::Image(image) = part
-                && let Some(path) = images::file(&self.images, pane, &image.id)
+                && let Some(path) = self.image_file(pane, &image.id)
                 && !path.exists()
             {
                 let name = image.name.as_deref().unwrap_or(&image.id);
@@ -1039,7 +1066,8 @@ impl Chats {
             .collect()
     }
 
-    fn sweep_images(&self) {
+    /// Lets go of uploads no message names, `of_groups` being those of the group chats'.
+    fn sweep_images(&self, of_groups: &[(PaneId, String)]) {
         let chats = self.slots.iter().map(|(pane, slot)| (pane, &slot.chat));
         let parked = self
             .parked
@@ -1051,6 +1079,11 @@ impl Chats {
                 let ids = chat.needed_images();
                 ids.filter_map(|id| images::file(&self.images, *pane, id))
             })
+            .chain(
+                of_groups
+                    .iter()
+                    .filter_map(|(pane, id)| images::file(&self.images, *pane, id)),
+            )
             .collect();
         let directory = self.images.clone();
         self.off_lock(move |_, _| images::sweep(&directory, &needed, SystemTime::now()));

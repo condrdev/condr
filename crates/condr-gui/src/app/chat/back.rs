@@ -4,15 +4,13 @@
 
 use super::composer::Written;
 use super::device::BY;
-use super::entries::dimmed;
+use super::entries::{dimmed, said_text};
 use super::host::Host as _;
 use super::rows::Row;
 use super::view::ChatView;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use crate::widgets::format::message_time;
-use condr_core::chat::{
-    Editing, EntryContent, EntryId, MessageId, MessagePart, TurnId, plain_text,
-};
+use condr_core::chat::{Editing, EntryContent, EntryId, MessageId, MessagePart, TurnId};
 use condr_core::protocol::{ChatFork, ChatMessageRef, ChatRequest, ChatSend};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -185,7 +183,7 @@ impl ChatView {
         let EntryContent::User(user) = &entry.content else {
             return None;
         };
-        let text = plain_text(&user.parts);
+        let text = said_text(&user.parts);
         let now = jiff::ZonedDateTime::now();
         let time = entry.at.and_then(|at| message_time(at, &now));
         let editing = self.model.editing(entry);

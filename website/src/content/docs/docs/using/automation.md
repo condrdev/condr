@@ -98,7 +98,7 @@ Run `condr task start` to open a Workspace or create a Worktree for a recorded T
 
 ### Teams
 
-Run `condr team start` to start a Team run from saved Roles, letting the Leader add Members as needed and exchange messages between them (see [Teams](/docs/using/teams/) and [CLI reference](/docs/reference/cli/#team)).
+Run `condr team start` to open a group chat with the Agents of a saved Team, which answer in it and ask each other in it (see [Teams](/docs/using/teams/) and [CLI reference](/docs/reference/cli/#team)).
 
 ### Cross-Device scheduling
 

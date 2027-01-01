@@ -1,17 +1,15 @@
-//! The Experts page and the Team log viewer (ADR 0082): a Device's Teams as cards, a Team
-//! read-only and in its form, the template, Start, an older Server, and a Team run's log.
+//! The Experts page (ADR 0082, ADR 0120): a Device's Teams as cards, a Team read-only and in
+//! its form with what its Roles start with, the template, Start, and an older Server.
 
 use super::tasks::{answered, capture};
 use super::*;
 use crate::app::experts::Shown;
+use condr_core::chat::{ChatAbilities, ChatChoice, ChatModel, ChatOffer, FAST_SPEED};
 use condr_core::protocol::{
-    Answer, Call, Failure, Request, TeamMemberStarted, TeamRequest, TeamResponse, TeamStart,
-    WorkspaceQuery, kind,
+    Answer, Call, ChatRequest, Failure, GroupRequest, GroupStarted, Request, TeamRequest,
+    TeamResponse, kind,
 };
-use condr_core::{
-    Delivery, DeliveryState, MemberStatus, Role, Team, TeamLogEntry, TeamLogEvent, TeamLogUpdate,
-    TeamMessage, TeamRunId, TeamRunStatus, Viewer,
-};
+use condr_core::{Role, RoleSettings, Team};
 
 fn experts_gui(
     cx: &mut TestAppContext,
@@ -28,45 +26,23 @@ fn experts_gui(
     let (server, endpoint) = start_server();
     let cli = ClientConnection::connect_overview(&endpoint, "cli").unwrap();
     let (view, window, server) = connected_condr_with(cx, server, endpoint);
+    // A form would have the Server ask the CLIs of this machine what they offer.
+    with_groups(window, &view, false);
     (view, window, server, cli)
+}
+
+/// Whether the Server has group chats.
+fn with_groups(window: &mut VisualTestContext, view: &Entity<Condr>, supported: bool) {
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1).unwrap().groups.supported = supported;
+            cx.notify();
+        })
+    });
 }
 
 fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| _ = window.draw(cx));
-}
-
-/// Waits for the Server's answer to watching `workspace`'s Team log, an empty reset, so
-/// it cannot land after a test's own updates and wipe them.
-fn wait_for_the_watched_log(
-    window: &mut VisualTestContext,
-    view: &Entity<Condr>,
-    workspace: WorkspaceId,
-) {
-    assert!(wait_until(window, |window| {
-        draw(window);
-        window.read(|app| {
-            view.read(app)
-                .connection(1)
-                .is_some_and(|connection| connection.device_teams.logs.contains_key(&workspace))
-        }) && window.debug_bounds("team-log-empty").is_some()
-    }));
-}
-
-/// The Server's update to the Workspace's Team log watch, made by hand.
-fn team_log(window: &mut VisualTestContext, view: &Entity<Condr>, update: TeamLogUpdate) {
-    let workspace_id = update.workspace;
-    let id = window.read(|app| {
-        view.read(app).connection(1).unwrap().device_teams.watches[&workspace_id].unwrap()
-    });
-    answered(
-        window,
-        view,
-        Answer::WatchTeamLog {
-            id,
-            request: WorkspaceQuery { workspace_id },
-            outcome: Ok(update),
-        },
-    );
 }
 
 fn click(window: &mut VisualTestContext, selector: &'static str) {
@@ -113,6 +89,7 @@ fn pair() -> Team {
         description: format!("{name}s"),
         prompt: format!("You are the {name}."),
         leader,
+        settings: RoleSettings::default(),
     };
     Team {
         id: None,
@@ -164,7 +141,7 @@ fn the_experts_page_keeps_a_devices_teams() {
     );
     assert!(window.debug_bounds("template-card").is_some());
 
-    // A card shows its Team read-only: the Leader, then the Roles it brings in.
+    // A card shows its Team read-only: the Leader, then the other Roles.
     click_when_drawn(window, "team-pair");
     assert_eq!(shown(window, &view), Some(Shown::Team("pair".into())));
     assert!(wait_until(window, |window| {
@@ -207,11 +184,7 @@ fn the_experts_page_keeps_a_devices_teams() {
     let first = window.read(|app| {
         let condr = view.read(app);
         let key = condr.experts.device.expect("the page's Device");
-        crate::app::experts::form::first_agent(
-            condr
-                .connection(key)
-                .and_then(|connection| connection.agents.available.as_deref()),
-        )
+        crate::app::experts::form::first_agent(condr.connection(key))
     });
     assert_eq!(
         review
@@ -306,8 +279,8 @@ fn the_template_makes_a_new_team() {
     );
 }
 
-/// Start asks the Server to start the Team in the Workspace the window shows, with what
-/// was typed; a refusal stays under the Workspace, and a start shows the Leader's Tab.
+/// Start asks the Server for a group chat of the Team in the Workspace the window shows; a
+/// refusal stays under the Workspace, and once it is there its Pane shows.
 #[test]
 fn start_starts_a_team_in_a_workspace() {
     let _serial_guard = acquire_visual_test_lock();
@@ -343,6 +316,10 @@ fn start_starts_a_team_in_a_workspace() {
 
     click(window, "sidebar-experts");
     click_when_drawn(window, "team-start-pair");
+    assert!(!has_dialog(window), "the Server has no group chats");
+    with_groups(window, &view, true);
+    draw(window);
+    click(window, "team-start-pair");
     assert!(has_dialog(window));
     assert_eq!(
         shown(window, &view),
@@ -351,13 +328,18 @@ fn start_starts_a_team_in_a_workspace() {
     );
     assert!(window.debug_bounds("team-start").is_some());
     let sent = capture(window, &view);
-    click(window, "team-start-message");
-    window.simulate_input("Fix the login page");
-    click(window, "dialog-primary-action");
+    // The dialog comes in from above.
+    let mut before = None;
+    assert!(wait_until(window, |window| {
+        draw(window);
+        let bounds = window.debug_bounds("dialog-primary-action");
+        std::mem::replace(&mut before, bounds) == bounds
+    }));
+    press_key(window, "enter");
     let start = |message: ClientMessage| match message {
         ClientMessage::Call(Call {
             id,
-            request: Request::Team(TeamRequest::StartTeam(start)),
+            request: Request::Group(GroupRequest::StartGroup(start)),
             ..
         }) => Some((id, start)),
         _ => None,
@@ -366,28 +348,32 @@ fn start_starts_a_team_in_a_workspace() {
         .try_iter()
         .find_map(start)
         .expect("Start asks the Server");
+    assert_eq!(request.team, "pair");
     assert_eq!(
-        request,
-        TeamStart {
-            team: "pair".into(),
-            workspace: Some(workspace),
-            message: Some("Fix the login page".into()),
-            caller: None,
-        },
-        "the Workspace the window shows, with what was typed"
+        request.workspace,
+        Some(workspace),
+        "the Workspace the window shows"
     );
+    assert_eq!(request.message, None, "what it is for is said in the group");
     assert!(has_dialog(window), "the answer closes it");
 
     answered(
         window,
         &view,
-        Answer::StartTeam {
+        Answer::StartGroup {
             id,
             request: request.clone(),
-            outcome: Err(Failure::new(kind::TEAM_RUN_GOING, "a Team run is going")),
+            outcome: Err(Failure::new(kind::UNAVAILABLE, "Codex is not installed")),
         },
     );
     assert!(has_dialog(window));
+    assert!(window.debug_bounds("field-error").is_some());
+
+    // The answer goes with the connection, and Start can be pressed again.
+    click(window, "dialog-primary-action");
+    assert!(sent.try_iter().find_map(start).is_some());
+    window.update(|_, cx| view.update(cx, |this, _| this.start_lost(1)));
+    draw(window);
     assert!(window.debug_bounds("field-error").is_some());
 
     click(window, "dialog-primary-action");
@@ -395,20 +381,240 @@ fn start_starts_a_team_in_a_workspace() {
     answered(
         window,
         &view,
-        Answer::StartTeam {
+        Answer::StartGroup {
             id,
             request,
-            outcome: Ok(TeamMemberStarted {
-                run: TeamRunId::from_u128(1),
+            outcome: Ok(GroupStarted {
+                workspace,
                 tab,
-                member: member("lead-1", "lead", pane.as_u64(), AgentState::Idle, 0),
-                warnings: Vec::new(),
+                group: pane,
             }),
         },
     );
     assert!(wait_until(window, |window| {
         !has_dialog(window) && page(window, &view) == ContentPage::Workspace
     }));
+}
+
+/// What an Agent's CLI offers, made up.
+fn offer() -> ChatOffer {
+    let choice = |id: &str| ChatChoice {
+        id: id.into(),
+        label: id.to_uppercase(),
+        description: None,
+    };
+    ChatOffer {
+        abilities: ChatAbilities {
+            ultracode: true,
+            ..ChatAbilities::default()
+        },
+        modes: vec![choice("ask"), choice("auto")],
+        models: vec![
+            ChatModel {
+                id: "big".into(),
+                label: "Big".into(),
+                description: None,
+                efforts: vec![choice("low"), choice("medium"), choice("high")],
+                speeds: vec![choice(FAST_SPEED)],
+                takes_images: true,
+            },
+            ChatModel {
+                id: "small".into(),
+                label: "Small".into(),
+                description: None,
+                efforts: Vec::new(),
+                speeds: Vec::new(),
+                takes_images: false,
+            },
+        ],
+        commands: Vec::new(),
+    }
+}
+
+/// ADR 0120: a Role's model, effort, Fast mode, Ultracode and permission mode are chosen from
+/// what its Agent's CLI offers on the Device, the CLI's own until then, and another Agent
+/// takes none of them over.
+#[test]
+fn a_role_is_given_the_model_and_the_mode_its_members_start_with() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, mut cli) = experts_gui(&mut cx);
+    let Ok(Ok(TeamResponse::SetTeam(_))) = cli.team(TeamRequest::SetTeam(pair())) else {
+        panic!("the Server keeps Teams");
+    };
+    draw(window);
+    click(window, "sidebar-experts");
+    click_when_drawn(window, "team-pair");
+    assert!(wait_until(window, |window| {
+        window.read(|app| view.read(app).experts.team.is_some())
+    }));
+    draw(window);
+    let sent = capture(window, &view);
+    with_groups(window, &view, true);
+    draw(window);
+    click(window, "experts-edit");
+    let asked: Vec<_> = sent
+        .try_iter()
+        .filter_map(|message| match message {
+            ClientMessage::Call(Call {
+                id,
+                request: Request::Chat(ChatRequest::GetChatOffer(query)),
+                ..
+            }) => Some((id, query)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked.len(), 2, "one for each Agent of the Team");
+    for (id, query) in asked {
+        let outcome = match query.agent {
+            AgentKind::Claude => Ok(offer()),
+            _ => Err(Failure::new(kind::UNAVAILABLE, "not signed in")),
+        };
+        answered(
+            window,
+            &view,
+            Answer::GetChatOffer {
+                id,
+                request: query,
+                outcome,
+            },
+        );
+    }
+    let settings = |window: &mut VisualTestContext, role: usize| {
+        window.read(|app| {
+            let form = view.read(app).experts.form.as_ref().unwrap();
+            form.roles[role].settings.clone()
+        })
+    };
+    let choose = |window: &mut VisualTestContext, button: &'static str, downs: usize| {
+        click(window, button);
+        for _ in 0..downs {
+            press_key(window, "down");
+        }
+        press_key(window, "enter");
+        draw(window);
+    };
+    draw(window);
+    // The CLI's own comes first, and is where the menu starts.
+    choose(window, "team-role-model-0", 1);
+    choose(window, "team-role-mode-0", 2);
+    assert_eq!(
+        settings(window, 0),
+        RoleSettings {
+            mode: Some("auto".into()),
+            model: Some("big".into()),
+            ..RoleSettings::default()
+        }
+    );
+
+    // With a model the menu has its effort, as a slider, and its switches.
+    click(window, "team-role-model-0");
+    press_key(window, "left");
+    assert_eq!(settings(window, 0).effort.as_deref(), Some("low"));
+    let slider = window.debug_bounds("chat-effort").expect("a slider");
+    window.simulate_click(
+        point(slider.right() - px(2.), slider.center().y),
+        Modifiers::default(),
+    );
+    draw(window);
+    assert_eq!(settings(window, 0).effort.as_deref(), Some("high"));
+    click(window, "chat-fast");
+    click(window, "team-role-model-0");
+    click(window, "chat-ultracode");
+    let set = settings(window, 0);
+    assert_eq!(set.speed.as_deref(), Some(FAST_SPEED));
+    assert_eq!(set.ultracode, Some(true));
+    click(window, "team-form-save");
+    assert!(wait_until(window, |window| {
+        draw(window);
+        sent.try_iter().any(|message| {
+            matches!(
+                message,
+                ClientMessage::Call(Call {
+                    request: Request::Team(TeamRequest::SetTeam(team)),
+                    ..
+                }) if team.roles[0].settings == set
+            )
+        })
+    }));
+
+    // Another Agent has models of its own.
+    window.update(|_, cx| view.update(cx, |this, cx| this.set_role_agent(0, AgentKind::Codex, cx)));
+    assert_eq!(settings(window, 0), RoleSettings::default());
+}
+
+/// ADR 0120: a Team with a Role whose Agent has no Chat says so, and can neither start nor be
+/// saved.
+#[test]
+fn a_team_with_an_agent_that_has_no_chat_cannot_start() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, _cli) = experts_gui(&mut cx);
+    click(window, "sidebar-experts");
+    with_groups(window, &view, true);
+    let mut team = pair();
+    team.roles[1].agent = AgentKind::Copilot;
+    let kept = team.clone();
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            let connection = this.connection(1).unwrap();
+            assert!(crate::app::experts::no_start(&kept, connection).is_some());
+            assert!(crate::app::experts::no_start(&pair(), connection).is_none());
+            this.experts.form = Some(crate::app::experts::TeamForm::new(1, &kept, window, cx));
+            cx.notify();
+        })
+    });
+    draw(window);
+    assert!(window.debug_bounds("field-error").is_some());
+    assert!(window.debug_bounds("team-role-model-0").is_some());
+    assert!(window.debug_bounds("team-role-model-1").is_none());
+    let sent = capture(window, &view);
+    click(window, "team-form-name");
+    window.simulate_input("!");
+    click(window, "team-form-save");
+    assert!(sent.try_iter().all(|message| !matches!(
+        message,
+        ClientMessage::Call(Call {
+            request: Request::Team(TeamRequest::SetTeam(_)),
+            ..
+        })
+    )));
+}
+
+/// A Role's Agent is chosen as an empty Chat's is: from those the Device has, one that takes
+/// no Task too, with the others a step further in, where none can be chosen.
+#[test]
+fn a_roles_agent_is_one_the_device_has() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, _cli) = experts_gui(&mut cx);
+    click(window, "sidebar-experts");
+    // The Server's own answer would take the place of this one.
+    assert!(wait_until(window, |window| window.read(|app| {
+        let agents = &view.read(app).connection(1).unwrap().agents;
+        agents.on_path.is_some() && agents.pending.is_empty()
+    })));
+    let _sent = capture(window, &view);
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            let installed = vec![AgentKind::Claude, AgentKind::Codex, AgentKind::Kimi];
+            this.connection_mut(1).unwrap().agents.on_path = Some(installed);
+            this.experts.form = Some(crate::app::experts::TeamForm::new(1, &pair(), window, cx));
+            cx.notify();
+        })
+    });
+    let agent = |window: &mut VisualTestContext| {
+        window.read(|app| view.read(app).experts.form.as_ref().unwrap().roles[0].agent)
+    };
+    let before = agent(window);
+    // The last row opens the others.
+    click(window, "team-role-agent-0");
+    window.simulate_keystrokes("up right down enter");
+    assert_eq!(agent(window), before);
+    window.simulate_keystrokes("escape escape");
+    click(window, "team-role-agent-0");
+    window.simulate_keystrokes("up up enter");
+    assert_eq!(agent(window), AgentKind::Kimi);
 }
 
 /// ADR 0082: a Server that predates Teams, or keeps none, fails the list as `unsupported`,
@@ -448,296 +654,6 @@ fn an_older_server_says_to_update_it() {
             .unsupported
     }));
     assert!(window.debug_bounds("template-card").is_none());
-}
-
-fn member(name: &str, role: &str, pane: u64, state: AgentState, queued: u32) -> MemberStatus {
-    MemberStatus {
-        name: name.into(),
-        role: role.into(),
-        agent: AgentKind::Claude,
-        pane: PaneId::from_u64(pane),
-        leader: role == "lead",
-        state,
-        queued,
-    }
-}
-
-/// ADR 0082: a Team log viewer watches its Workspace's Team log, shows a run's Members and
-/// messages, folds a long one, and follows a delivery.
-#[test]
-fn the_team_log_viewer_follows_its_workspaces_run() {
-    let _serial_guard = acquire_visual_test_lock();
-    let mut cx = TestAppContext::single();
-    let (view, window, _server, _cli) = experts_gui(&mut cx);
-    window.update(|_, cx| {
-        view.update(cx, |this, _| {
-            this.send_layout(LayoutCommand::CreateWorkspace {
-                name: None,
-                root_directory: empty_root(),
-            });
-        });
-    });
-    assert!(wait_until(window, |window| {
-        window.read(|app| view.read(app).presented().is_some())
-    }));
-    let (workspace, terminal_tab) = window.read(|app| {
-        let (_, _, workspace, tab) = view.read(app).presented().unwrap();
-        (workspace, tab)
-    });
-    let terminal = window.read(|app| {
-        view.read(app)
-            .connection(1)
-            .and_then(ServerConnection::session)
-            .and_then(|session| session.workspace(workspace))
-            .and_then(|workspace| workspace.tab(terminal_tab))
-            .map(|tab| tab.panes()[0].id())
-            .unwrap()
-    });
-    window.update(|_, cx| {
-        view.update(cx, |this, _| {
-            this.send_layout(LayoutCommand::ShowViewer {
-                workspace_id: workspace,
-                viewer: Viewer::TeamLog,
-            });
-        });
-    });
-    wait_for_the_watched_log(window, &view, workspace);
-    assert!(window.read(|app| {
-        view.read(app)
-            .connection(1)
-            .unwrap()
-            .device_teams
-            .watches
-            .get(&workspace)
-            .is_some_and(Option::is_some)
-    }));
-
-    let run = TeamRunId::from_u128(7);
-    let long = (1..=10)
-        .map(|line| format!("line {line}"))
-        .collect::<Vec<_>>();
-    let message = |state| TeamLogEntry {
-        id: 3,
-        at: 1_700_000_000_000,
-        event: TeamLogEvent::Message(TeamMessage {
-            from: "dev-1".into(),
-            to: "leader".into(),
-            text: long.join("\n"),
-            file: None,
-            deliveries: vec![Delivery {
-                recipient: "lead-1".into(),
-                state,
-            }],
-        }),
-    };
-    let status = |queued| TeamRunStatus {
-        id: run,
-        team: "pair".into(),
-        workspace,
-        task: None,
-        requester: None,
-        members: vec![
-            member(
-                "lead-1",
-                "lead",
-                terminal.as_u64(),
-                AgentState::Working,
-                queued,
-            ),
-            member("dev-1", "dev", 6, AgentState::Idle, 0),
-        ],
-        ended: false,
-    };
-    team_log(
-        window,
-        &view,
-        TeamLogUpdate {
-            workspace,
-            run: Some(status(1)),
-            entries: vec![
-                TeamLogEntry {
-                    id: 1,
-                    at: 1_700_000_000_000,
-                    event: TeamLogEvent::Started {
-                        team: "pair".into(),
-                    },
-                },
-                TeamLogEntry {
-                    id: 2,
-                    at: 1_700_000_000_000,
-                    event: TeamLogEvent::Joined {
-                        member: "dev-1".into(),
-                        role: "dev".into(),
-                        pane: PaneId::from_u64(6),
-                    },
-                },
-                message(DeliveryState::Waiting),
-                // The user's, sent from outside any Pane.
-                TeamLogEntry {
-                    id: 4,
-                    at: 1_700_000_000_000,
-                    event: TeamLogEvent::Message(TeamMessage {
-                        from: "user".into(),
-                        to: "lead-1".into(),
-                        text: "carry on".into(),
-                        file: None,
-                        deliveries: Vec::new(),
-                    }),
-                },
-            ],
-            reset: true,
-        },
-    );
-    for drawn in [
-        "team-log",
-        "team-log-member-lead-1",
-        "team-log-member-dev-1",
-        "team-log-message-3",
-        "team-log-delivery-3",
-        "team-log-fold-3",
-        "team-log-sender-4",
-    ] {
-        assert!(window.debug_bounds(drawn).is_some(), "{drawn}");
-    }
-    click(window, "team-log-fold-3");
-    assert!(window.read(|app| {
-        view.read(app)
-            .team_log
-            .unfolded
-            .contains(&(1, workspace, 3))
-    }));
-
-    team_log(
-        window,
-        &view,
-        TeamLogUpdate {
-            workspace,
-            run: Some(status(0)),
-            entries: vec![message(DeliveryState::Delivered {
-                at: 1_700_000_001_000,
-            })],
-            reset: false,
-        },
-    );
-    let log = window.read(|app| {
-        let connection = view.read(app).connection(1).unwrap();
-        let log = &connection.device_teams.logs[&workspace];
-        (log.entries.len(), log.entries[2].clone(), log.run.clone())
-    });
-    assert_eq!(log.0, 4, "a changed entry replaces its own");
-    assert_eq!(
-        log.1,
-        message(DeliveryState::Delivered {
-            at: 1_700_000_001_000
-        })
-    );
-    assert_eq!(log.2.unwrap().members[0].queued, 0);
-
-    // A Member's row goes to its Pane.
-    assert_ne!(
-        window.read(|app| view.read(app).presented().unwrap().3),
-        terminal_tab
-    );
-    click(window, "team-log-member-lead-1");
-    assert!(wait_until(window, |window| {
-        window.read(|app| view.read(app).presented().unwrap().3) == terminal_tab
-    }));
-}
-
-fn scroll_of(
-    window: &mut VisualTestContext,
-    view: &Entity<Condr>,
-    workspace: WorkspaceId,
-) -> (f32, f32) {
-    window.read(|app| {
-        let scroll = &view.read(app).team_log.scroll[&(1, workspace)];
-        (
-            f32::from(-scroll.offset().y),
-            f32::from(scroll.max_offset().y),
-        )
-    })
-}
-
-/// ADR 0082: a Team log at its bottom follows new messages; one scrolled up stays put.
-#[test]
-fn the_team_log_follows_new_messages_only_from_its_bottom() {
-    let _serial_guard = acquire_visual_test_lock();
-    let mut cx = TestAppContext::single();
-    let (view, window, _server, _cli) = experts_gui(&mut cx);
-    window.update(|_, cx| {
-        view.update(cx, |this, _| {
-            this.send_layout(LayoutCommand::CreateWorkspace {
-                name: None,
-                root_directory: empty_root(),
-            });
-        });
-    });
-    assert!(wait_until(window, |window| {
-        window.read(|app| view.read(app).presented().is_some())
-    }));
-    let workspace = window.read(|app| view.read(app).presented().unwrap().2);
-    window.update(|_, cx| {
-        view.update(cx, |this, _| {
-            this.send_layout(LayoutCommand::ShowViewer {
-                workspace_id: workspace,
-                viewer: Viewer::TeamLog,
-            });
-        });
-    });
-    wait_for_the_watched_log(window, &view, workspace);
-    let entry = |id: u64| TeamLogEntry {
-        id,
-        at: 1_700_000_000_000,
-        event: TeamLogEvent::Message(TeamMessage {
-            from: "dev-1".into(),
-            to: "leader".into(),
-            text: format!("message {id}"),
-            file: None,
-            deliveries: Vec::new(),
-        }),
-    };
-    let run = TeamRunStatus {
-        id: TeamRunId::from_u128(7),
-        team: "pair".into(),
-        workspace,
-        task: None,
-        requester: None,
-        members: Vec::new(),
-        ended: false,
-    };
-    let update = |entries: Vec<TeamLogEntry>, reset| TeamLogUpdate {
-        workspace,
-        run: Some(run.clone()),
-        entries,
-        reset,
-    };
-    team_log(window, &view, update((1..=80).map(entry).collect(), true));
-    draw(window);
-    let (offset, max) = scroll_of(window, &view, workspace);
-    assert!(max > 0., "the log overflows its Pane");
-    assert!(
-        offset >= max - 4.,
-        "it opens at the bottom: {offset} of {max}"
-    );
-
-    team_log(window, &view, update(vec![entry(81)], false));
-    draw(window);
-    let (offset, max) = scroll_of(window, &view, workspace);
-    assert!(
-        offset >= max - 4.,
-        "it follows a new message: {offset} of {max}"
-    );
-
-    window.read(|app| {
-        view.read(app).team_log.scroll[&(1, workspace)].set_offset(gpui_kit::point(px(0.), px(0.)))
-    });
-    team_log(window, &view, update(vec![entry(82)], false));
-    draw(window);
-    assert_eq!(
-        scroll_of(window, &view, workspace).0,
-        0.,
-        "scrolled up, it stays put"
-    );
 }
 
 /// The Device menu marks a Device not connected once it is disconnected, not while it

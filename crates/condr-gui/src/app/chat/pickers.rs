@@ -8,12 +8,13 @@ use super::composer::Composes as _;
 use super::device::BY;
 use super::host::Host;
 use super::view::ChatView;
+use crate::widgets::agent_menu::agent_menu;
 use crate::widgets::dropdown::capped_dropdown;
 use crate::widgets::icons::agent_mark;
 use condr_core::AgentKind;
 use condr_core::chat::{
-    ChatChoice, ChatCommand, ChatModel, ContextUse, FAST_COMMAND, FAST_SPEED, MessagePart,
-    STANDARD_SPEED,
+    ChatAbilities, ChatChoice, ChatCommand, ChatModel, ContextUse, FAST_COMMAND, FAST_SPEED,
+    MessagePart, STANDARD_SPEED,
 };
 use condr_core::protocol::{ChatChange, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
@@ -59,20 +60,20 @@ enum Change {
 
 /// What the model's menu has a switch for.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Switched {
+pub(in crate::app) enum Switched {
     Fast,
     Ultracode,
 }
 
 impl Switched {
-    fn glyph(self) -> Glyph {
+    pub(in crate::app) fn glyph(self) -> Glyph {
         match self {
             Self::Fast => Glyph::Zap,
             Self::Ultracode => Glyph::Workflow,
         }
     }
 
-    fn name(self) -> SharedString {
+    pub(in crate::app) fn name(self) -> SharedString {
         match self {
             Self::Fast => t!("chat.picker.fast").into(),
             Self::Ultracode => "Ultracode".into(),
@@ -123,19 +124,8 @@ impl ChatView {
             .find(|model| model.id == *id)
     }
 
-    /// The switches that the Agent has with the model in use, and what each does.
     fn switches(&self) -> Vec<(Switched, SharedString)> {
-        let fast = self.current_model().and_then(ChatModel::fast);
-        // The Agent's own words, where it has any.
-        let fast = fast.map(|speed| match &speed.description {
-            Some(description) => description.clone().into(),
-            None => t!("chat.picker.fast_hint").into(),
-        });
-        let ultracode = self.model.offer().abilities.ultracode;
-        let ultracode = ultracode.then(|| t!("chat.picker.ultracode_hint").into());
-        let fast = fast.map(|hint| (Switched::Fast, hint));
-        let ultracode = ultracode.map(|hint| (Switched::Ultracode, hint));
-        fast.into_iter().chain(ultracode).collect()
+        switches(self.current_model(), self.model.offer().abilities)
     }
 
     pub(super) fn is_on(&self, switched: Switched) -> bool {
@@ -213,7 +203,12 @@ impl ChatView {
         let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
             let switch_view = view.clone();
             let list = move |menu: PopupMenu| {
-                choices(menu, &models, current.as_deref(), &view, Change::Model)
+                choices(
+                    menu,
+                    &models,
+                    current.as_deref(),
+                    changes(&view, Change::Model),
+                )
             };
             if slider.is_none() && switches.is_empty() {
                 return list(menu.label(t!("chat.picker.model")));
@@ -230,7 +225,10 @@ impl ChatView {
             let menu = menu.when_some(slider, |menu, slider| {
                 // They are no items to choose, though they stand among them.
                 let (names, at) = (stops.clone(), slider.clone());
-                let effort = PopupMenuItem::element(move |_, cx| effort_name(&names, &at, cx));
+                let effort = PopupMenuItem::element(move |_, cx| {
+                    let at = at.read(cx).value().end() as usize;
+                    effort_name(names[at].label.clone().into(), cx)
+                });
                 let slider =
                     PopupMenuItem::element(move |_, cx| effort_slider(&stops, &slider, cx));
                 menu.separator()
@@ -321,7 +319,7 @@ impl ChatView {
                 .tooltip(t!("chat.picker.mode"))
                 .disabled(modes.is_empty())
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-                    choices(menu, &modes, Some(&current), &view, Change::Mode)
+                    choices(menu, &modes, Some(&current), changes(&view, Change::Mode))
                 })
         });
         let model = state.model.as_deref().map(|id| {
@@ -360,7 +358,7 @@ impl ChatView {
             .flex_1()
             .min_w_0()
             .gap_1()
-            .when(state.empty && self.is_empty(), |this| {
+            .when(self.picks_agent(), |this| {
                 this.child(capped(self.render_agent_picker(cx)))
             })
             .children(model.map(|button| capped(button.into_any_element())))
@@ -411,12 +409,16 @@ impl ChatView {
             })
     }
 
+    /// Whether its Agent can still be another. A Member's is its Role's.
+    pub(super) fn picks_agent(&self) -> bool {
+        self.model.state().empty && self.is_empty() && self.facts.group.is_none()
+    }
+
     /// Which Agent an empty Chat is for; its first message fixes it. Those the Device lacks
     /// are a step further in, only to be seen.
     pub(super) fn render_agent_picker(&self, cx: &mut Context<Self>) -> AnyElement {
         let current = self.facts.agent;
-        let agents = self.facts.agents.iter().copied();
-        let (installed, missing): (Vec<_>, Vec<_>) = agents.partition(|(_, installed)| *installed);
+        let agents = self.facts.agents.clone();
         let view = cx.weak_entity();
         let (owner, chosen_owner) = (self.owner.clone(), self.owner.clone());
         let key = self.key;
@@ -430,33 +432,14 @@ impl ChatView {
             .label(current.label())
             .dropdown_caret(true)
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, window, cx| {
-                let item = move |agent: AgentKind, cx: &App| {
-                    PopupMenuItem::new(agent.label())
-                        .icon(agent_mark(agent, cx.theme().muted_foreground))
-                        .checked(agent == current)
+                let (view, owner) = (view.clone(), chosen_owner.clone());
+                let choose = move |agent: AgentKind, cx: &mut App| {
+                    let _ = view.update(cx, |this, cx| this.change(Change::Agent(agent), cx));
+                    let _ = owner.update(cx, |app, cx| {
+                        app.remember(cx, |state| state.chat_agent = Some(agent));
+                    });
                 };
-                let menu = installed.iter().fold(menu, |menu, &(agent, _)| {
-                    let (view, owner) = (view.clone(), chosen_owner.clone());
-                    menu.item(item(agent, cx).on_click(move |_, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            this.change(Change::Agent(agent), cx);
-                        });
-                        let _ = owner.update(cx, |app, cx| {
-                            app.remember(cx, |state| state.chat_agent = Some(agent));
-                        });
-                    }))
-                });
-                if missing.is_empty() {
-                    return menu;
-                }
-                let missing = missing.clone();
-                let title = t!("chat.picker.unavailable");
-                menu.separator()
-                    .submenu(title, window, cx, move |menu, _, cx| {
-                        missing.iter().fold(menu, |menu, &(agent, _)| {
-                            menu.item(item(agent, cx).disabled(true))
-                        })
-                    })
+                agent_menu(menu, &agents, current, choose, window, cx)
             })
             // One installed meanwhile is there to choose.
             .on_open_change(move |open, _, cx| {
@@ -595,22 +578,48 @@ pub(super) trait Adds: Host {
 
 impl<H: Host> Adds for H {}
 
+/// The switches that an Agent with `abilities` has with `model`, and what each does.
+pub(in crate::app) fn switches(
+    model: Option<&ChatModel>,
+    abilities: ChatAbilities,
+) -> Vec<(Switched, SharedString)> {
+    // The Agent's own words, where it has any.
+    let fast = model.and_then(ChatModel::fast);
+    let fast = fast.map(|speed| match &speed.description {
+        Some(description) => description.clone().into(),
+        None => t!("chat.picker.fast_hint").into(),
+    });
+    let ultracode = abilities.ultracode;
+    let ultracode = ultracode.then(|| t!("chat.picker.ultracode_hint").into());
+    let fast = fast.map(|hint| (Switched::Fast, hint));
+    let ultracode = ultracode.map(|hint| (Switched::Ultracode, hint));
+    fast.into_iter().chain(ultracode).collect()
+}
+
+/// Has the Chat change as `change` says of the one chosen.
+fn changes(
+    view: &WeakEntity<ChatView>,
+    change: fn(String) -> Change,
+) -> impl Fn(String, &mut App) + Clone + 'static {
+    let view = view.clone();
+    move |id, cx| {
+        let _ = view.update(cx, |this, cx| this.change(change(id), cx));
+    }
+}
+
 /// `choices` as items, the one `current` names checked.
-fn choices(
+pub(in crate::app) fn choices(
     menu: PopupMenu,
     choices: &[ChatChoice],
     current: Option<&str>,
-    view: &WeakEntity<ChatView>,
-    change: fn(String) -> Change,
+    choose: impl Fn(String, &mut App) + Clone + 'static,
 ) -> PopupMenu {
     choices.iter().fold(menu, |menu, choice| {
-        let (view, id) = (view.clone(), choice.id.clone());
+        let (choose, id) = (choose.clone(), choice.id.clone());
         menu.item(
             PopupMenuItem::new(choice.label.clone())
                 .checked(current == Some(choice.id.as_str()))
-                .on_click(move |_, _, cx| {
-                    let _ = view.update(cx, |this, cx| this.change(change(id.clone()), cx));
-                }),
+                .on_click(move |_, _, cx| choose(id.clone(), cx)),
         )
     })
 }
@@ -627,23 +636,7 @@ fn switch(
         let on = shown
             .upgrade()
             .is_some_and(|view| view.read(cx).is_on(switched));
-        let hint = hint.clone();
-        h_flex()
-            .id(switched.id())
-            .debug_selector(move || switched.id().into())
-            .w_full()
-            .justify_between()
-            .gap_2()
-            .child(switched.name())
-            // The row is what is pressed.
-            .child(
-                Switch::new((switched.id(), 0_usize))
-                    .checked(on)
-                    .small()
-                    .tab_stop(false)
-                    .accessibility_label(switched.name()),
-            )
-            .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+        switch_row(switched, hint.clone(), on)
     })
     .icon(switched.glyph())
     .accessibility_label(switched.name())
@@ -652,9 +645,28 @@ fn switch(
     })
 }
 
+/// What `switched` is and whether it is on. The row is what is pressed.
+pub(in crate::app) fn switch_row(switched: Switched, hint: SharedString, on: bool) -> AnyElement {
+    h_flex()
+        .id(switched.id())
+        .debug_selector(move || switched.id().into())
+        .w_full()
+        .justify_between()
+        .gap_2()
+        .child(switched.name())
+        .child(
+            Switch::new((switched.id(), 0_usize))
+                .checked(on)
+                .small()
+                .tab_stop(false)
+                .accessibility_label(switched.name()),
+        )
+        .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+        .into_any_element()
+}
+
 /// The effort by its name.
-fn effort_name(efforts: &[ChatChoice], slider: &Entity<SliderState>, cx: &App) -> Div {
-    let at = slider.read(cx).value().end() as usize;
+pub(in crate::app) fn effort_name(name: SharedString, cx: &App) -> Div {
     h_flex()
         .w_full()
         .justify_between()
@@ -664,7 +676,7 @@ fn effort_name(efforts: &[ChatChoice], slider: &Entity<SliderState>, cx: &App) -
             div()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().popover_foreground)
-                .child(efforts[at].label.clone()),
+                .child(name),
         )
 }
 
@@ -675,7 +687,11 @@ fn whole_row() -> Div {
 }
 
 /// A slider with a stop for each of `efforts`.
-fn effort_slider(efforts: &[ChatChoice], slider: &Entity<SliderState>, cx: &App) -> Div {
+pub(in crate::app) fn effort_slider(
+    efforts: &[ChatChoice],
+    slider: &Entity<SliderState>,
+    cx: &App,
+) -> Div {
     let last = efforts.len() - 1;
     // Between the ends, which show by themselves.
     let stop = |at: usize| {
@@ -699,7 +715,7 @@ fn effort_slider(efforts: &[ChatChoice], slider: &Entity<SliderState>, cx: &App)
 }
 
 /// What the slider's ends stand for.
-fn effort_ends() -> Div {
+pub(in crate::app) fn effort_ends() -> Div {
     whole_row()
         .justify_between()
         .text_xs()

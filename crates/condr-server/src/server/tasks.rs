@@ -113,6 +113,12 @@ impl Tasks {
         self.items.get(&id)
     }
 
+    /// The title of the Task `workspace_id` is for, and its file.
+    pub(super) fn named(&self, workspace_id: WorkspaceId) -> Option<(String, PathBuf)> {
+        let id = self.holder(workspace_id)?;
+        Some((self.get(id)?.title.clone(), self.file(id)))
+    }
+
     /// Above every To do and started Task.
     fn top(&self) -> i64 {
         self.items
@@ -377,7 +383,6 @@ impl RuntimeState {
         refuse_busy(task)?;
         self.tasks_mut().items.remove(&id);
         self.tasks_mut().persist(id);
-        self.forget_task_team_runs(id);
         self.publish_background(SessionEvent::TaskRemoved { task: id });
         self.send_task_update(TaskUpdate::Removed(id));
         Ok(())
@@ -426,7 +431,6 @@ impl RuntimeState {
 
     /// Archives `id`, letting go of its Workspace, which stays open (ADR 0068).
     pub(super) fn archive(&mut self, id: TaskId) -> Task {
-        self.forget_task_team_runs(id);
         let workspace = self.tasks_mut().items[&id].workspace;
         let last = workspace.and_then(|workspace| self.last_place(workspace));
         let task = self
