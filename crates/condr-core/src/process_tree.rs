@@ -54,6 +54,12 @@ impl ProcessTree {
     pub fn spawn_apart(command: &mut Command) -> io::Result<Self> {
         #[cfg(unix)]
         {
+            use std::sync::{Mutex, PoisonError};
+            // macOS makes a pipe and closes it on exec in two steps, so a child forked between
+            // them keeps the pipes of this one open for as long as it runs, and its start
+            // would wait for that.
+            static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+            let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
             Ok(Self {
                 child: without_terminal(command).spawn()?,
             })
@@ -172,4 +178,30 @@ pub(crate) fn output(program: &OsStr, args: &[&str], timeout: Duration) -> Optio
     });
     let status = tree.wait_for(timeout).ok()??;
     status.success().then(|| reader.join().ok()).flatten()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A group chat starts several Agents at once.
+    #[test]
+    fn children_started_at_once_do_not_hold_up_each_others_start() {
+        let started: Vec<_> = (0..24)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    ProcessTree::spawn_apart(Command::new("sleep").arg("30")).unwrap()
+                })
+            })
+            .collect();
+        for thread in started {
+            let mut tree = thread.join().unwrap();
+            assert!(
+                tree.child.try_wait().unwrap().is_none(),
+                "it waited for another"
+            );
+            tree.child.kill().unwrap();
+            tree.child.wait().unwrap();
+        }
+    }
 }
