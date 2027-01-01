@@ -18,6 +18,8 @@ struct Rig {
     jobs: Vec<Job>,
     ends: usize,
     look_ups: usize,
+    /// How often the process was asked what may come next.
+    suggests: usize,
     rows: std::collections::HashMap<MessageId, MessageRow>,
     /// The Requests the store says were answered.
     answers: Vec<EntryId>,
@@ -59,6 +61,7 @@ impl Rig {
             jobs: Vec::new(),
             ends: 0,
             look_ups: 0,
+            suggests: 0,
             rows: Default::default(),
             answers: Vec::new(),
             failure: None,
@@ -96,7 +99,13 @@ impl Rig {
                         lines
                             .iter()
                             .map(|line| serde_json::from_str::<Value>(line).unwrap())
-                            .filter(|line| line["type"] != "hello"),
+                            .filter(|line| match line["type"].as_str() {
+                                Some("suggest") => {
+                                    self.suggests += 1;
+                                    false
+                                }
+                                kind => kind != Some("hello"),
+                            }),
                     ),
                     Effect::End => self.ends += 1,
                     Effect::LookUp { .. } => self.look_ups += 1,
@@ -2287,4 +2296,60 @@ fn a_chat_leaves_for_a_terminal_only_with_nothing_left_behind() {
     rig.say(json!({"type": "ready"}));
     assert_eq!(rig.state(), (AgentState::Idle, None));
     assert_eq!(rig.chat.paused(), None);
+}
+
+#[test]
+fn a_suggestion_is_there_while_the_agent_is_idle_and_goes_with_the_next_message() {
+    let mut rig = Rig::running();
+    let suggested = |rig: &Rig| plain_text(&rig.chat.talk.conversation.state().suggestion);
+    let suggests = |rig: &mut Rig, text: &str| {
+        rig.say(json!({"type": "suggests", "text": text}));
+        suggested(rig)
+    };
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    // Some Agents say it before the Turn's end.
+    assert_eq!(suggests(&mut rig, "test it"), "");
+    rig.finish(1, "completed");
+    assert_eq!(suggested(&rig), "test it");
+    assert_eq!(suggests(&mut rig, "commit it"), "commit it");
+
+    // One of Condr's own commands says nothing to the Agent.
+    rig.send(2, "/model opus").unwrap();
+    assert_eq!(suggested(&rig), "commit it");
+
+    rig.send(3, "two").unwrap();
+    assert_eq!(suggested(&rig), "");
+    rig.begin(3);
+    rig.finish(3, "completed");
+    assert_eq!(suggested(&rig), "");
+
+    // Nothing to show, or too much to look over.
+    for odd in [" \n", "x".repeat(5000).as_str()] {
+        assert_eq!(suggests(&mut rig, "test it"), "test it");
+        assert_eq!(suggests(&mut rig, odd), "");
+    }
+
+    suggests(&mut rig, "test it");
+    rig.send(4, "/clear").unwrap();
+    assert_eq!(suggested(&rig), "");
+}
+
+#[test]
+fn an_agent_is_asked_what_comes_next_only_when_nothing_waits_to_be_sent() {
+    let mut rig = Rig::running();
+    for (id, text) in [(1, "one"), (2, "two")] {
+        rig.send(id, text).unwrap();
+    }
+    rig.begin(1);
+    rig.finish(1, "completed");
+    assert_eq!(rig.suggests, 0);
+    rig.begin(2);
+    rig.finish(2, "completed");
+    assert_eq!(rig.suggests, 1);
+    rig.send(3, "three").unwrap();
+    rig.begin(3);
+    rig.finish(3, "failed");
+    rig.after(20);
+    assert_eq!(rig.suggests, 1);
 }

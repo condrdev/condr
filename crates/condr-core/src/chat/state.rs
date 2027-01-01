@@ -1,6 +1,6 @@
 //! What a Chat is now, apart from its Entries.
 
-use super::{EntryId, QueuedMessage, TodoItem, TurnId};
+use super::{EntryId, MessagePart, QueuedMessage, TodoItem, TurnId};
 use crate::{ChatProtocol, ChatSpec, PaneId};
 use serde::Serialize;
 
@@ -33,6 +33,9 @@ pub struct ChatState {
     /// There is something to interrupt: a Turn, a message its CLI has not begun on, or a
     /// subagent that outlasts its Turn.
     pub working: bool,
+    /// The message its CLI expects next, while nothing is under way; empty is none. It is sent
+    /// only once a person has taken it.
+    pub suggestion: Vec<MessagePart>,
 }
 
 impl Default for ChatState {
@@ -52,6 +55,7 @@ impl Default for ChatState {
             todo: Vec::new(),
             subagents: Vec::new(),
             working: false,
+            suggestion: Vec::new(),
         }
     }
 }

@@ -23,6 +23,7 @@ pub(super) struct Kept {
     pub settings: Settings,
     pub context: Option<ContextUse>,
     pub todo: Vec<TodoItem>,
+    pub suggestion: Vec<MessagePart>,
     pub undelivered: Vec<MessageId>,
     pub unread: Vec<MessageId>,
     /// Those sent into the Turn under way, and into Turns that are over.
@@ -46,6 +47,7 @@ impl Kept {
             settings: Settings::default(),
             context: None,
             todo: Vec::new(),
+            suggestion: Vec::new(),
             undelivered: Vec::new(),
             unread: Vec::new(),
             steered: Vec::new(),
@@ -72,6 +74,7 @@ impl Kept {
             Event::Settings(settings) => self.settings = settings,
             Event::Context(context) => self.context = Some(context),
             Event::Todo(items) => self.todo = items,
+            Event::Suggestion(message) => self.suggestion = message,
             Event::TurnStarted { id, message, at } => {
                 assert_eq!(self.turn, None, "one Turn at a time");
                 self.turn = Some(id.clone());

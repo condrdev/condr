@@ -1161,6 +1161,91 @@ fn text_typed_after_sending_is_kept() {
     ));
 }
 
+/// ADR 0119: what the CLI expects next is offered in the empty composer, and only written by
+/// taking it; the Agent's greeting is for a Chat with no message.
+#[test]
+fn a_suggestion_is_written_by_taking_it_and_sent_by_enter() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let chat = show(window, &view, pane, &Sample::new());
+    let hint = |window: &mut VisualTestContext| {
+        draw(window);
+        chat.read_with(window, |chat, _| chat.hint().to_owned())
+    };
+    assert_eq!(hint(window), "How can I help you?");
+
+    let suggested = vec![
+        MessagePart::Text("Run the tests in\n".into()),
+        MessagePart::File("src/preview.rs".into()),
+    ];
+    let mut revision = 1;
+    let mut state = |window: &mut VisualTestContext, suggestion: &[MessagePart]| {
+        revision += 1;
+        let mut state = Sample::new().state;
+        state.empty = false;
+        state.suggestion = suggestion.to_vec();
+        let mut update = more(Vec::new());
+        update.position.revision = revision;
+        update.state = Some(state.into());
+        deliver(window, &chat, update);
+    };
+    state(window, &[]);
+    assert_eq!(hint(window), "");
+    assert!(!shows(window, "chat-suggestion"));
+    window.simulate_keystrokes("right enter");
+    assert_eq!(asked(&received).len(), 0);
+
+    for take in ["tab", "right", "click"] {
+        state(window, &suggested);
+        assert_eq!(hint(window), "Run the tests in src/preview.rs");
+        assert!(shows(window, "chat-suggestion"));
+        // Nothing is written yet, so there is nothing to send.
+        window.simulate_keystrokes("enter");
+        assert_eq!(asked(&received).len(), 0);
+        // Typing hides it, and deleting that brings it back.
+        window.simulate_input("x");
+        assert!(!shows(window, "chat-suggestion"));
+        window.simulate_keystrokes("backspace");
+        assert!(shows(window, "chat-suggestion"));
+
+        match take {
+            "click" => {
+                window.update(|window, cx| window.blur(cx));
+                click(window, "chat-suggestion");
+            }
+            key => window.simulate_keystrokes(key),
+        }
+        assert_eq!(written(window, &view, pane), suggested, "{take}");
+        assert!(!shows(window, "chat-suggestion"));
+        assert_eq!(asked(&received).len(), 0);
+        // The keyboard is the composer's, its cursor at the end.
+        window.simulate_input("!");
+        window.simulate_keystrokes("enter");
+        let sent = asked(&received);
+        let [ChatRequest::SendChatMessage(message)] = &sent[..] else {
+            panic!("one message is sent: {sent:?}");
+        };
+        let mut expected = suggested.clone();
+        expected.push(MessagePart::Text("!".into()));
+        assert_eq!(message.parts, expected, "{take}");
+        // Sent, but the Server has not said so.
+        assert!(!shows(window, "chat-suggestion"));
+        assert_eq!(hint(window), "");
+        let answer = Answer::SendChatMessage {
+            id: 0,
+            request: message.clone(),
+            outcome: Err(Failure::new("busy", "Not now")),
+        };
+        answered(window, &view, answer);
+        draw(window);
+        window.simulate_keystrokes(&format!("{SECONDARY}-a backspace"));
+    }
+}
+
 /// Enter steers or queues as Settings has it, and Cmd/Ctrl+Enter does the other; the button
 /// does what Enter does once something is written. A command always queues.
 #[test]

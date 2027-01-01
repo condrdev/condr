@@ -844,11 +844,21 @@ chat:
       zh-TW: 這個模型不支援圖片
       ja: このモデルは画像に対応していません
   composer:
+    label:
+      en: Message
+      zh-CN: 消息
+      zh-TW: 訊息
+      ja: メッセージ
     message:
       en: How can I help you?
       zh-CN: 有什么可以帮助你？
       zh-TW: 有什麼可以幫助你？
       ja: 何をお手伝いしましょうか？
+    suggestion:
+      en: Use the suggestion
+      zh-CN: 采用建议
+      zh-TW: 採用建議
+      ja: 提案を使う
     steer:
       en: Steer the agent
       zh-CN: 插话

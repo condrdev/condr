@@ -571,6 +571,7 @@ fn encode_state(state: &ChatState) -> super::ChatState {
             })
             .collect(),
         working: state.working,
+        suggestion: state.suggestion.iter().map(encode_part).collect(),
     }
 }
 
@@ -620,6 +621,10 @@ fn decode_state(state: super::ChatState) -> WireResult<ChatState> {
             })
         })?,
         working: state.working,
+        // One with a part this build does not know would ask for something else without it.
+        suggestion: (state.suggestion.into_iter().map(decode_part))
+            .collect::<WireResult<_>>()
+            .unwrap_or_default(),
     })
 }
 
@@ -1619,6 +1624,7 @@ mod tests {
                     title: "look".into(),
                 }],
                 working: true,
+                suggestion: parts(),
             })),
             queue: Some(ChatQueue {
                 messages: vec![QueuedMessage {

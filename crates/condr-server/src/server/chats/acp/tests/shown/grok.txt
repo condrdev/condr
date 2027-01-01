@@ -270,6 +270,12 @@ Read again:
 -     thought: Nearly there.
 -     answer: The subagent's report.
 
+# suggestion
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
 # thinking
 
 -- Completed

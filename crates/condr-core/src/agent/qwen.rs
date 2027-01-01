@@ -4,8 +4,8 @@ use super::hook::HookInput;
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
 use super::{
-    AcpChild, AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface,
-    ChatProtocol, ChatSpec, InitialPrompt,
+    AcpChild, AcpSpec, AcpSuggests, AgentEventKind, AgentKind, AgentSpec, AgentSupport,
+    ChatInterface, ChatProtocol, ChatSpec, InitialPrompt,
 };
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -79,6 +79,7 @@ const ACP: AcpSpec = AcpSpec {
     model_ends: Some("("),
     // Whether there are more messages for the Turn, and that one begins by itself.
     refused: &["craft/drainMidTurnQueue", "_qwencode/start_turn"],
+    suggests: Some(AcpSuggests::Tells("qwen/notify/session/prompt-suggestion")),
     extensions: None,
 };
 

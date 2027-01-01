@@ -19,9 +19,10 @@ use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentMedia, AttachmentStatus};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
-    Enter, Escape, IndentInline, InlineToken, InputContent, InputEvent, MoveDown, MoveUp, Textarea,
-    TextareaState,
+    Enter, Escape, IndentInline, InlineToken, InputContent, InputEvent, MoveDown, MoveRight,
+    MoveUp, Textarea, TextareaState,
 };
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -453,7 +454,12 @@ impl ChatView {
                 t!("chat.composer.steer")
             }
             None if self.model.state().working => t!("chat.composer.queue"),
-            None => t!("chat.composer.message"),
+            None if self.is_empty() => t!("chat.composer.message"),
+            None => {
+                let text = plain_text(self.suggestion(cx).unwrap_or_default());
+                let words: Vec<_> = text.split_whitespace().collect();
+                words.join(" ").into()
+            }
         }
         .into();
         if self.composer.placeholder != placeholder {
@@ -462,6 +468,27 @@ impl ChatView {
                 input.set_placeholder(placeholder, window, cx)
             });
         }
+    }
+
+    /// The message the CLI expects next (ADR 0119), while nothing is written or on its way.
+    fn suggestion(&self, cx: &App) -> Option<&[MessagePart]> {
+        let message = &self.model.state().suggestion[..];
+        let untouched = self.sending.is_empty()
+            && !self.composer.edits()
+            && self.composer.is_empty(cx)
+            && self.composer.input.read(cx).value().is_empty();
+        (untouched && !message.is_empty()).then_some(message)
+    }
+
+    /// Writes the suggestion, for the person to change or send.
+    fn take_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(message) = self.suggestion(cx).map(<[_]>::to_vec) else {
+            return false;
+        };
+        self.composer.put(message, window, cx);
+        self.draft_changed(cx);
+        cx.notify();
+        true
     }
 
     /// Has the draft kept; what is written anew in a message's place is none.
@@ -799,6 +826,12 @@ impl ChatView {
         .detach();
     }
 
+    /// What the empty composer shows.
+    #[cfg(test)]
+    pub(in crate::app) fn hint(&self) -> &str {
+        &self.composer.placeholder
+    }
+
     /// The last image of the message has no picture to show.
     #[cfg(test)]
     pub(in crate::app) fn picture_failed(&self) -> bool {
@@ -918,6 +951,21 @@ impl ChatView {
         let completion = self.render_completion(cx);
         let add = self.render_add(cx);
         let choices = self.render_choices(cx);
+        let suggestion = self.suggestion(cx).is_some().then(|| {
+            Button::new("chat-suggestion")
+                .debug_selector(|| "chat-suggestion".into())
+                .ghost()
+                .xsmall()
+                .mt_2()
+                .flex_none()
+                .child(Kbd::new(Keystroke::parse("tab").expect("a key")))
+                .accessibility_label(t!("chat.composer.suggestion"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.take_suggestion(window, cx);
+                    let input = this.composer.input.clone();
+                    input.update(cx, |input, cx| input.focus(window, cx));
+                }))
+        });
         let input = &self.composer.input;
         let focused = input.focus_handle(cx).is_focused(window);
         let theme = cx.theme();
@@ -973,7 +1021,12 @@ impl ChatView {
             // What sends is done with here; the input lets go of the key.
             .on_action(|_: &Enter, _, _| {})
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                if this.take_completion(window, cx) {
+                if this.take_completion(window, cx) || this.take_suggestion(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &MoveRight, window, cx| {
+                if this.take_suggestion(window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -994,20 +1047,29 @@ impl ChatView {
             .children(attached)
             .child(
                 // Its words begin where the icon under them does.
-                div().w_full().min_w_0().px(px(10.)).pt_1().child(
-                    // The least room beside the text.
-                    Textarea::new(input)
-                        .xsmall()
-                        .text_sm()
-                        .py_2()
-                        .appearance(false)
-                        .bordered(false)
-                        .aria_label(self.composer.placeholder.clone())
-                        .on_paste(move |item, _, cx| {
-                            view.update(cx, |this, cx| this.paste(item, cx))
-                                .unwrap_or(false)
-                        }),
-                ),
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_start()
+                    .px(px(10.))
+                    .pt_1()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            // The least room beside the text.
+                            Textarea::new(input)
+                                .xsmall()
+                                .text_sm()
+                                .py_2()
+                                .appearance(false)
+                                .bordered(false)
+                                .aria_label(t!("chat.composer.label"))
+                                .on_paste(move |item, _, cx| {
+                                    view.update(cx, |this, cx| this.paste(item, cx))
+                                        .unwrap_or(false)
+                                }),
+                        ),
+                    )
+                    .children(suggestion),
             )
             .child(
                 h_flex()

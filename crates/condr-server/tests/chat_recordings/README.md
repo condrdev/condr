@@ -2,7 +2,7 @@
 
 What the real `claude`, `codex app-server` and the Agents on the Agent Client Protocol said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
 
-Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.9.1**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.12.0**, **CodeBuddy Code 2.192.0**, **MiMo Code 0.1.18** and **MiniMax Code 0.9.3**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
+Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120** (`suggestion` with 1.0.122), **Oh My Pi 19.9.1**, **Antigravity CLI 1.6.4**, **Qwen Code 0.34.0**, **Kimi Code 2.12.0**, **CodeBuddy Code 2.192.0**, **MiMo Code 0.1.18** and **MiniMax Code 0.9.3**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
 
 ## Files
 
@@ -41,6 +41,7 @@ The first message is `scenario <name>`; `scenario short` is a second Turn. Claud
 | `steer`, `queued` | a second message into the Turn; one after it, for Claude with `priority: "later"` |
 | `subagent`, `subagent-background` | one the Agent waits for; one it does not |
 | `by-itself` | a Turn no message began: Claude's background command ends, Codex pursues a goal |
+| `suggestion` (Claude) | two Turns, and after the second what its user may send next, which the first has none of |
 | `review` (Codex) | `review/start` |
 | `compact`, `clear` | compacted; a new conversation in the same process |
 | `failed-overloaded`, `failed-quota`, `signed-out` | the model refuses; the quota is used up; no sign-in |
@@ -62,6 +63,7 @@ The Agents on ACP have those of both but `steer`, `by-itself` and `failed-overlo
 | `signed-out` (not OpenCode) | OpenCode has models that need no sign-in |
 | `by-itself` (CodeBuddy Code) | a background command ends, which begins a Turn |
 | `question` (not CodeBuddy Code, MiMo Code) | the one has the tool only for a client that declares an extension of its own, the other none over ACP |
+| `suggestion` (Grok Build) | what its user may send next, which it says when asked. Qwen Code says it by itself, in most of its recordings |
 | `trust` (Grok Build) | a folder with an `.mcp.json`, which it asks about |
 
 ## Easily missed

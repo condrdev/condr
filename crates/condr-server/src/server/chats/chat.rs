@@ -258,6 +258,8 @@ pub(super) struct Chat {
     /// Who trusts the folder, until the CLI's record says it.
     consented: Option<Sender>,
     completed: bool,
+    /// The last Turn just completed, and its CLI was not asked what may come next.
+    wants_suggestion: bool,
     interrupted: Option<Duration>,
     /// Who did what while `talk` did not hold the conversation.
     unsaid: Vec<Entry>,
@@ -324,6 +326,7 @@ impl Chat {
             held: false,
             consented: None,
             completed: false,
+            wants_suggestion: false,
             interrupted: None,
             unsaid: Vec::new(),
             busy: now.awake,
@@ -1200,6 +1203,8 @@ impl Chat {
     /// The Agent began on something: what the last Turn came to is past.
     fn at_work(&mut self) {
         self.completed = false;
+        self.talk.suggestion.clear();
+        self.wants_suggestion = false;
         self.uncut();
     }
 
@@ -1216,6 +1221,7 @@ impl Chat {
         self.drop_staged();
         let asked = self.interrupted.is_some();
         self.completed = outcome == TurnOutcome::Completed;
+        self.wants_suggestion = self.completed;
         match outcome {
             TurnOutcome::Completed => {}
             // The one who interrupted paused the queue then; a message sent since let it go.
@@ -2477,6 +2483,9 @@ impl Chat {
     /// Does what has become due and brings what Clients see up to date.
     pub(super) fn settle(&mut self) -> Vec<Effect> {
         self.advance();
+        if std::mem::take(&mut self.wants_suggestion) && !self.is_busy() {
+            self.drive(|adapter, out| adapter.suggest(out));
+        }
         if let Some(queue) = self.queue.changes() {
             self.talk.conversation.set_queue(queue);
             self.loud = true;
@@ -2706,6 +2715,11 @@ impl Chat {
             todo: self.talk.todo.clone(),
             subagents: self.talk.subagents.clone(),
             working: self.is_working(),
+            suggestion: if self.is_busy() {
+                Vec::new()
+            } else {
+                self.talk.suggestion.clone()
+            },
         }
     }
 }

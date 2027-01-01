@@ -494,7 +494,11 @@ fn replay(scenario: &str) -> Live {
             _ => {
                 let request = &frame["request"];
                 let mut lines = match text(request, "subtype") {
-                    "initialize" => vec![live.written[0].clone()],
+                    "initialize" => {
+                        // Most were recorded before Condr showed suggestions.
+                        frame["request"]["promptSuggestions"] = true.into();
+                        vec![live.written[0].clone()]
+                    }
                     "interrupt" => {
                         // What was steered goes back to the queue as well.
                         frame["request"]["cancel_queued"] = true.into();

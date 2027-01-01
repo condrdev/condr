@@ -5,11 +5,14 @@ use super::adapter::{Event, ImageSource, Settings};
 use super::conversation::Conversation;
 use condr_core::chat::{
     ContextUse, Entry, EntryContent, EntryId, EntryStatus, MAX_CHAT_BYTES, MAX_CHAT_IMAGE_BYTES,
-    MessageId, RequestContent, RequestState, RunningSubagent, Sender, TodoItem, ToolCategory, Turn,
-    TurnId, TurnOutcome, Until,
+    MessageId, MessagePart, RequestContent, RequestState, RunningSubagent, Sender, TodoItem,
+    ToolCategory, Turn, TurnId, TurnOutcome, Until, plain_text,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+
+/// A longer one is no suggestion to look over and send.
+const MAX_SUGGESTION_BYTES: usize = 4096;
 
 /// Who sent each message and answered each Request, which no CLI records.
 #[derive(Clone, Debug, Default)]
@@ -29,6 +32,8 @@ pub(super) struct Talk {
     pub(super) subagents: Vec<RunningSubagent>,
     pub(super) todo: Vec<TodoItem>,
     pub(super) context: Option<ContextUse>,
+    /// The message the CLI expects next; empty is none.
+    pub(super) suggestion: Vec<MessagePart>,
     /// What the CLI said it uses.
     pub(super) reported: Settings,
     /// Those of [`Event::Image`], the newest of them, by their ids.
@@ -61,6 +66,7 @@ impl Talk {
             subagents: Vec::new(),
             todo: Vec::new(),
             context: None,
+            suggestion: Vec::new(),
             reported: Settings::default(),
             images: VecDeque::new(),
         }
@@ -77,6 +83,11 @@ impl Talk {
             Event::Settings(settings) => merge(&mut self.reported, settings),
             Event::Context(context) => self.context = Some(context),
             Event::Todo(todo) => self.todo = todo,
+            Event::Suggestion(message) => {
+                let text = plain_text(&message);
+                let fits = !text.trim().is_empty() && text.len() <= MAX_SUGGESTION_BYTES;
+                self.suggestion = if fits { message } else { Vec::new() };
+            }
             Event::TurnStarted { id, message, at } => {
                 self.begin_turn(id, message, actors, at.or(now));
             }

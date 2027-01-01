@@ -1,9 +1,11 @@
 package dev.condr.companion
 
 import android.content.Intent
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
@@ -302,6 +304,29 @@ class ScenesTest {
   }
 
   @Test
+  fun onlyAChatWithoutAMessageGreets() {
+    open("chat", "chat" to "empty").use { shows("How can I help you?") }
+    chat("done") { compose.onNodeWithText("How can I help you?").assertDoesNotExist() }
+  }
+
+  /** ADR 0119: what the Agent expects next is written by a tap, without the keyboard. */
+  @Test
+  fun aSuggestionIsWrittenByATapAndSent() {
+    chat("done") {
+      compose.onNodeWithTag("message").assertContentDescriptionEquals("Message")
+      compose.onNodeWithTag("suggestion").performClick()
+      compose.onNodeWithTag("suggestion").assertDoesNotExist()
+      compose
+        .onNodeWithTag("message")
+        .assertTextEquals("Commit this and open a pull request")
+        .assertIsNotFocused()
+      compose.onNodeWithTag("send").performClick()
+      shows("nothing was sent", substring = true)
+      compose.onNodeWithTag("suggestion").assertDoesNotExist()
+    }
+  }
+
+  @Test
   fun aRequestFoldedIsALineToOpenAgain() {
     chat("asks") {
       compose.onNodeWithContentDescription("Answer later").performClick()
@@ -319,7 +344,7 @@ class ScenesTest {
       compose.onNodeWithTag("message").performTextInput("And the docs")
       compose.onNodeWithTag("send").performClick()
       shows("This is sample data, so nothing was sent.", substring = true)
-      shows("How can I help you?")
+      compose.onNodeWithTag("message").assertTextEquals("")
     }
   }
 
@@ -343,7 +368,7 @@ class ScenesTest {
       compose.onNodeWithTag("message").assertTextEquals(LAST_MESSAGE)
       compose.onNodeWithContentDescription("Cancel").performClick()
       compose.onNodeWithTag("editing").assertDoesNotExist()
-      shows("How can I help you?")
+      compose.onNodeWithTag("suggestion").assertIsDisplayed()
       compose.onNodeWithText("All tests and clippy pass", substring = true).assertIsDisplayed()
     }
   }
@@ -372,7 +397,7 @@ class ScenesTest {
       compose.onNodeWithText("Do the second").assertIsDisplayed()
       compose.onNodeWithText(LAST_MESSAGE).assertDoesNotExist()
       compose.onNodeWithTag("request").assertDoesNotExist()
-      shows("How can I help you?")
+      compose.onNodeWithTag("message").assertTextEquals("")
     }
   }
 

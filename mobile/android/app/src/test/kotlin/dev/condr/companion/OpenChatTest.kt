@@ -95,6 +95,33 @@ class OpenChatTest {
     assertEquals(listOf(true, false), writing.sending.map { it.queues })
   }
 
+  /** ADR 0119: it is only written by taking it, and is there while nothing else is. */
+  @Test
+  fun whatTheAgentExpectsNextIsWrittenByTakingIt() {
+    val chat = open()
+    val next = listOf(ChatPart.Text("Review "), ChatPart.Reference("src/a.rs", false))
+    library.says(NOTHING_NEW.copy(now = now().copy(suggestion = next)))
+    settle()
+    assertEquals("something is written", emptyList<ChatPart>(), chat.suggestion)
+    chat.takeSuggestion()
+    assertEquals("hello", writing.typed.text)
+    writing.set("")
+    assertEquals(next, chat.suggestion)
+    writing.edit("m1", listOf(ChatPart.Text("")))
+    assertEquals(emptyList<ChatPart>(), chat.suggestion)
+    writing.leaveEdit()
+
+    chat.takeSuggestion()
+    assertEquals("Review @src/a.rs", writing.typed.text)
+    assertEquals(emptyList<ChatPart>(), chat.suggestion)
+    settle()
+    assertTrue(library.sent.isEmpty())
+    chat.send(steer = false)
+    assertEquals("it is on its way", emptyList<ChatPart>(), chat.suggestion)
+    settle()
+    assertEquals(next, library.sent.single())
+  }
+
   /** The app may end at any time, and what is kept is all that is left then. */
   @Test
   fun aMessageOnItsWayIsKeptAndShown() {

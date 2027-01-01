@@ -196,7 +196,8 @@ struct ConversationTests {
             running: false,
             todo: [], subagents: [], mode: nil, model: nil, effort: nil, fast: false,
             ultracode: false, context: nil,
-            working: false, steers: false, handsOver: false, takesImages: true)
+            working: false, steers: false, handsOver: false, takesImages: true,
+            suggestion: [])
         return conversation(order, known, texts: texts, now: now).map { item in
             switch item.body {
             case .text(let piece), .card(let piece, _): piece.spoken
@@ -679,7 +680,8 @@ nonisolated private func current(earlier: ChatEarlier) -> ChatNow {
         updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, running: false,
         todo: [], subagents: [], mode: nil, model: nil, effort: nil, fast: false,
         ultracode: false, context: nil,
-        working: false, steers: false, handsOver: false, takesImages: true)
+        working: false, steers: false, handsOver: false, takesImages: true,
+        suggestion: [])
 }
 
 /// Whose earlier pages do not come.
@@ -1260,6 +1262,39 @@ struct ChatSessionTests {
         chat.gate.signal()
         try await until { alerts.error == "no" }
         #expect(router.agentsPath.count == 1)
+    }
+
+    /// ADR 0119: it is only written by taking it, and is there while nothing else is.
+    @Test func whatTheAgentExpectsNextIsWrittenByTakingIt() async throws {
+        let chat = ScriptedChat()
+        let (session, _, _) = session(chat)
+        let room = try await open(session)
+        let writer = room.writer
+        #expect(writer.suggestion == nil)
+        let next: [ChatPart] = [
+            .text(text: "Review\n"), .reference(path: "src/a.rs", folder: false),
+            .text(text: " and "), .file(path: "/tmp/b.md"),
+        ]
+        #expect(next.words == "Review @src/a.rs and b.md")
+        try await show(room, chat) { $0.now.suggestion = next }
+        #expect(writer.suggestion == next)
+        writer.draft.text = " "
+        #expect(writer.suggestion == nil)
+        writer.takeSuggestion()
+        #expect(writer.draft.text == " ")
+        writer.draft.text = ""
+        writer.edit("m1", [.text(text: "")])
+        #expect(writer.suggestion == nil)
+        writer.stopEditing()
+
+        writer.takeSuggestion()
+        #expect(writer.draft == ChatDraft().after(next))
+        #expect(writer.suggestion == nil)
+        #expect(chat.state.withLock { $0.sent.isEmpty })
+        writer.send()
+        #expect(writer.draft.isEmpty && writer.suggestion == nil, "it is on its way")
+        try await until { writer.sending.isEmpty }
+        #expect(chat.state.withLock { $0.sent }.count == 1)
     }
 
     // MARK: Requests

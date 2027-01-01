@@ -67,6 +67,31 @@ final class ChatUITests: XCTestCase {
         becomes(app.buttons["send"], "isEnabled == false")
     }
 
+    /// ADR 0119: what the Agent expects next is written by a tap, without the keyboard.
+    @MainActor func testASuggestionIsWrittenByATapAndSent() {
+        let app = launch("done")
+        let suggestion = app.buttons["suggestion"]
+        let field = app.descendants(matching: .any)["message"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 15))
+        XCTAssertEqual(field.label, "Message")
+        keep(app, "suggestion")
+        tap(suggestion)
+        becomes(field, "value == %@", "Commit this and open a pull request")
+        XCTAssertFalse(suggestion.exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        keep(app, "suggestionTaken")
+        tap(app.buttons["send"])
+        XCTAssertTrue(said("nothing was sent", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(suggestion.exists)
+        // With the cursor in the field, what is typed next goes after it.
+        app.terminate()
+        app.launch()
+        tap(field)
+        tap(suggestion)
+        field.typeText("!")
+        becomes(field, "value == %@", "Commit this and open a pull request!")
+    }
+
     @MainActor func testARequestIsPutAsideAndTakenUpAgain() {
         let app = launch("asks")
         tap(app.buttons["foldRequest"])
@@ -297,7 +322,7 @@ final class ChatUITests: XCTestCase {
         let app = launch("editing")
         XCTAssertTrue(app.buttons["cancelEdit"].waitForExistence(timeout: 15))
         app.buttons["cancelEdit"].tap()
-        hold("no longer flickers", "Fork from Here", in: app)
+        hold("All tests and clippy pass", "Fork from Here", in: app)
         XCTAssertTrue(app.staticTexts["Pair a computer first."].waitForExistence(timeout: 5))
     }
 

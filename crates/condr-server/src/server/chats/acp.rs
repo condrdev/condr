@@ -29,7 +29,7 @@ use condr_core::chat::{
     MarkerKind, MessageId, MessagePart, RequestAnswer, TurnOutcome, Until, UserMessage,
     summary_line,
 };
-use condr_core::{AcpSpec, ChatSpec, parse_version};
+use condr_core::{AcpSpec, AcpSuggests, ChatSpec, parse_version};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -118,7 +118,7 @@ impl Protocol for AcpSpec {
 fn hello(spec: &AcpSpec) -> Value {
     let mut capabilities = json!({
         "elicitation": { "form": {} },
-        "session": { "compaction": {}, "notices": {} },
+        "session": { "compaction": {}, "notices": {}, "promptSuggestions": {} },
         "plan": {},
         "subagents": {},
     });
@@ -146,6 +146,8 @@ enum Awaited {
     /// The first of `changes`.
     Change,
     Prompt,
+    /// The next message's suggestion, by how many were sent before.
+    Suggestion(u64),
 }
 
 /// One CLI, with one conversation.
@@ -178,6 +180,8 @@ struct Live {
     asked: Vec<Asked>,
     /// The Turn under way is to end.
     interrupted: bool,
+    /// How many messages were sent.
+    prompts: u64,
     /// The request to trust the folder, which waits for the person.
     trust: Option<Value>,
     /// The Requests that were refused with a reason, which goes as the next message.
@@ -207,6 +211,7 @@ impl Live {
             held: None,
             asked: Vec::new(),
             interrupted: false,
+            prompts: 0,
             trust: None,
             reasons: Vec::new(),
         }
@@ -258,6 +263,12 @@ impl Live {
                 self.go_on(out);
             }
             Awaited::Prompt => self.returned(answer, out),
+            Awaited::Suggestion(prompts) => {
+                let said = answer.unwrap_or_default();
+                if prompts == self.prompts {
+                    self.suggested(text(&said, "suggestion"), out);
+                }
+            }
         }
     }
 
@@ -431,6 +442,7 @@ impl Live {
         }
         self.transcript.expect(message.id);
         self.interrupted = false;
+        self.prompts += 1;
         let params = json!({ "sessionId": self.transcript.session, "prompt": prompt });
         self.call("session/prompt", params, Awaited::Prompt, out);
     }
@@ -568,12 +580,20 @@ impl Live {
                     out.event(Event::Context(ContextUse { used, total }));
                 }
             }
+            // The Agent's to keep up to date, whatever is under way.
+            "prompt_suggestions_update" if main => {
+                let all = update["suggestions"].as_array();
+                let first = (all.into_iter().flatten())
+                    .find_map(|suggestion| self.transcript.message(&suggestion["prompt"]));
+                out.event(Event::Suggestion(first.unwrap_or_default()));
+            }
             // A subagent's own.
             "available_commands_update"
             | "config_option_update"
             | "current_mode_update"
             | "session_info_update"
-            | "usage_update" => {}
+            | "usage_update"
+            | "prompt_suggestions_update" => {}
             _ if self.spec.ended == Some(kind) => {
                 if main && self.transcript.is_by_itself() {
                     let (outcome, detail) = stopped(text(update, "stopReason"));
@@ -614,6 +634,14 @@ impl Live {
                 self.end(outcome, detail, out);
             }
             _ => {}
+        }
+    }
+
+    /// An Agent's own way to say what its user may send next, which is late once that was sent.
+    fn suggested(&self, text: &str, out: &mut Output) {
+        if !self.is_prompted() && !self.transcript.is_by_itself() {
+            let message = vec![MessagePart::Text(text.to_owned())];
+            out.event(Event::Suggestion(message));
         }
     }
 
@@ -718,6 +746,16 @@ impl Adapter for Live {
             (Some("session/update"), None) => self.updated(&params, out),
             (Some("$/cancel_request"), None) => self.takes_back(&params["requestId"], out),
             (Some(method), None) if Some(method) == own => self.told(&params, out),
+            (Some(method), None) if matches!(self.spec.suggests, Some(AcpSuggests::Tells(own)) if own == method) =>
+            {
+                // One, or several in its place.
+                let (one, all) = (&params["suggestion"], &params["suggestions"]);
+                let first = [one, &all[0]].into_iter().filter_map(Value::as_str);
+                let first = first.into_iter().find(|said| !said.is_empty());
+                if self.transcript.is_main(&params) {
+                    self.suggested(first.unwrap_or_default(), out);
+                }
+            }
             (Some(method), None) => {
                 tracing::debug!("an Agent on ACP told of {method}, which is not shown");
             }
@@ -811,6 +849,16 @@ impl Adapter for Live {
     fn quiet(&mut self, out: &mut Output) {
         if self.asked.is_empty() && !self.is_prompted() && self.transcript.quiet(out) {
             self.end(TurnOutcome::Completed, None, out);
+        }
+    }
+
+    fn suggest(&mut self, out: &mut Output) {
+        if let Some(AcpSuggests::Answers(method)) = self.spec.suggests {
+            let params = json!({
+                "sessionId": self.transcript.session,
+                "generation": self.prompts,
+            });
+            self.call(method, params, Awaited::Suggestion(self.prompts), out);
         }
     }
 

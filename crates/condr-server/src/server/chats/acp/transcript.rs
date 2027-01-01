@@ -506,6 +506,32 @@ impl Transcript {
         }
     }
 
+    /// The file a link in a message is to.
+    fn file(&self, content: &Value) -> Option<MessagePart> {
+        let uri = text(content, "uri");
+        let file = match Url::parse(uri) {
+            _ if content["type"] != "resource_link" => None,
+            Ok(url) => url.to_file_path().ok(),
+            // Some have the bare path there.
+            Err(_) => Some(PathBuf::from(uri)).filter(|path| path.has_root()),
+        }?;
+        let path = shown_path(&file.to_string_lossy(), &self.directories);
+        Some(MessagePart::File(path))
+    }
+
+    /// A message the Agent suggests; `None` for one with anything but texts and files, since
+    /// it would ask for something else without that.
+    pub(super) fn message(&self, prompt: &Value) -> Option<Vec<MessagePart>> {
+        let parts = prompt.as_array()?.iter().map(|content| {
+            let text = content["text"]
+                .as_str()
+                .filter(|_| content["type"] == "text");
+            text.map(|text| MessagePart::Text(text.to_owned()))
+                .or_else(|| self.file(content))
+        });
+        parts.collect()
+    }
+
     /// A message told again is whole: it begins its Turn.
     fn settle_user(&mut self, out: &mut Output) {
         let Some(user) = self.user.take() else {
@@ -521,23 +547,11 @@ impl Transcript {
                     images += 1;
                     return MessagePart::Image(image(&id, images - 1, content, out));
                 }
-                let uri = text(content, "uri");
-                let file = match Url::parse(uri) {
-                    _ if content["type"] != "resource_link" => None,
-                    Ok(url) => url.to_file_path().ok(),
-                    // Some have the bare path there.
-                    Err(_) => Some(PathBuf::from(uri)).filter(|path| path.has_root()),
-                };
-                match file {
-                    Some(file) => {
-                        MessagePart::File(shown_path(&file.to_string_lossy(), &self.directories))
-                    }
-                    None => {
-                        let said = tools::block(content).unwrap_or_default();
-                        let said = said.strip_prefix(NO_COMMAND).unwrap_or(&said);
-                        MessagePart::Text(said.to_owned())
-                    }
-                }
+                self.file(content).unwrap_or_else(|| {
+                    let said = tools::block(content).unwrap_or_default();
+                    let said = said.strip_prefix(NO_COMMAND).unwrap_or(&said);
+                    MessagePart::Text(said.to_owned())
+                })
             });
             let parts: Vec<_> = parts.collect();
             let summary = summary_line(&plain_text(&parts));

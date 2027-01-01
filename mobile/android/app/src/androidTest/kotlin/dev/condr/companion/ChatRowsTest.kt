@@ -148,6 +148,7 @@ class ChatRowsTest {
         steers = queue != null,
         handsOver = false,
         takesImages = true,
+        suggestion = emptyList(),
       )
   }
 

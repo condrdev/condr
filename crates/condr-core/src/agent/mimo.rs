@@ -94,5 +94,6 @@ const ACP: AcpSpec = AcpSpec {
     model_ends: None,
     // After an edit that was allowed it wants the Client to write it as well, and does it itself.
     refused: &["fs/write_text_file"],
+    suggests: None,
     extensions: None,
 };

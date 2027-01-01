@@ -80,6 +80,7 @@ const ACP: AcpSpec = AcpSpec {
     terminal_flags: [Some("--permission-mode"), Some("--model"), Some("--effort")],
     model_ends: None,
     refused: &[],
+    suggests: None,
     extensions: None,
 };
 

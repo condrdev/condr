@@ -4,8 +4,8 @@
 
 use base64::Engine as _;
 use condr_core::chat::{
-    ChatOffer, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MessageId, RequestAnswer,
-    TodoItem, TurnId, TurnOutcome, Until,
+    ChatOffer, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MessageId, MessagePart,
+    RequestAnswer, TodoItem, TurnId, TurnOutcome, Until,
 };
 use condr_core::protocol::PastConversation;
 use condr_core::{ChatProtocol, ChatSpec};
@@ -203,6 +203,12 @@ pub(in crate::server) trait Adapter: Send {
         let _ = out;
     }
 
+    /// A Turn completed and nothing waits to be sent: for a CLI that is to be asked for the
+    /// next message's [`Event::Suggestion`].
+    fn suggest(&mut self, out: &mut Output) {
+        let _ = out;
+    }
+
     /// The process ended by itself, having last written `stderr`: what that says of the Chat,
     /// when it is more than a lost process.
     fn ended(&mut self, stderr: &str) -> Option<ChatProblem>;
@@ -281,6 +287,9 @@ pub(in crate::server) enum Event {
     Settings(Settings),
     Context(ContextUse),
     Todo(Vec<TodoItem>),
+    /// The message the CLI expects next, as the conversation stands; an empty one takes the
+    /// last back.
+    Suggestion(Vec<MessagePart>),
     /// A Turn began: `message` is what began it, `None` for one the Agent began by itself.
     TurnStarted {
         id: TurnId,

@@ -917,6 +917,24 @@ pub(super) fn chats(
     stage.light(cx, "43-chat-done-light");
     stage.show(cx, &done(true));
     in_chinese(cx, window, view, |cx| stage.shot(cx, "43c-chat-done-zh"));
+    // What its CLI expects next, and one too long for its line.
+    let suggested = |text: &str| {
+        let mut sample = done(false);
+        sample.state.suggestion = vec![MessagePart::Text(text.into())];
+        sample
+    };
+    stage.show(cx, &suggested("Commit this and open a pull request"));
+    stage.shot(cx, "43o-chat-suggestion");
+    stage.light(cx, "43o-chat-suggestion-light");
+    stage.show(
+        cx,
+        &suggested(
+            "Run the same tests on Windows, where the Preview Pane may still flash on a \
+             reconnect, and write down in the pull request what you saw there before and after \
+             the change",
+        ),
+    );
+    stage.shot(cx, "43p-chat-suggestion-long");
 
     // What it looked at: a line of it, all of it, one of them large, and in a light theme.
     let shots = [

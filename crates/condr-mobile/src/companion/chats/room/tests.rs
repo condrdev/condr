@@ -809,3 +809,30 @@ fn a_row_and_its_step_give_the_images_with_a_name() {
         assert_eq!(images[0].name.as_deref(), Some("one.png"));
     }
 }
+
+#[test]
+fn what_the_cli_expects_next_is_there_until_the_server_takes_it_back() {
+    let (mut content, _) = open(whole(
+        vec![turn("t", Ended::Completed)],
+        None,
+        vec![user(0, "ask", Some("t"), "Go")],
+    ));
+    let text = |text: &str| MessagePart::Text(text.into());
+    let mut suggests = |suggestion: Vec<MessagePart>| {
+        let mut state = state(None, &[]).unwrap();
+        state.suggestion = suggestion;
+        let update = ChatUpdate {
+            caught_up: true,
+            state: Some(state),
+            ..ChatUpdate::default()
+        };
+        assert!(takes(&mut content, update));
+        content.take().now.map(|now| now.suggestion)
+    };
+    let expected = ChatPart::Text {
+        text: "Test it".into(),
+    };
+    assert_eq!(suggests(vec![text("Test it")]), Some(vec![expected]));
+    assert_eq!(suggests(vec![text("Test it")]), None, "nothing changed");
+    assert_eq!(suggests(Vec::new()), Some(Vec::new()));
+}

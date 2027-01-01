@@ -4,7 +4,7 @@
 use super::*;
 use condr_core::chat::{
     ChatProblemKind, ContextUse, EntryContent, EntryId, EntryStatus, Marker, MarkerKind,
-    MessagePart, OptionMeaning, QuestionFormat, RequestKind, TodoStatus,
+    MessagePart, OptionMeaning, QuestionFormat, RequestKind, TodoStatus, plain_text,
 };
 use std::collections::BTreeMap;
 
@@ -1464,4 +1464,97 @@ fn a_conversation_qoder_does_not_have_is_gone() {
     chat.refuse("session/load", error);
     let problem = chat.problem.take().unwrap();
     assert_eq!(problem.kind, ChatProblemKind::ConversationGone);
+}
+
+// What may be sent next.
+
+fn suggestions(prompts: Value) -> Value {
+    json!({ "sessionUpdate": "prompt_suggestions_update", "suggestions": prompts })
+}
+
+#[test]
+fn the_first_suggestion_that_can_be_shown_whole_is_the_one() {
+    let mut chat = plain();
+    let text = |text: &str| json!({ "type": "text", "text": text });
+    let image = json!({ "type": "image", "mimeType": "image/png", "data": "AA==" });
+    let link = |uri: &str| json!({ "type": "resource_link", "name": "a", "uri": uri });
+    let page = link("https://condr.dev");
+    let prompts = json!([
+        { "prompt": [text("like this "), image] },
+        { "prompt": [text("read "), page] },
+        { "prompt": [text("test "), link("/condr-chat/work/src/a.rs")] },
+        { "prompt": [text("commit it")] },
+    ]);
+    chat.told(MAIN, suggestions(prompts));
+    let expected = [
+        MessagePart::Text("test ".into()),
+        MessagePart::File("src/a.rs".into()),
+    ];
+    assert_eq!(chat.suggestion, expected);
+    // The Agent takes it back.
+    chat.told(MAIN, suggestions(json!([])));
+    assert_eq!(chat.suggestion, []);
+    // It shows in no conversation, and a subagent's is nobody's to send.
+    assert_eq!(chat.shown(), "");
+}
+
+#[test]
+fn an_agents_own_suggestion_is_dropped_once_a_message_was_sent() {
+    let mut chat = played(AgentKind::Qwen, "resume");
+    assert_eq!(plain_text(&chat.suggestion), "Hello from the fake model.");
+    let session = chat.session.clone();
+    let tells = |chat: &mut Chat, one: &str, all: Value| {
+        let method = "qwen/notify/session/prompt-suggestion";
+        let params = json!({ "sessionId": session, "suggestion": one, "suggestions": all });
+        chat.receive(json!({ "jsonrpc": "2.0", "method": method, "params": params }));
+        plain_text(&chat.suggestion)
+    };
+    assert_eq!(
+        tells(&mut chat, "", json!(["test it", "commit it"])),
+        "test it"
+    );
+    chat.say("something else");
+    assert_eq!(tells(&mut chat, "push it", json!([])), "test it");
+}
+
+#[test]
+fn an_agent_that_waits_to_be_asked_is_and_its_answer_may_come_late() {
+    let asks = |chat: &mut Chat| chat.run(|adapter, out| adapter.suggest(out));
+    // Any other Agent is not.
+    let mut other = plain();
+    asks(&mut other);
+    assert!(other.lines.is_empty());
+
+    let real = played(AgentKind::Grok, "suggestion");
+    assert_eq!(plain_text(&real.suggestion), "A short title");
+
+    let method = "_x.ai/suggestPrompt";
+    let mut chat = started(AgentKind::Grok, json!({}));
+    chat.say("one");
+    chat.returns("end_turn");
+    asks(&mut chat);
+    let asked = chat.reply(method, json!({ "suggestion": "test it", "generation": 1 }));
+    assert_eq!(asked, json!({ "sessionId": MAIN, "generation": 1 }));
+    assert_eq!(plain_text(&chat.suggestion), "test it");
+
+    // It expects nothing, or its user has switched that off.
+    asks(&mut chat);
+    chat.reply(method, json!({ "suggestion": null, "generation": 1 }));
+    assert_eq!(plain_text(&chat.suggestion), "");
+    // An older one does not know the request.
+    asks(&mut chat);
+    chat.refuse(
+        method,
+        json!({ "code": -32601, "message": "Method not found" }),
+    );
+    assert_eq!(plain_text(&chat.suggestion), "");
+
+    // Another message was sent, and is over by the time it answers.
+    asks(&mut chat);
+    let late = chat.next();
+    chat.say("two");
+    chat.returns("end_turn");
+    let result = json!({ "suggestion": "test it", "generation": 1 });
+    chat.receive(json!({ "jsonrpc": "2.0", "id": late["id"], "result": result }));
+    assert_eq!(plain_text(&chat.suggestion), "");
 }

@@ -3,8 +3,8 @@
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
 use super::{
-    AcpExtensions, AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface,
-    ChatProtocol, ChatSpec, InitialPrompt,
+    AcpExtensions, AcpSpec, AcpSuggests, AgentEventKind, AgentKind, AgentSpec, AgentSupport,
+    ChatInterface, ChatProtocol, ChatSpec, InitialPrompt,
 };
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -79,6 +79,7 @@ const ACP: AcpSpec = AcpSpec {
     terminal_flags: [None, Some("--model"), Some("--reasoning-effort")],
     model_ends: None,
     refused: &[],
+    suggests: Some(AcpSuggests::Answers("_x.ai/suggestPrompt")),
     extensions: Some(&AcpExtensions {
         question: "_x.ai/ask_user_question",
         plan: "_x.ai/exit_plan_mode",

@@ -428,7 +428,7 @@ internal object DemoTalk {
     }
 
     fun receive(parts: List<ChatPart>) {
-      now = now.copy(empty = false)
+      now = now.copy(empty = false, suggestion = emptyList())
       add(message(parts))
       add(
         answer(
@@ -454,6 +454,7 @@ internal object DemoTalk {
     /** What it was doing is done. */
     fun finish() {
       rest(ChatStepStatus.COMPLETED)
+      now = now.copy(suggestion = listOf(ChatPart.Text("Commit this and open a pull request")))
       add(edited2)
       add(*checked, counts = listOf(count(ChatStepKind.RUN, 3)), failed = 1)
       add(refused)
@@ -482,6 +483,7 @@ internal object DemoTalk {
       steers = false,
       handsOver = !empty,
       takesImages = true,
+      suggestion = emptyList(),
     )
 
   val offer: ChatOffer =

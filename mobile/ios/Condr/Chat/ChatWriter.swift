@@ -180,6 +180,20 @@ final class ChatWriter {
         }
     }
 
+    /// What the CLI expects next (ADR 0119), while nothing is written or on its way.
+    var suggestion: [ChatPart]? {
+        guard draft.text.isEmpty, draft.attached.isEmpty, sending.isEmpty, !goesBack,
+            let next = room?.now?.suggestion, !next.isEmpty
+        else { return nil }
+        return next
+    }
+
+    /// Writes the suggestion, for the person to change or send.
+    func takeSuggestion() {
+        guard let suggestion else { return }
+        draft = draft.after(suggestion)
+    }
+
     // MARK: Editing
 
     /// Has the message in `row` written anew, from `parts`. What was being written is put

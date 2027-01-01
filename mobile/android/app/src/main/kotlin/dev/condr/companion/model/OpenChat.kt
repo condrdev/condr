@@ -162,6 +162,20 @@ class OpenChat(
 
   // Messages
 
+  /** What the CLI expects next (ADR 0119), while nothing is written or on its way; may be empty. */
+  val suggestion: List<ChatPart>
+    get() {
+      val untouched =
+        writing.typed.text.isEmpty() &&
+          writing.attached.isEmpty() &&
+          writing.sending.isEmpty() &&
+          !goesBack
+      return if (untouched) now?.suggestion.orEmpty() else emptyList()
+    }
+
+  /** Writes the suggestion, for the person to change or send. */
+  fun takeSuggestion() = writing.giveBack(suggestion)
+
   /** Sends what is written; what did not go is given back. */
   fun send(steer: Boolean) =
     if (writing.edit == null) send(writing.take(), steer) else sendEdited(endOthers = false)

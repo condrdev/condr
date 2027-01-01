@@ -42,6 +42,7 @@ fun now(updating: Boolean = false) =
     steers = false,
     handsOver = false,
     takesImages = true,
+    suggestion = emptyList(),
   )
 
 fun paragraph(id: UInt, text: String) =

@@ -80,6 +80,7 @@ pub(super) const ACP: AcpSpec = AcpSpec {
     terminal_flags: [None; 3],
     model_ends: None,
     refused: &[],
+    suggests: None,
     extensions: None,
 };
 

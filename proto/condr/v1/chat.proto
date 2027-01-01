@@ -265,6 +265,9 @@ message ChatState {
   // `standard` or one of the model's speeds; absent, the CLI's is not known.
   optional string speed = 15;
   bool ultracode = 16;
+  // The message the CLI expects next, while nothing is under way; empty is none. Shown, and
+  // never sent unless a person takes it.
+  repeated ChatMessagePart suggestion = 17;
 }
 
 // Unknown decodes to STOPPED.

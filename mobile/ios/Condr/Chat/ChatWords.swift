@@ -332,6 +332,12 @@ extension [ChatPart] {
         }.joined()
     }
 
+    /// A message in one run of words, the files with it by their names.
+    nonisolated var words: String {
+        map { if case .file(let path) = $0 { fileName(path) } else { [$0].text } }.joined()
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     nonisolated var images: [ChatImage] {
         compactMap { if case .image(let image) = $0 { image } else { nil } }
     }

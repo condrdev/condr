@@ -12,7 +12,7 @@ use crate::server::chats::talk::merge;
 use condr_core::ChatSpec;
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatProblem, ChatProblemKind,
-    ContextUse, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED, MarkerKind, MessageId,
+    ContextUse, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED, MarkerKind, MessageId, MessagePart,
     OWN_COMMANDS, RequestAnswer, RequestState, STANDARD_SPEED, TurnId, TurnOutcome, summary_line,
 };
 use serde_json::{Value, json};
@@ -804,7 +804,9 @@ impl Adapter for Live {
     }
 
     fn begin(&mut self, out: &mut Output) {
-        self.ask(Asked::Initialize, json!({"subtype": "initialize"}), out);
+        // Only what its user has not switched off comes (ADR 0119).
+        let request = json!({"subtype": "initialize", "promptSuggestions": true});
+        self.ask(Asked::Initialize, request, out);
     }
 
     fn receive(&mut self, line: Value, out: &mut Output) {
@@ -815,6 +817,11 @@ impl Adapter for Live {
             "user" => self.user(&line, out),
             "result" => self.result(&line, out),
             "command_lifecycle" => self.lifecycle(&line, out),
+            // One made before the last message was sent is late.
+            "prompt_suggestion" if self.turn.is_none() && self.sent.is_empty() => {
+                let message = MessagePart::Text(text(&line, "suggestion").to_owned());
+                out.event(Event::Suggestion(vec![message]));
+            }
             "control_request" => self.request(&line, out),
             "control_cancel_request" => self.withdraw(&line, out),
             "control_response" => self.answered(&line["response"], out),

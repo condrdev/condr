@@ -196,6 +196,10 @@ _Avoid_: round, run
 A message the Server holds for a Chat until the Agent's current Turn ends, each a Turn of its own (ADR 0115). Anyone may take it back until it is delivered. The queue pauses after an interrupt, a failed Turn, a lost process or a Server restart, until a new message or Continue. To **steer** is to send a message into the Turn under way instead.
 _Avoid_: pending message, draft (a message not sent yet)
 
+**Suggestion**:
+The message an agent CLI expects its user to send next, which a Chat offers in its empty composer until another is sent (ADR 0119). The CLI makes it; Condr only shows it, and sends it only as what the person took and sent.
+_Avoid_: completion (what `/` and `@` list), prediction
+
 **Edit** (of a message):
 Sending another message in the place of one in a Chat (ADR 0115): once it is sent, the Agent goes back to before the old one and what came after leaves the conversation; the files stay as they are.
 _Avoid_: rewind, undo
@@ -333,6 +337,7 @@ Condr's interface, on the desktop and the phone, keeps its own concepts in Engli
 | Plan review | 计划确认 | 計畫確認 | プランの確認 |
 | Switch to Chat, Switch to Terminal (a Switch) | 切换到对话、切换到终端 | 切換到聊天、切換到終端機 | チャットに切り替え、ターミナルに切り替え |
 | Continue in Chat, Continue in Terminal (a Handover) | 使用对话继续会话、使用终端继续会话 | 使用聊天繼續對話、使用終端機繼續對話 | チャットで会話を続ける、ターミナルで会話を続ける |
+| Suggestion | 建议 | 建議 | 提案 |
 | Edit (of a message), Fork | 编辑、分叉 | 編輯、分叉 | 編集、分岐 |
 | Past conversations | 以前的会话 | 過去的對話 | 過去の会話 |
 | Session Snapshot | Session 快照 | Session 快照 | Sessionスナップショット |

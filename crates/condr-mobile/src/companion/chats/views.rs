@@ -469,6 +469,8 @@ pub struct ChatNow {
     pub hands_over: bool,
     /// Whether the model takes images.
     pub takes_images: bool,
+    /// The message its CLI expects next (ADR 0119), for the person to take; empty is none.
+    pub suggestion: Vec<ChatPart>,
 }
 
 /// What stands before the first row.

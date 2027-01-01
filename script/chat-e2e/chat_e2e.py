@@ -249,10 +249,10 @@ class Claude(Cli):
         # There it clones its plugins from GitHub over SSH, which no proxy stops.
         self.extra |= {"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1", "GIT_ALLOW_PROTOCOL": "file"}
 
-    def open(self, resume=False):
+    def open(self, resume=False, **hello):
         self.start(*self.flags, "--resume" if resume else "--session-id", self.session)
         self.state, self.results = None, 0
-        return self.control(subtype="initialize")
+        return self.control(subtype="initialize", **hello)
 
     def control(self, **request):
         ident = str(uuid.uuid4())
@@ -444,7 +444,7 @@ class Codex(Cli):
 class Acp(Cli):
     """An Agent on the Agent Client Protocol, told and answered what Condr tells and answers it."""
 
-    capabilities = {"elicitation": {"form": {}}, "session": {"compaction": {}, "notices": {}}, "plan": {}, "subagents": {}}
+    capabilities = {"elicitation": {"form": {}}, "session": {"compaction": {}, "notices": {}, "promptSuggestions": {}}, "plan": {}, "subagents": {}}
     # What it asks the Client itself, by methods of its own, which Condr refuses.
     refused = ()
     # Whether it says so of a conversation it does not have, or begins an empty one.
@@ -733,6 +733,24 @@ def simple(cli):
     cli.open()
     cli.ask()
     cli.finish()
+
+
+def suggestion(cli):
+    """What the CLI expects next, which it says after a Turn, but for the first, when it was asked to at the start."""
+    cli.open(promptSuggestions=True)
+    cli.ask("scenario short")
+    cli.idle()
+    cli.ask("scenario short")
+    cli.until(lambda frame: frame["type"] == "prompt_suggestion")
+
+
+def grok_suggestion(cli):
+    """The same, for which Grok Build waits to be asked."""
+    cli.open()
+    cli.ask("scenario short")
+    cli.idle()
+    cli.call("_x.ai/suggestPrompt", sessionId=cli.session, generation=1)
+    cli.settle()
 
 
 def permission_always(cli):
@@ -1258,10 +1276,10 @@ ACP = {
     "settings": acp_settings, "commands": acp_commands, "resume": resume, "gone": acp_gone, "cut": cut, "clear": acp_clear,
 }
 SCENARIOS = {
-    "claude": BOTH,
+    "claude": {**BOTH, "suggestion": suggestion},
     "codex": {**BOTH, "held": held, "permission-decline": permission_decline, "permission-rule": permission_rule, "edit-permission": edit_permission, "question-message": simple, "review": review, "modes": modes, "trust": trust},
     "opencode": ACP,  # It has models of its own, so it runs signed out too.
-    "grok": {**ACP, "plan": acp_plan, "signed-out": acp_signed_out, "trust": acp_trust},
+    "grok": {**ACP, "plan": acp_plan, "signed-out": acp_signed_out, "trust": acp_trust, "suggestion": grok_suggestion},
     "omp": {**ACP, "plan": acp_plan, "signed-out": acp_signed_out},
     # It offers no "always".
     "agy": {**{name: play for name, play in ACP.items() if name not in ("permission-always", "failed-quota")}, "failed-key": failed, "signed-out": acp_signed_out},

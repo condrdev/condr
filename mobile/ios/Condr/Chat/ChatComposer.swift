@@ -17,6 +17,7 @@ struct ChatComposer: View {
     var body: some View {
         VStack(spacing: 8) {
             if let completion = writer.completion { listed(completion) }
+            if let suggestion = writer.suggestion { suggested(suggestion) }
             VStack(spacing: 0) {
                 if let edit = writer.editing { editing(edit) }
                 if !writer.draft.attached.isEmpty { attachments }
@@ -42,6 +43,31 @@ struct ChatComposer: View {
     }
 
     // MARK: Its parts
+
+    /// What the CLI expects next. Taking it brings no keyboard: it may go as it is.
+    private func suggested(_ message: [ChatPart]) -> some View {
+        Button {
+            writer.takeSuggestion()
+            guard field.wrappedValue == .message else { return }
+            // As with an edited message, the cursor would stand after one letter.
+            Task { writer.selection = TextSelection(insertionPoint: writer.draft.text.endIndex) }
+        } label: {
+            HStack(spacing: 10) {
+                Text(verbatim: message.words).lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.down.left").imageScale(.small).foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
+        .accessibilityHint("Use the suggestion")
+        .accessibilityIdentifier("suggestion")
+    }
 
     /// Says that a message is being edited, and the way out.
     private func editing(_ edit: ChatWriter.Edit) -> some View {
@@ -104,20 +130,27 @@ struct ChatComposer: View {
     }
 
     private var text: some View {
-        TextField(prompt, text: $writer.draft.text, selection: $writer.selection, axis: .vertical)
-            .lineLimit(1...8)
-            .font(.body)
-            .focused(field, equals: .message)
-            .padding(.vertical, 13)
-            .onChange(of: writer.draft.text) { old, _ in writer.typed(from: old) }
-            .onChange(of: writer.selection) { writer.complete() }
-            .accessibilityIdentifier("message")
+        TextField(
+            "Message", text: $writer.draft.text, selection: $writer.selection, prompt: prompt,
+            axis: .vertical
+        )
+        .lineLimit(1...8)
+        .font(.body)
+        .focused(field, equals: .message)
+        .padding(.vertical, 13)
+        .onChange(of: writer.draft.text) { old, _ in writer.typed(from: old) }
+        .onChange(of: writer.selection) { writer.complete() }
+        .accessibilityLabel("Message")
+        .accessibilityIdentifier("message")
     }
 
-    private var prompt: LocalizedStringKey {
-        guard room.queuesMessages, writer.editing == nil else { return "How can I help you?" }
+    /// What a message does now; in a conversation that waits for none there is nothing to say.
+    private var prompt: Text {
+        guard room.queuesMessages, writer.editing == nil else {
+            return room.now?.empty == true ? Text("How can I help you?") : Text(verbatim: "")
+        }
         return preferences.steers && room.now?.steers == true
-            ? "Steer the agent" : "Queue a message"
+            ? Text("Steer the agent") : Text("Queue a message")
     }
 
     private var settings: some View {

@@ -176,6 +176,7 @@ impl Adapter for FakeAdapter {
             "loaded" => Event::Loaded,
             "session" => Event::Session(text("id")),
             "title" => Event::Title(text("title")),
+            "suggests" => Event::Suggestion(vec![MessagePart::Text(text("text"))]),
             "offer" => Event::Offer(offer()),
             "settings" => Event::Settings(Settings {
                 mode: line["mode"].as_str().map(Into::into),
@@ -312,6 +313,10 @@ impl Adapter for FakeAdapter {
             detail: None,
             at: None,
         });
+    }
+
+    fn suggest(&mut self, out: &mut Output) {
+        out.line(&json!({"type": "suggest"}));
     }
 
     fn ended(&mut self, stderr: &str) -> Option<ChatProblem> {

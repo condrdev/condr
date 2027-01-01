@@ -85,6 +85,7 @@ const ACP: AcpSpec = AcpSpec {
     terminal_flags: [None, Some("--model"), None],
     model_ends: None,
     refused: &[],
+    suggests: None,
     extensions: None,
 };
 

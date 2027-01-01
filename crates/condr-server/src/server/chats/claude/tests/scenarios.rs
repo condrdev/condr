@@ -2,7 +2,7 @@
 //! record tells the same afterwards.
 
 use super::*;
-use condr_core::chat::RuleReach;
+use condr_core::chat::{RuleReach, plain_text};
 
 /// A scenario whose record shows what was shown live, to the id.
 fn same(scenario: &str, expected: &[&str]) -> Live {
@@ -53,6 +53,24 @@ const SHORT: [&str; 3] = [
     "Hello from the fake model.",
     "= Completed",
 ];
+
+#[test]
+fn what_the_cli_expects_next_is_a_suggestion_unless_it_comes_late() {
+    let mut live = same("suggestion", &[SHORT, SHORT].concat());
+    assert_eq!(
+        plain_text(&live.chat.suggestion),
+        "Hello from the fake model."
+    );
+    let suggests = |live: &mut Live, text: &str| {
+        live.says(json!({"type": "prompt_suggestion", "suggestion": text}));
+        plain_text(&live.chat.suggestion)
+    };
+    assert_eq!(suggests(&mut live, "run the tests"), "run the tests");
+    live.sends(7, "something else");
+    assert_eq!(suggests(&mut live, "commit it"), "run the tests");
+    live.state("running");
+    assert_eq!(suggests(&mut live, "commit it"), "run the tests");
+}
 
 #[test]
 fn an_answer() {

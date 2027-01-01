@@ -352,6 +352,7 @@ impl Content {
             steers: self.model.steers() && !held,
             hands_over: offer.abilities.hand_over && state.turn.is_none() && !held && !state.empty,
             takes_images: self.model.takes_images(),
+            suggestion: parts(&state.suggestion),
         }
     }
 

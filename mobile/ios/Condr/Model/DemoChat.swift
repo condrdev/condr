@@ -365,6 +365,7 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
 
     private static func receive(_ parts: [ChatPart], _ state: inout State) {
         state.now.empty = false
+        state.now.suggestion = []
         state.add(message(parts))
         state.add(
             .answer(
@@ -379,6 +380,7 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
     /// What it was doing is done.
     private static func finish(_ state: inout State) {
         state.endTurn(.completed)
+        state.now.suggestion = [.text(text: "Commit this and open a pull request")]
         state.add([edited2])
         state.add(checked, counts: [count(.run, 3)], failed: 1)
         state.add(answer)
@@ -398,7 +400,7 @@ nonisolated extension DemoChat {
             todo: [], subagents: [], mode: "edits", model: "large", effort: "high",
             fast: false, ultracode: false,
             context: empty ? nil : ChatContext(used: 44_000, total: 200_000), working: false,
-            steers: false, handsOver: !empty, takesImages: true)
+            steers: false, handsOver: !empty, takesImages: true, suggestion: [])
     }
 
     private static let offer = ChatOffer(

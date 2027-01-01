@@ -110,6 +110,7 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
   Column(Modifier.fillMaxWidth()) {
     val asked = completing(writing.typed.text, writing.typed.selection.end)
     if (asked != null && writing.typed.selection.collapsed) Completions(chat, asked, actions)
+    if (chat.suggestion.isNotEmpty() && !isSqueezed()) Suggestion(chat)
     val refusesImages = now?.takesImages == false && writing.attached.any { it.isImage }
     if (refusesImages) Note(stringResource(R.string.model_takes_no_images))
     Surface(
@@ -143,15 +144,22 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
               decorationBox = { inner ->
                 Box(Modifier.padding(vertical = 14.dp)) {
                   if (writing.typed.text.isEmpty()) {
-                    Text(
-                      stringResource(
-                        when {
-                          !running -> R.string.how_can_i_help
-                          now?.steers == true && LocalStores.current.preferences.steers ->
+                    val hint =
+                      when {
+                        running ->
+                          if (now.steers && LocalStores.current.preferences.steers)
                             R.string.steer_agent
-                          else -> R.string.queue_message
-                        },
-                      ),
+                          else R.string.queue_message
+                        now?.empty == true -> R.string.how_can_i_help
+                        else -> null
+                      }
+                    val field = stringResource(R.string.message)
+                    Text(
+                      hint?.let { stringResource(it) }.orEmpty(),
+                      // With nothing to say it is still a field for something.
+                      modifier =
+                        if (hint == null) Modifier.semantics { contentDescription = field }
+                        else Modifier,
                       style = MaterialTheme.typography.bodyLarge,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                       maxLines = 1,
@@ -180,6 +188,44 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
           lines = writing.typed.text.count { it == '\n' } + 1,
         )
       }
+    }
+  }
+}
+
+/** What the CLI expects next. Taking it brings no keyboard: it may go as it is. */
+@Composable
+private fun Suggestion(chat: OpenChat) {
+  Surface(
+    shape = RoundedCornerShape(20.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      modifier =
+        Modifier.clickable(
+            onClickLabel = stringResource(R.string.use_suggestion),
+            role = Role.Button,
+            onClick = chat::takeSuggestion,
+          )
+          .heightIn(min = 48.dp)
+          .padding(horizontal = 18.dp, vertical = 8.dp)
+          .testTag("suggestion"),
+    ) {
+      Text(
+        queuedText(chat.suggestion, ""),
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Icon(
+        painterResource(R.drawable.ic_arrow_down_left),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp),
+      )
     }
   }
 }

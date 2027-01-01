@@ -227,6 +227,9 @@ pub struct AcpSpec {
     /// The requests that ask the Client and not the person, which the Chat does not show: Condr
     /// never said that it takes them, and has nothing to answer.
     pub refused: &'static [&'static str],
+    /// How it suggests the next message, for one with a way of its own beside the
+    /// specification's (ADR 0119).
+    pub suggests: Option<AcpSuggests>,
     pub extensions: Option<&'static AcpExtensions>,
 }
 
@@ -250,6 +253,15 @@ pub enum AcpChild {
     CallId,
     /// Here, by the id of the call that started it, with which it ends.
     Call(&'static str),
+}
+
+/// An Agent's own way to suggest the next message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AcpSuggests {
+    /// It tells by itself, in this notification.
+    Tells(&'static str),
+    /// It answers this request, which goes once a Turn is over.
+    Answers(&'static str),
 }
 
 /// Methods and fields of an Agent's own, with the content Grok Build gives them, for what the

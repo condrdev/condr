@@ -294,6 +294,8 @@
     <string name="image_not_shown">图片打不开：%1$s</string>
     <string name="image_unreadable">%1$s 不是能打开的图片</string>
     <string name="model_takes_no_images">这个模型不支持图片</string>
+    <string name="message">消息</string>
+    <string name="use_suggestion">采用建议</string>
     <string name="how_can_i_help">有什么可以帮助你？</string>
     <string name="queue_message">排队一条消息</string>
     <string name="steer_agent">插话</string>

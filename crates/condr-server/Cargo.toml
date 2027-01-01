@@ -72,7 +72,8 @@ uuid = { workspace = true, features = ["v4", "v7"] }
 qrcode.workspace = true
 
 [dev-dependencies]
-agent-client-protocol-schema.workspace = true
+# With the drafts Condr takes part in: suggestions (ADR 0119).
+agent-client-protocol-schema = { workspace = true, features = ["unstable_prompt_suggestions"] }
 prost.workspace = true
 
 [build-dependencies]

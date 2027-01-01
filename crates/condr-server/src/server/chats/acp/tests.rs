@@ -171,7 +171,7 @@ impl Chat {
                 "session/set_mode" => again::<acp::SetSessionModeRequest>(params),
                 "session/set_config_option" => again::<acp::SetSessionConfigOptionRequest>(params),
                 // Older than these types, and Condr's own.
-                "session/set_model" | "_condr/settle" => params.clone(),
+                "session/set_model" | "_condr/settle" | "_x.ai/suggestPrompt" => params.clone(),
                 other => panic!("ACP has no {other}"),
             };
             assert!(is_within(params, &read), "{params} is read as {read}");
@@ -289,6 +289,7 @@ impl Chat {
             )
         };
         match method {
+            "_x.ai/suggestPrompt" => self.run(|adapter, out| adapter.suggest(out)),
             "session/prompt" => {
                 let parts = params["prompt"].as_array().unwrap().iter();
                 let parts = parts.map(|part| match part["type"].as_str().unwrap() {
@@ -359,6 +360,10 @@ impl Chat {
         }
         if let Some(info) = recorded.pointer_mut("/params/clientInfo") {
             info["version"] = env!("CARGO_PKG_VERSION").into();
+        }
+        // Recorded before Condr showed suggestions.
+        if let Some(session) = recorded.pointer_mut("/params/clientCapabilities/session") {
+            session["promptSuggestions"] = json!({});
         }
         assert_eq!(here, recorded);
     }
