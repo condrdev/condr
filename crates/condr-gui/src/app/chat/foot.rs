@@ -4,6 +4,7 @@
 use super::composer::FRAME_RADIUS;
 use super::device::actor;
 use super::entries::sender_name;
+use super::host::Host as _;
 use super::view::ChatView;
 use condr_core::chat::{MessageId, PauseReason, QueuedMessage, plain_text};
 use condr_core::protocol::{ChatMessageRef, ChatRequest};

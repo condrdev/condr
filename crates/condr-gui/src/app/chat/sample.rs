@@ -1,5 +1,9 @@
 //! Chats made up for the tests and the screenshots.
 
+#[cfg(target_os = "macos")]
+use super::completion::Completes;
+#[cfg(target_os = "macos")]
+use super::composer::Composes;
 use super::folds::Fold;
 #[cfg(test)]
 use super::rows::Row;
@@ -13,12 +17,29 @@ use condr_core::chat::{
     FAST_SPEED, MessageId, MessagePart, OptionMeaning, RequestContent, RequestKind, RequestOption,
     RequestState, ToolCall, ToolCategory, Turn, TurnId, TurnOutcome, UserMessage,
 };
-#[cfg(target_os = "macos")]
-use condr_core::protocol::Failure;
 use condr_core::protocol::SessionEvent;
+#[cfg(target_os = "macos")]
+use condr_core::protocol::{ChatFile, Failure};
 use condr_core::{ChatContent, PaneContent, PaneId};
 use gpui_kit::*;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The traits that do these are this module's own; the screenshots call them from outside.
+#[cfg(target_os = "macos")]
+impl ChatView {
+    pub(in crate::app) fn files_found(
+        &mut self,
+        query: &str,
+        files: Vec<ChatFile>,
+        cx: &mut Context<Self>,
+    ) {
+        Completes::files_found(self, query, files, cx);
+    }
+
+    pub(in crate::app) fn insert_files(&mut self, paths: &[String], cx: &mut Context<Self>) {
+        Composes::insert_files(self, paths, cx);
+    }
+}
 
 /// What a Chat holds, built up in its order.
 pub(in crate::app) struct Sample {

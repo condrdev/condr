@@ -6,6 +6,7 @@
 use super::device::BY;
 use super::entries::{chevron, cut_note, sender_name};
 use super::folds::Fold;
+use super::host::Host as _;
 use super::reveal::Reveal;
 use super::steps::{diff_box, output_box};
 use super::texts::{TextKey, markdown_view};

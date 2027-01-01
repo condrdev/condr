@@ -3,7 +3,7 @@
 //! chosen for a message, which are opened here first, since both CLIs take a broken one
 //! silently, and turned into PNG where the CLI would not take the format.
 
-use super::view::ChatView;
+use super::host::Host;
 use crate::app::terminal_images::{ImageLink, drawable};
 use condr_core::PaneId;
 use condr_core::chat::{ChatImage, MAX_CHAT_IMAGE_BYTES};
@@ -200,11 +200,15 @@ fn decode(file: &[u8]) -> Result<image::DynamicImage, String> {
     image::load_from_memory(file).map_err(|error| error.to_string())
 }
 
-impl ChatView {
+/// Has an image's file, or waits for the Device to send it.
+type GetFile = Box<dyn FnOnce() -> Result<Arc<Vec<u8>>, String> + Send>;
+
+/// The pictures as a Chat and a group chat draw them.
+pub(super) trait ShowsImages: Host {
     /// The way to the Device's images; `None` while it is not connected.
-    pub(super) fn image_link(&self, cx: &mut Context<Self>) -> Option<ImageLink> {
-        let key = self.key;
-        self.owner
+    fn image_link(&self, cx: &mut Context<Self>) -> Option<ImageLink> {
+        let key = self.key();
+        self.owner()
             .update(cx, |app, cx| app.image_link(key, cx))
             .ok()
             .flatten()
@@ -212,24 +216,23 @@ impl ChatView {
 
     /// What gives the file of the image `id`, and waits for the Device if it is not here;
     /// `None` while that is not connected.
-    fn image_file(
-        &self,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<impl FnOnce() -> Result<Arc<Vec<u8>>, String> + Send + use<>> {
-        let here = match self.images.file(id) {
+    fn image_file(&self, id: &str, cx: &mut Context<Self>) -> Option<GetFile> {
+        let here = match self.images().file(id) {
             Some(file) => Ok(file),
             None => Err(self.image_link(cx)?),
         };
-        let (pane, id) = (self.pane, id.to_owned());
-        Some(move || here.or_else(|link| fetch(&link, pane, &id).map(Arc::new)))
+        let (pane, id) = (self.pane(), id.to_owned());
+        Some(Box::new(move || {
+            here.or_else(|link| fetch(&link, pane, &id).map(Arc::new))
+        }))
     }
 
     /// The small picture of `id`, fetched when it is drawn and not here.
-    pub(super) fn thumb(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
-        self.images.drawn += 1;
-        let now = self.images.drawn;
-        match self.images.thumbs.get_mut(id) {
+    fn thumb(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        let images = self.images_mut();
+        images.drawn += 1;
+        let now = images.drawn;
+        match images.thumbs.get_mut(id) {
             Some(Thumb::Here { picture, drawn }) => {
                 *drawn = now;
                 return Some(Arc::clone(picture));
@@ -237,8 +240,7 @@ impl ChatView {
             Some(_) => return None,
             None => {}
         }
-        let loading = self
-            .images
+        let loading = images
             .thumbs
             .values()
             .filter(|thumb| matches!(thumb, Thumb::Loading))
@@ -249,7 +251,7 @@ impl ChatView {
         }
         let file = self.image_file(id, cx)?;
         let id = id.to_owned();
-        self.images.thumbs.insert(id.clone(), Thumb::Loading);
+        self.images_mut().thumbs.insert(id.clone(), Thumb::Loading);
         cx.spawn(async move |this, cx| {
             let fetched = cx
                 .background_spawn(async move {
@@ -260,10 +262,10 @@ impl ChatView {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match fetched {
-                    Ok((file, picture)) => this.images.put(id, file, picture, cx),
+                    Ok((file, picture)) => this.images_mut().put(id, file, picture, cx),
                     Err(error) => {
                         tracing::debug!("a Chat's image cannot be shown: {error}");
-                        this.images.fetch_failed(&id);
+                        this.images_mut().fetch_failed(&id);
                     }
                 }
                 cx.notify();
@@ -275,7 +277,7 @@ impl ChatView {
 
     /// The picture of `id` at its own size, or why there is none; `None` while its Device is
     /// not connected.
-    pub(super) fn large_image(
+    fn large_image(
         &mut self,
         id: &str,
         cx: &mut Context<Self>,
@@ -290,11 +292,13 @@ impl ChatView {
                     Ok::<_, String>((file, picture))
                 })
                 .await?;
-            let _ = this.update(cx, |this, _| this.images.keep(id, file));
+            let _ = this.update(cx, |this, _| this.images_mut().keep(id, file));
             Ok(picture)
         }))
     }
 }
+
+impl<H: Host> ShowsImages for H {}
 
 pub(super) fn image_name(image: &ChatImage) -> SharedString {
     image

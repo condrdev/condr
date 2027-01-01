@@ -4,6 +4,7 @@
 //! composer.
 
 use super::device::actor;
+use super::host::Host as _;
 use super::view::{COLUMN, ChatView};
 use crate::app::new_chat::OpensAs;
 use crate::widgets::icons::agent_mark;

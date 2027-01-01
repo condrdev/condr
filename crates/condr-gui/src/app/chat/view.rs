@@ -3,9 +3,10 @@
 //! view of its own that Condr notifies only when something of this Chat changed, so its new
 //! text draws nothing else again, and nothing else draws it.
 
-use super::composer::{Composer, DefaultSend};
+use super::composer::{Composer, Composes as _, DefaultSend};
 use super::device::BY;
 use super::folds::Folds;
+use super::host::Host;
 use super::images::ChatImages;
 use super::questions::Questions;
 use super::reveal::Reveal;
@@ -16,8 +17,8 @@ use crate::app::{Condr, ConnectionKey};
 use crate::widgets::spinner::spinner;
 use condr_client::chat::{ChatChanges, ChatModel, Received};
 use condr_core::chat::{
-    ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId,
-    MessagePart, RequestContent, RequestKind, Turn, TurnOutcome,
+    ChatCommand, ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId,
+    MessageId, MessagePart, RequestContent, RequestKind, Turn, TurnOutcome,
 };
 use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend, Failure, kind};
 use condr_core::{AgentKind, PaneId, WorkspaceId};
@@ -30,7 +31,7 @@ use gpui_kit::*;
 use relative_path::RelativePathBuf;
 use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// How long a conversation may take to come back before the Chat says so: one that is there
@@ -142,6 +143,65 @@ impl Focusable for ChatView {
         {
             Some(questions) => questions.focus_handle(cx),
             None => self.composer.input.focus_handle(cx),
+        }
+    }
+}
+
+impl Host for ChatView {
+    fn owner(&self) -> &WeakEntity<Condr> {
+        &self.owner
+    }
+
+    fn key(&self) -> ConnectionKey {
+        self.key
+    }
+
+    fn pane(&self) -> PaneId {
+        self.pane
+    }
+
+    fn workspace(&self) -> WorkspaceId {
+        self.facts.workspace
+    }
+
+    fn root(&self) -> &Path {
+        &self.facts.root
+    }
+
+    fn composer(&self) -> &Composer {
+        &self.composer
+    }
+
+    fn composer_mut(&mut self) -> &mut Composer {
+        &mut self.composer
+    }
+
+    fn images(&self) -> &ChatImages {
+        &self.images
+    }
+
+    fn images_mut(&mut self) -> &mut ChatImages {
+        &mut self.images
+    }
+
+    fn submit(&mut self, other: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.send_written(other, window, cx);
+    }
+
+    fn commands(&self) -> Vec<ChatCommand> {
+        self.own_commands()
+    }
+
+    fn take_command(
+        &mut self,
+        name: String,
+        rest: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.open_menu_for(&name, window, cx) {
+            let input = &self.composer.input;
+            input.update(cx, |input, cx| input.set_value(rest, window, cx));
         }
     }
 }
@@ -490,14 +550,6 @@ impl ChatView {
                 )
                 .then_some((id, kind))
             })
-    }
-
-    /// Sends a request that a click or a key asked for.
-    pub(super) fn ask(&self, request: ChatRequest, cx: &mut App) -> bool {
-        let key = self.key;
-        self.owner
-            .update(cx, |app, _| app.ask_chat(key, request))
-            .unwrap_or(false)
     }
 
     /// Sends `parts` as a message, shown at once.
@@ -869,19 +921,6 @@ impl ChatView {
             })
             .on_click(cx.listener(|this, _, _, cx| this.follow(cx)))
             .into_any_element()
-    }
-
-    /// Shows a file of the Workspace in its Preview Pane.
-    pub(super) fn show_file(
-        &mut self,
-        path: RelativePathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (key, workspace) = (self.key, self.facts.workspace);
-        let _ = self.owner.update(cx, |app, cx| {
-            app.show_file_on(key, workspace, path, window, cx)
-        });
     }
 
     /// Shows a file's change in the Workspace's Diff Pane.

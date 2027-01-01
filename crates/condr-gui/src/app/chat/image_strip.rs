@@ -2,7 +2,9 @@
 //! person may open for the rest of them.
 
 use super::folds::Fold;
-use super::images::image_name;
+use super::host::Host;
+use super::image_viewer::OpensImages as _;
+use super::images::{ShowsImages as _, image_name};
 use super::reveal::Reveal;
 use super::view::ChatView;
 use crate::widgets::spinner::spinner;
@@ -96,70 +98,26 @@ impl ChatView {
         more: Option<More>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let image = &images[at];
-        let picture = self.thumb(&image.id, cx);
-        let gone = self.images.has_failed(&image.id);
-        let says = match &more {
-            Some(More { count: 1, .. }) => t!("chat.image.more.one", count = 1).into(),
-            Some(more) => t!("chat.image.more.other", count = more.count).into(),
-            None => image_name(image),
+        let Some(More { fold, count }) = more else {
+            return self.image_tile(images, at, cx);
         };
-        let theme = cx.theme();
-        let width = match &picture {
-            Some(picture) => width_of(picture),
-            None if gone => HEIGHT,
-            None => WIDEST,
+        let says = match count {
+            1 => t!("chat.image.more.one", count = 1).into(),
+            _ => t!("chat.image.more.other", count = count).into(),
         };
-        let tile = tile(&image.id, width, says, cx)
-            .debug_selector(|| "chat-image".into())
-            .map(|this| match picture {
-                Some(picture) => this.child(
-                    img(ImageSource::Render(picture))
-                        .debug_selector(|| "chat-thumb".into())
-                        .size_full()
-                        .rounded(theme.radius)
-                        .object_fit(ObjectFit::ScaleDown),
-                ),
-                // What says how many more there are stands in its place.
-                None if gone && more.is_some() => this,
-                None if gone => this.child(
-                    div().debug_selector(|| "chat-image-gone".into()).child(
-                        Icon::new(Glyph::ImageOff)
-                            .size_4()
-                            .text_color(theme.muted_foreground),
-                    ),
-                ),
-                None => this.child(spinner(theme.muted_foreground).size_4()),
-            })
-            .when_some(more.as_ref(), |this, more| {
-                this.child(
-                    h_flex()
-                        .debug_selector(|| "chat-images-more".into())
-                        .absolute()
-                        .inset_0()
-                        .justify_center()
-                        .rounded(theme.radius)
-                        .bg(black().opacity(0.6))
-                        .text_color(white())
-                        .text_size(rems(1.125))
-                        .child(format!("+{}", more.count)),
-                )
-            });
-        if let Some(more) = more {
-            return self.opens(tile, more.fold, true, cx);
-        }
-        if gone {
-            return tile.into_any_element();
-        }
-        let hover = theme.ring;
-        let images = Rc::clone(images);
-        tile.role(Role::Button)
-            .cursor_pointer()
-            .hover(move |style| style.border_color(hover))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_images(Rc::clone(&images), at, window, cx)
-            }))
-            .into_any_element()
+        let tile = self.picture_tile(&images[at], says, true, cx).child(
+            h_flex()
+                .debug_selector(|| "chat-images-more".into())
+                .absolute()
+                .inset_0()
+                .justify_center()
+                .rounded(cx.theme().radius)
+                .bg(black().opacity(0.6))
+                .text_color(white())
+                .text_size(rems(1.125))
+                .child(format!("+{count}")),
+        );
+        self.opens(tile, fold, true, cx)
     }
 
     /// What closes the line again, after the last of the images.
@@ -190,6 +148,73 @@ impl ChatView {
             .into_any_element()
     }
 }
+
+/// A single image of a conversation, in a Chat or a group chat.
+pub(super) trait DrawsImages: Host {
+    /// The image `at` of `images`, which a click opens large.
+    fn image_tile(
+        &mut self,
+        images: &Rc<[ChatImage]>,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let image = &images[at];
+        let tile = self.picture_tile(image, image_name(image), false, cx);
+        if self.images().has_failed(&image.id) {
+            return tile.into_any_element();
+        }
+        let hover = cx.theme().ring;
+        let images = Rc::clone(images);
+        tile.role(Role::Button)
+            .cursor_pointer()
+            .hover(move |style| style.border_color(hover))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_images(Rc::clone(&images), at, window, cx)
+            }))
+            .into_any_element()
+    }
+
+    /// The picture of `image` in its place, which something else covers where it is `covered`.
+    fn picture_tile(
+        &mut self,
+        image: &ChatImage,
+        says: SharedString,
+        covered: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let picture = self.thumb(&image.id, cx);
+        let gone = self.images().has_failed(&image.id);
+        let theme = cx.theme();
+        let width = match &picture {
+            Some(picture) => width_of(picture),
+            None if gone => HEIGHT,
+            None => WIDEST,
+        };
+        tile(&image.id, width, says, cx)
+            .debug_selector(|| "chat-image".into())
+            .map(|this| match picture {
+                Some(picture) => this.child(
+                    img(ImageSource::Render(picture))
+                        .debug_selector(|| "chat-thumb".into())
+                        .size_full()
+                        .rounded(theme.radius)
+                        .object_fit(ObjectFit::ScaleDown),
+                ),
+                // What says how many more there are stands in its place.
+                None if gone && covered => this,
+                None if gone => this.child(
+                    div().debug_selector(|| "chat-image-gone".into()).child(
+                        Icon::new(Glyph::ImageOff)
+                            .size_4()
+                            .text_color(theme.muted_foreground),
+                    ),
+                ),
+                None => this.child(spinner(theme.muted_foreground).size_4()),
+            })
+    }
+}
+
+impl<H: Host> DrawsImages for H {}
 
 /// How many of the widest go into `room`.
 fn fit(room: f32) -> usize {

@@ -10,6 +10,7 @@ mod device;
 mod entries;
 mod folds;
 mod foot;
+mod host;
 mod image_strip;
 mod image_viewer;
 mod images;
@@ -26,7 +27,7 @@ mod texts;
 mod view;
 
 pub(super) use self::composer::DefaultSend;
-use self::composer::Picture;
+use self::composer::{Composes as _, Picture};
 pub(super) use self::device::{BY, DeviceChats};
 use self::texts::Places;
 use self::view::ChatFacts;

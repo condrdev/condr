@@ -2,6 +2,7 @@
 //! Markdown of an answer, a thought or a plan, and the Kit's `Diff` of an edit. New text goes
 //! into the one it belongs to, so nothing else is parsed or highlighted again.
 
+use super::host::Host;
 use super::view::ChatView;
 use crate::app::diff_pane::patch_text;
 use crate::app::preview_pane::{LinkTarget, UnreachableImages, link_target, markdown_style};
@@ -70,11 +71,11 @@ struct DiffView {
 
 impl Texts {
     /// The Markdown state of `key`, made of `text` the first time it is drawn.
-    pub(super) fn markdown(
+    pub(super) fn markdown<H: Host>(
         &mut self,
         key: TextKey,
         text: &str,
-        cx: &mut Context<ChatView>,
+        cx: &mut Context<H>,
     ) -> Entity<TextViewState> {
         if let Some(markdown) = self.markdown.get(&key) {
             return markdown.state.clone();
@@ -188,10 +189,10 @@ impl Texts {
 
 /// A Markdown text as a Chat shows it: selectable, each code block with Copy, its links
 /// opened in the browser or in a Preview Pane. It loads nothing that the text names.
-pub(super) fn markdown_view(
+pub(super) fn markdown_view<H: Host>(
     state: &Entity<TextViewState>,
     places: &Places,
-    cx: &mut Context<ChatView>,
+    cx: &mut Context<H>,
 ) -> TextView {
     let theme = cx.theme();
     let view = cx.weak_entity();
@@ -221,6 +222,10 @@ pub(super) fn markdown_view(
             if let ClickEvent::Mouse(click) = event
                 && click.up.button == MouseButton::Right
             {
+                return;
+            }
+            let own = view.update(cx, |view, cx| view.follow_link(url, window, cx));
+            if own.unwrap_or(true) {
                 return;
             }
             match places.link(url) {

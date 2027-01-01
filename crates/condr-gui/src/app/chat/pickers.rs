@@ -3,7 +3,10 @@
 //! switches, the mode, and how much of the context is
 //! used.
 
+use super::completion::Completes as _;
+use super::composer::Composes as _;
 use super::device::BY;
+use super::host::Host;
 use super::view::ChatView;
 use crate::widgets::dropdown::capped_dropdown;
 use crate::widgets::icons::agent_mark;
@@ -294,78 +297,6 @@ impl ChatView {
         });
     }
 
-    /// What can be added to the message.
-    pub(super) fn render_add(&self, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.weak_entity();
-        let empty = self.composer.is_empty(cx);
-        Button::new("chat-add")
-            .debug_selector(|| "chat-add".into())
-            .ghost()
-            .rounded(px(999.))
-            .icon(IconName::Plus)
-            .tooltip(t!("chat.composer.add"))
-            .accessibility_label(t!("chat.composer.add"))
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-                let on = |act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
-                    let view = view.clone();
-                    move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                        let _ = view.update(cx, |this, cx| act(this, window, cx));
-                    }
-                };
-                menu.item(
-                    PopupMenuItem::new(t!("chat.composer.add_files"))
-                        .icon(Glyph::Paperclip)
-                        .on_click(on(Self::pick_files)),
-                )
-                .item(
-                    PopupMenuItem::new(t!("chat.composer.add_reference"))
-                        .icon(Glyph::AtSign)
-                        .on_click(on(|this, window, cx| this.type_sign("@", window, cx))),
-                )
-                .item(
-                    PopupMenuItem::new(t!("chat.composer.add_command"))
-                        .icon(Glyph::SquareSlash)
-                        .disabled(!empty)
-                        .on_click(on(|this, window, cx| this.type_sign("/", window, cx))),
-                )
-            })
-            .into_any_element()
-    }
-
-    /// Types what opens a list, and has it open.
-    fn type_sign(&mut self, sign: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.input.update(cx, |input, cx| {
-            let text = input.value();
-            let apart = text[..input.cursor()]
-                .chars()
-                .next_back()
-                .is_none_or(char::is_whitespace);
-            if !apart {
-                input.insert(" ", window, cx);
-            }
-            input.insert(sign.to_owned(), window, cx);
-        });
-        let focus = self.composer.input.focus_handle(cx);
-        window.defer(cx, move |window, cx| focus.focus(window, cx));
-        self.sync_completion(cx);
-        cx.notify();
-    }
-
-    fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t!("chat.composer.add").into()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = picked.await {
-                let _ = this.update(cx, |this, cx| this.take_files(paths, cx));
-            }
-        })
-        .detach();
-    }
-
     /// What the message goes to and how, between the buttons at the composer's ends.
     pub(super) fn render_choices(&self, cx: &mut Context<Self>) -> Div {
         let offer = self.model.offer();
@@ -583,6 +514,86 @@ impl ChatView {
             .into_any_element()
     }
 }
+
+/// What can be added to a message, in a Chat or a group chat.
+pub(super) trait Adds: Host {
+    /// What can be added to the message.
+    fn render_add(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.weak_entity();
+        let empty = self.composer().is_empty(cx);
+        let commands = !self.commands().is_empty();
+        Button::new("chat-add")
+            .debug_selector(|| "chat-add".into())
+            .ghost()
+            .rounded(px(999.))
+            .icon(IconName::Plus)
+            .tooltip(t!("chat.composer.add"))
+            .accessibility_label(t!("chat.composer.add"))
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                let on = |act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+                    let view = view.clone();
+                    move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                        let _ = view.update(cx, |this, cx| act(this, window, cx));
+                    }
+                };
+                menu.item(
+                    PopupMenuItem::new(t!("chat.composer.add_files"))
+                        .icon(Glyph::Paperclip)
+                        .on_click(on(Self::pick_files)),
+                )
+                .item(
+                    PopupMenuItem::new(t!("chat.composer.add_reference"))
+                        .icon(Glyph::AtSign)
+                        .on_click(on(|this, window, cx| this.type_sign("@", window, cx))),
+                )
+                .when(commands, |menu| {
+                    menu.item(
+                        PopupMenuItem::new(t!("chat.composer.add_command"))
+                            .icon(Glyph::SquareSlash)
+                            .disabled(!empty)
+                            .on_click(on(|this, window, cx| this.type_sign("/", window, cx))),
+                    )
+                })
+            })
+            .into_any_element()
+    }
+
+    /// Types what opens a list, and has it open.
+    fn type_sign(&mut self, sign: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer().input.update(cx, |input, cx| {
+            let text = input.value();
+            let apart = text[..input.cursor()]
+                .chars()
+                .next_back()
+                .is_none_or(char::is_whitespace);
+            if !apart {
+                input.insert(" ", window, cx);
+            }
+            input.insert(sign.to_owned(), window, cx);
+        });
+        let focus = self.composer().input.focus_handle(cx);
+        window.defer(cx, move |window, cx| focus.focus(window, cx));
+        self.sync_completion(cx);
+        cx.notify();
+    }
+
+    fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(t!("chat.composer.add").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let _ = this.update(cx, |this, cx| this.take_files(paths, cx));
+            }
+        })
+        .detach();
+    }
+}
+
+impl<H: Host> Adds for H {}
 
 /// `choices` as items, the one `current` names checked.
 fn choices(

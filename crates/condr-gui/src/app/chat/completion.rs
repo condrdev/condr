@@ -1,8 +1,11 @@
 //! What `/` and `@` list over the composer (ADR 0115): the commands that work in a Chat, the
 //! Agent's own and Condr's, and the Workspace's files as the Server finds them.
 
-use super::composer::reference_token;
+use super::composer::{Composes as _, person_token, reference_token};
+use super::host::Host;
 use super::view::ChatView;
+use crate::widgets::icons::agent_mark;
+use condr_core::AgentKind;
 use condr_core::chat::{CLEAR_COMMAND, ChatCommand, EFFORT_COMMAND, FAST_COMMAND, MODEL_COMMAND};
 use condr_core::protocol::{ChatFile, ChatFileQuery, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
@@ -27,15 +30,26 @@ pub(super) struct Completion {
 
 enum Items {
     Commands(Vec<ChatCommand>),
-    /// Those of the last answer; the next one replaces them.
-    Files(Vec<ChatFile>),
+    Named {
+        people: Vec<Person>,
+        /// Those of the last answer; the next one replaces them.
+        files: Vec<ChatFile>,
+    },
+}
+
+/// Someone `@` can name, in a group chat.
+pub(super) struct Person {
+    /// As it is written after the `@`.
+    pub(super) name: String,
+    pub(super) agent: Option<AgentKind>,
+    pub(super) says: String,
 }
 
 impl Items {
     fn len(&self) -> usize {
         match self {
             Self::Commands(commands) => commands.len(),
-            Self::Files(files) => files.len(),
+            Self::Named { people, files } => people.len() + files.len(),
         }
     }
 }
@@ -56,7 +70,7 @@ fn trigger(text: &str, cursor: usize) -> Option<(char, Range<usize>)> {
 
 impl ChatView {
     /// The commands of this Chat: what its Agent offers, and those Condr carries out itself.
-    fn commands(&self) -> Vec<ChatCommand> {
+    pub(super) fn own_commands(&self) -> Vec<ChatCommand> {
         let own = [
             (CLEAR_COMMAND, t!("chat.command.clear")),
             (MODEL_COMMAND, t!("chat.command.model")),
@@ -80,12 +94,19 @@ impl ChatView {
     pub(super) fn is_command(&self, text: &str) -> bool {
         text.strip_prefix('/')
             .and_then(|text| text.split_whitespace().next())
-            .is_some_and(|name| self.commands().iter().any(|command| command.name == name))
+            .is_some_and(|name| {
+                self.own_commands()
+                    .iter()
+                    .any(|command| command.name == name)
+            })
     }
+}
 
+/// The list, over a Chat's composer or a group chat's.
+pub(super) trait Completes: Host {
     /// Lists what the text before the cursor asks for, if anything.
-    pub(super) fn sync_completion(&mut self, cx: &mut Context<Self>) {
-        let input = self.composer.input.read(cx);
+    fn sync_completion(&mut self, cx: &mut Context<Self>) {
+        let input = self.composer().input.read(cx);
         let (text, cursor) = (input.value(), input.cursor());
         let in_piece = |range: &Range<usize>| {
             input
@@ -96,7 +117,7 @@ impl ChatView {
         let Some((sign, range)) =
             trigger(&text, cursor).filter(|(_, range)| !input.is_composing() && !in_piece(range))
         else {
-            self.composer.completion = None;
+            self.composer_mut().completion = None;
             return;
         };
         let query = text[range.start + 1..range.end].to_owned();
@@ -109,21 +130,23 @@ impl ChatView {
         } else {
             self.ask(
                 ChatRequest::SearchChatFiles(ChatFileQuery {
-                    pane: self.pane,
+                    pane: self.pane(),
                     query: query.clone(),
                 }),
                 cx,
             );
+            let people = self.people(&query);
             // The last answer stands until the next one is here.
-            match self.composer.completion.take() {
+            let files = match self.composer_mut().completion.take() {
                 Some(Completion {
-                    items: Items::Files(files),
+                    items: Items::Named { files, .. },
                     ..
-                }) => Items::Files(files),
-                _ => Items::Files(Vec::new()),
-            }
+                }) => files,
+                _ => Vec::new(),
+            };
+            Items::Named { people, files }
         };
-        self.composer.completion = Some(Completion {
+        self.composer_mut().completion = Some(Completion {
             range,
             query,
             items,
@@ -133,24 +156,24 @@ impl ChatView {
     }
 
     /// The Server found `files` for `query`, if that is still what is typed.
-    pub(in crate::app) fn files_found(
-        &mut self,
-        query: &str,
-        files: Vec<ChatFile>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(completion) = &mut self.composer.completion
+    fn files_found(&mut self, query: &str, files: Vec<ChatFile>, cx: &mut Context<Self>) {
+        if let Some(completion) = &mut self.composer_mut().completion
             && completion.query == query
-            && let Items::Files(shown) = &mut completion.items
+            && let Items::Named {
+                people,
+                files: shown,
+            } = &mut completion.items
         {
             *shown = files;
-            completion.selected = 0;
+            if completion.selected >= people.len() {
+                completion.selected = 0;
+            }
             cx.notify();
         }
     }
 
-    pub(super) fn move_completion(&mut self, down: bool, cx: &mut Context<Self>) -> bool {
-        let Some(completion) = &mut self.composer.completion else {
+    fn move_completion(&mut self, down: bool, cx: &mut Context<Self>) -> bool {
+        let Some(completion) = &mut self.composer_mut().completion else {
             return false;
         };
         let count = completion.items.len();
@@ -168,8 +191,8 @@ impl ChatView {
     }
 
     /// Puts the selected one in the text; whether there was one.
-    pub(super) fn take_completion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(completion) = self.composer.completion.take() else {
+    fn take_completion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(completion) = self.composer_mut().completion.take() else {
             return false;
         };
         cx.notify();
@@ -186,27 +209,25 @@ impl ChatView {
                     return false;
                 }
                 let rest = {
-                    let text = self.composer.input.read(cx).value();
+                    let text = self.composer().input.read(cx).value();
                     text[completion.range.end..].trim_start().to_owned()
                 };
-                self.composer.input.update(cx, |input, cx| {
+                self.composer().input.update(cx, |input, cx| {
                     let text = format!("{name} {rest}");
                     let end = name.len() + 1;
                     input.set_value(text, window, cx);
                     input.set_selected_range(end..end, cx);
                 });
-                if self.open_menu_for(&name, window, cx) {
-                    self.composer
-                        .input
-                        .update(cx, |input, cx| input.set_value(rest, window, cx));
-                }
+                self.take_command(name, rest, window, cx);
             }
-            Items::Files(files) => {
-                let Some(file) = files.get(at) else {
+            Items::Named { people, files } => {
+                let person = people.get(at).map(|person| person_token(&person.name));
+                let file = at.checked_sub(people.len()).and_then(|at| files.get(at));
+                let file = file.map(|file| reference_token(file.path.as_str(), file.folder));
+                let Some(token) = person.or(file) else {
                     return false;
                 };
-                let token = reference_token(file.path.as_str(), file.folder);
-                self.composer.input.update(cx, |input, cx| {
+                self.composer().input.update(cx, |input, cx| {
                     let text = token.text().clone();
                     if input
                         .replace_range_with_token(completion.range.clone(), token, window, cx)
@@ -217,15 +238,15 @@ impl ChatView {
                     }
                     input.insert(" ", window, cx);
                 });
-                self.composer.completion = None;
+                self.composer_mut().completion = None;
             }
         }
         true
     }
 
     /// The list, above the composer.
-    pub(super) fn render_completion(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let completion = self.composer.completion.as_ref()?;
+    fn render_completion(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let completion = self.composer().completion.as_ref()?;
         if completion.items.len() == 0 {
             return None;
         }
@@ -255,9 +276,24 @@ impl ChatView {
                         .children(command.description.clone().map(small))
                 })
                 .collect(),
-            Items::Files(files) => files
-                .iter()
-                .map(|file| {
+            Items::Named { people, files } => {
+                let people = people.iter().map(|person| {
+                    let mark = match person.agent {
+                        Some(agent) => agent_mark(agent, muted),
+                        None => Icon::new(Glyph::UserRoundGroup).text_color(muted),
+                    };
+                    h_flex()
+                        .gap_2()
+                        .child(mark.size_3p5().flex_none())
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(rems(0.8125))
+                                .child(person.name.clone()),
+                        )
+                        .child(small(person.says.clone()))
+                });
+                let files = files.iter().map(|file| {
                     let name = file.path.file_name().unwrap_or(file.path.as_str());
                     let folder = file.path.parent().map(|folder| folder.to_string());
                     h_flex()
@@ -279,8 +315,9 @@ impl ChatView {
                                 .child(name.to_owned()),
                         )
                         .children(folder.map(small))
-                })
-                .collect(),
+                });
+                people.chain(files).collect()
+            }
         };
         let (selected, chosen) = (completion.selected, theme.list_active);
         let hover = theme.list_hover;
@@ -308,7 +345,7 @@ impl ChatView {
                         // The text keeps the keyboard.
                         window.prevent_default();
                         cx.stop_propagation();
-                        if let Some(completion) = &mut this.composer.completion {
+                        if let Some(completion) = &mut this.composer_mut().completion {
                             completion.selected = ix;
                         }
                         this.take_completion(window, cx);
@@ -338,6 +375,8 @@ impl ChatView {
         Some(deferred(list).into_any_element())
     }
 }
+
+impl<H: Host> Completes for H {}
 
 #[cfg(test)]
 mod tests {

@@ -3,6 +3,7 @@
 //! between.
 
 use super::device::actor;
+use super::host::Host as _;
 use super::texts::{TextKey, markdown_view};
 use super::view::ChatView;
 use crate::app::left_sidebar::working_dot;

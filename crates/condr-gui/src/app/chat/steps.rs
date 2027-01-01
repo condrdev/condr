@@ -6,6 +6,7 @@
 
 use super::entries::{INDENT, chevron, cut_note, duration_text, now_ms, path_text, running_mark};
 use super::folds::Fold;
+use super::host::Host as _;
 use super::reveal::Reveal;
 use super::texts::{Places, TextKey, Texts, markdown_view};
 use super::view::ChatView;

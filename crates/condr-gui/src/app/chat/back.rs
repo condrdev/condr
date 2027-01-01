@@ -5,6 +5,7 @@
 use super::composer::Written;
 use super::device::BY;
 use super::entries::dimmed;
+use super::host::Host as _;
 use super::rows::Row;
 use super::view::ChatView;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};

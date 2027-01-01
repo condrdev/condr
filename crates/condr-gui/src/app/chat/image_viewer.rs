@@ -1,8 +1,8 @@
 //! An image of the conversation as large as the window lets it be (ADR 0115), and the way
 //! from it to those beside it.
 
-use super::images::image_name;
-use super::view::ChatView;
+use super::host::Host;
+use super::images::{ShowsImages, image_name};
 use crate::widgets::dialogs::ModalDialogs as _;
 use condr_core::chat::ChatImage;
 use gpui_kit::assets::IconName as Glyph;
@@ -15,8 +15,8 @@ use rust_i18n::t;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(super) struct ImageViewer {
-    chat: WeakEntity<ChatView>,
+pub(super) struct ImageViewer<H> {
+    chat: WeakEntity<H>,
     focus: FocusHandle,
     images: Rc<[ChatImage]>,
     /// The one shown.
@@ -27,9 +27,10 @@ pub(super) struct ImageViewer {
     coming: Option<(usize, Task<()>)>,
 }
 
-impl ChatView {
+/// The images of a Chat or a group chat, opened.
+pub(super) trait OpensImages: Host {
     /// Shows the image `at` of `images` as large as it is, or as the window lets it.
-    pub(super) fn open_images(
+    fn open_images(
         &mut self,
         images: Rc<[ChatImage]>,
         at: usize,
@@ -55,7 +56,7 @@ impl ChatView {
                     show(viewer, window, cx);
                 }
                 Err(error) => {
-                    let _ = this.owner.update(cx, |app, cx| {
+                    let _ = this.owner().update(cx, |app, cx| {
                         app.report_error(t!("chat.image.not_shown", reason = error), cx)
                     });
                 }
@@ -65,7 +66,9 @@ impl ChatView {
     }
 }
 
-fn show(viewer: Entity<ImageViewer>, window: &mut Window, cx: &mut App) {
+impl<H: Host> OpensImages for H {}
+
+fn show<H: Host>(viewer: Entity<ImageViewer<H>>, window: &mut Window, cx: &mut App) {
     let focus = viewer.read(cx).focus.clone();
     window.open_modal(cx, move |dialog, window, cx| {
         let shown = viewer.read(cx);
@@ -89,7 +92,7 @@ fn show(viewer: Entity<ImageViewer>, window: &mut Window, cx: &mut App) {
     focus.focus(window, cx);
 }
 
-impl ImageViewer {
+impl<H: Host> ImageViewer<H> {
     /// Goes on to the next image, or back, and shows the present one until that is here.
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         // A button takes the keyboard as it is clicked, and the keys lead on from here.
@@ -204,7 +207,7 @@ impl ImageViewer {
     }
 }
 
-impl Render for ImageViewer {
+impl<H: Host> Render for ImageViewer<H> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = self.size(window);
         let body = match &self.picture {
