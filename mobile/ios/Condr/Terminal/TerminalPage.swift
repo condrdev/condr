@@ -136,6 +136,8 @@ struct TerminalPage: View {
                 Image(systemName: "arrow.down")
                     .font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
+                    // A tap that just misses it is not meant for the program behind.
+                    .reaches(12)
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: .circle)

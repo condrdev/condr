@@ -47,6 +47,8 @@ extension ChatList {
         /// How far each block has been scrolled sideways.
         private var sideways: [ChatItem.ID: CGFloat] = [:]
         private var told: CGFloat = 0
+        /// The offset before the list last moved.
+        private var stood: CGFloat = 0
 
         init(_ list: ChatList) {
             self.list = list
@@ -80,7 +82,11 @@ extension ChatList {
                 measured = next.style
                 heights = [:]
             }
-            if asked { setFollowing(true) }
+            if asked {
+                // A list that still runs would run away from the end.
+                view.stopScrollingAndZooming()
+                setFollowing(true)
+            }
             let held = following ? nil : anchor()
             stack.sides = (next.insets.leading, next.insets.trailing)
             stack.dimmed = next.dimmed.flatMap { row in
@@ -272,10 +278,22 @@ extension ChatList {
         }
 
         func scrollViewDidScroll(_ view: UIScrollView) {
+            let now = view.contentOffset.y
             if view.isTracking || view.isDecelerating {
-                setFollowing(view.contentOffset.y > end - 24)
+                if now > stood {
+                    // The last of the way down is as good as all of it.
+                    if now > end - 24 { setFollowing(true) }
+                } else if now < end - 1 {
+                    setFollowing(false)
+                }
             }
+            stood = now
             watchTop()
+        }
+
+        func scrollViewShouldScrollToTop(_ view: UIScrollView) -> Bool {
+            if view.contentOffset.y > -view.contentInset.top { setFollowing(false) }
+            return true
         }
 
         private func setFollowing(_ now: Bool) {

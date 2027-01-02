@@ -1,5 +1,6 @@
 package dev.condr.companion.ui.chat
 
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +47,7 @@ import dev.condr.companion.R
 import dev.condr.companion.model.OpenRoom
 import dev.condr.companion.model.Outgoing
 import dev.condr.companion.ui.LocalStores
+import dev.condr.companion.ui.ToEnd
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -79,6 +80,23 @@ private class Drawn(val conversation: Any, made: List<Line>, val sending: List<O
   /** Every row but the one of what comes before. */
   val rows: Int
     get() = lines.size + sending.size + tail.size
+
+  /** Where the list, whose first row is the last of these, has the one of this key; -1 for none. */
+  fun index(key: Any): Int {
+    val line = lines.indexOfLast { it.key == key }
+    return if (line >= 0) rows - 1 - line else tail.asReversed().indexOfFirst { it.key == key }
+  }
+}
+
+/**
+ * Keeps the topmost row in sight where it is. By itself the list keeps the lowest, and what is
+ * written there would push up all that is read.
+ */
+private fun LazyListState.hold(drawn: Drawn) {
+  for (row in layoutInfo.visibleItemsInfo.asReversed()) {
+    val index = drawn.index(row.key)
+    if (index >= 0) return requestScrollToItem(index, -row.offset)
+  }
 }
 
 /**
@@ -104,6 +122,7 @@ fun <C : Any> TalkList(
   val list = rememberLazyListState()
   val scope = rememberCoroutineScope()
   var following by rememberSaveable { mutableStateOf(true) }
+  val dragged by list.interactionSource.collectIsDraggedAsState()
   var held by remember { mutableStateOf<Held?>(null) }
   val sideways = remember(room) { Sideways() }
   val hold = remember { { asked: Held -> held = asked } }
@@ -140,7 +159,11 @@ fun <C : Any> TalkList(
     // The list keeps its first visible row in place, which would leave the end behind. Asked for
     // once the new rows are the list's: before that it is the end of the old ones.
     DisposableEffect(drawn) {
-      if (following) list.requestScrollToItem(0)
+      val moves = list.isScrollInProgress
+      // `following` hears of a finger that has just set off only after this.
+      if (if (moves) list.atEnd else following) list.requestScrollToItem(0)
+      // It would stop a list that runs on by itself.
+      else if (!moves || dragged) list.hold(drawn)
       onDispose {}
     }
     val shown = drawn.lines
@@ -216,17 +239,9 @@ fun <C : Any> TalkList(
     }
     if (earlier is ChatEarlier.Loading) Restoring(Modifier.align(Alignment.Center))
     if (!following) {
-      SmallFloatingActionButton(
-        onClick = {
-          following = true
-          scope.launch { list.scrollToItem(0) }
-        },
-        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-      ) {
-        Icon(
-          painterResource(R.drawable.ic_arrow_down),
-          contentDescription = stringResource(R.string.go_to_end),
-        )
+      ToEnd(stringResource(R.string.go_to_end), 12.dp) {
+        following = true
+        scope.launch { list.scrollToItem(0) }
       }
     }
   }

@@ -407,6 +407,41 @@ struct ChatListTests {
         #expect(made.following, "asked for, the end is gone to")
         #expect(made.view.contentOffset.y == end(made.view))
     }
+
+    /// However little a hand moves it up, new text does not take it back, and it need not be
+    /// brought down to the last point again.
+    @Test func aLittleWayUpLeavesTheEnd() {
+        let made = coordinator((0..<20).map { item($0) })
+        final class Hand: UIScrollView {
+            override var isDecelerating: Bool { true }
+        }
+        let hand = Hand()
+        let move = { (offset: CGFloat) in
+            hand.contentOffset.y = offset
+            made.scrollViewDidScroll(hand)
+            made.view.contentOffset.y = offset
+        }
+        let last = end(made.view)
+        move(last - 5)
+        #expect(!made.following)
+        made.update(list((0..<21).map { item($0) }), animated: false)
+        #expect(made.view.contentOffset.y == last - 5)
+
+        move(end(made.view) - 40)
+        #expect(!made.following)
+        move(end(made.view) - 20)
+        #expect(made.following)
+        // What came meanwhile is no way up.
+        made.update(list((0..<22).map { item($0) }), animated: false)
+        #expect(made.view.contentOffset.y == end(made.view))
+
+        #expect(made.scrollViewShouldScrollToTop(made.view))
+        #expect(!made.following, "the status bar leads to the top, and it stays there")
+
+        let short = coordinator([item(0)])
+        #expect(short.scrollViewShouldScrollToTop(short.view))
+        #expect(short.following, "all of it is in sight")
+    }
 }
 
 /// A message as it is written.

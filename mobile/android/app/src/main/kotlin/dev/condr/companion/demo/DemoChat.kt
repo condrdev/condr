@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import dev.condr.companion.model.fileName
 import java.io.ByteArrayOutputStream
+import kotlin.concurrent.thread
 import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.ChangedFile
 import uniffi.condr_mobile.Chat
@@ -99,6 +100,8 @@ enum class DemoChatState(val id: String) {
   IMAGES("images"),
   /** A Turn of a great many steps. */
   MANY("many"),
+  /** The same, and its Agent goes on to write. */
+  WRITING("writing"),
   EMPTY("empty"),
   TRUST("trust"),
   MISSING("missing"),
@@ -129,6 +132,21 @@ enum class DemoChatState(val id: String) {
 class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit) : Chat(NoHandle) {
   private val lock = Any()
   private val state = DemoTalk.state(shown)
+  @Volatile private var left = false
+
+  init {
+    if (shown == DemoChatState.WRITING) thread(isDaemon = true) { write() }
+  }
+
+  /** Writes one answer after another, a few words at a time. */
+  private fun write() {
+    var at = 0
+    while (!left) {
+      Thread.sleep(100)
+      change { writes(at / 40, (0..at % 40).joinToString { "word $it of the answer" }) }
+      at += 1
+    }
+  }
 
   val status: AgentStatus
     get() =
@@ -325,7 +343,9 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
 
   override fun loadEarlier() {}
 
-  override fun leave() {}
+  override fun leave() {
+    left = true
+  }
 
   override fun searchFiles(query: String): List<ChatFile> =
     listOf(
@@ -403,6 +423,16 @@ internal object DemoTalk {
         ),
       )
       steps[rows.last().id] = did.toList()
+    }
+
+    /** The answer `at` has come as far as `words`. */
+    fun writes(at: Int, words: String) {
+      val row =
+        ChatRow(
+          "writing$at",
+          ChatRowContent.Answer(listOf(text(words)), running = true, null, null),
+        )
+      if (rows.last().id == row.id) rows[rows.lastIndex] = row else rows.add(row)
     }
 
     /** The Turn under way ends, and with it what only a present one shows. */
@@ -1233,7 +1263,8 @@ internal object DemoTalk {
               else row
             }
           }
-      DemoChatState.MANY -> many()
+      DemoChatState.MANY,
+      DemoChatState.WRITING -> many()
       DemoChatState.EMPTY -> empty(ChatPhase.Ready)
       DemoChatState.TRUST -> empty(trouble(ChatProblem.FOLDER_NOT_TRUSTED))
       DemoChatState.MISSING -> empty(trouble(ChatProblem.NOT_INSTALLED))

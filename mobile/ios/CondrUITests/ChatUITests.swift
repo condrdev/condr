@@ -305,6 +305,46 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["message"].isHittable)
     }
 
+    /// What is read stays where it is while the Agent writes, until the arrow is tapped, which
+    /// takes what lands just beside it too.
+    @MainActor func testTheArrowLeadsToTheEndAndNothingElseDoes() {
+        let app = launch("writing")
+        let list = app.descendants(matching: .any)["conversation"]
+        XCTAssertTrue(list.waitForExistence(timeout: 15))
+        let arrow = app.buttons["toEnd"]
+        for (x, y) in [(0.5, 0.5), (-0.15, 0.5), (0.5, 1.15), (0.8, 0.8)] {
+            list.swipeDown()
+            XCTAssertTrue(arrow.waitForExistence(timeout: 5), "\(x), \(y)")
+            Thread.sleep(forTimeInterval: 2)
+            XCTAssertTrue(arrow.exists, "it went back by itself")
+            arrow.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+            XCTAssertTrue(arrow.waitForNonExistence(timeout: 3), "no answer at \(x), \(y)")
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertFalse(arrow.exists, "it did not stay at the end")
+        }
+    }
+
+    /// However little the list was moved up, what is read stays where it is.
+    @MainActor func testWhatIsReadStaysAsTheAnswerBelowGrows() {
+        let app = launch("writing")
+        let list = app.descendants(matching: .any)["conversation"]
+        XCTAssertTrue(list.waitForExistence(timeout: 15))
+        let middle = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for far in [12.0, 200] {
+            middle.press(
+                forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: far)),
+                withVelocity: .slow, thenHoldForDuration: 0.2)
+            XCTAssertTrue(app.buttons["toEnd"].waitForExistence(timeout: 3), "\(far)")
+            let read = app.staticTexts.matching(
+                NSPredicate(format: "label BEGINSWITH 'All tests and clippy pass'")
+            ).firstMatch
+            let was = read.frame
+            Thread.sleep(forTimeInterval: 2)
+            XCTAssertTrue(app.buttons["toEnd"].exists, "\(far): it went back by itself")
+            XCTAssertEqual(read.frame.minY, was.minY, accuracy: 1, "\(far)")
+        }
+    }
+
     /// An Agent cannot go back past what it shortened, but another Chat can begin there.
     @MainActor func testAMessageFromBeforeACompactionIsNotEdited() {
         let app = launch("marks")

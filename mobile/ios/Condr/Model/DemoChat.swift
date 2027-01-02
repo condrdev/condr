@@ -16,6 +16,8 @@ nonisolated enum DemoChatState: String {
     case images
     /// A Turn of a great many steps.
     case many
+    /// The same, and its Agent goes on to write.
+    case writing
     /// A Member of the sample group chat, at work or with a command that is asked about.
     case member, migrate, fixture
     case empty, trust, missing, signin, old, held, gone, failedstart, updating, restoring
@@ -100,6 +102,20 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
         self.changed = changed
         state = Mutex(Self.state(shown))
         super.init(noHandle: Chat.NoHandle())
+        if shown == .writing { Task { [weak self] in await self?.write() } }
+    }
+
+    /// Writes one answer after another, a few words at a time.
+    private func write() async {
+        for at in 0... {
+            try? await Task.sleep(for: .milliseconds(100))
+            change { state in
+                let words = (0...at % 40).map { "word \($0) of the answer" }.joined(separator: ", ")
+                state.rows["writing\(at / 40)"] = .answer(
+                    blocks: [Self.text(words)], running: true, cut: nil, foot: nil)
+                if at.isMultiple(of: 40) { state.order.append("writing\(at / 40)") }
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -898,7 +914,7 @@ nonisolated extension DemoChat {
             state.add(shots, counts: [count(.read, 5)])
             state.add(answer)
             return state
-        case .many:
+        case .many, .writing:
             var state = working()
             state.endTurn(.completed)
             for at in 1...60 {

@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,6 +85,7 @@ import dev.condr.companion.ui.HandoverItem
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.NoticeToast
 import dev.condr.companion.ui.PaneTitle
+import dev.condr.companion.ui.ToEnd
 import dev.condr.companion.ui.devices.ClosePaneDialog
 import dev.condr.companion.ui.devices.ClosePaneItem
 import dev.condr.companion.ui.devices.Lost
@@ -372,15 +372,7 @@ fun TerminalPage(ref: PaneRef) {
         CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
       // Back to the newest output, once the Pane has been scrolled up (ADR 0036).
       if ((screen?.scrolledLines ?: 0u) > 0u) {
-        SmallFloatingActionButton(
-          onClick = { session.scrollToBottom() },
-          modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        ) {
-          Icon(
-            painterResource(R.drawable.ic_arrow_down),
-            contentDescription = stringResource(R.string.newest_output),
-          )
-        }
+        ToEnd(stringResource(R.string.newest_output), 16.dp) { session.scrollToBottom() }
       }
       if (!device.connected) {
         Box(
