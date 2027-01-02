@@ -330,7 +330,8 @@ final class ChatUITests: XCTestCase {
         let list = app.descendants(matching: .any)["conversation"]
         XCTAssertTrue(list.waitForExistence(timeout: 15))
         let arrow = app.buttons["toEnd"]
-        for (x, y) in [(0.5, 0.5), (-0.15, 0.5), (0.5, 1.15), (0.8, 0.8)] {
+        // The second and third are outside its circle.
+        for (x, y) in [(0.5, 0.5), (0.08, 0.5), (0.5, 0.92), (0.7, 0.7)] {
             list.swipeDown()
             XCTAssertTrue(arrow.waitForExistence(timeout: 5), "\(x), \(y)")
             Thread.sleep(forTimeInterval: 2)

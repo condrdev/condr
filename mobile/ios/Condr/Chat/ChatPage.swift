@@ -314,12 +314,13 @@ struct Conversation: View {
                     Image(systemName: "arrow.down")
                         .font(.body.weight(.semibold))
                         .frame(width: 44, height: 44)
-                        // A tap that just misses it is not meant for the row behind.
-                        .reaches(12)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        // A tap that just misses it is not meant for the row behind. Room of
+                        // its own, since iOS 26 takes none outside a glass button.
+                        .padding(12)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .padding(12)
                 .transition(.scale.combined(with: .opacity))
                 .accessibilityLabel("Go to the end")
                 .accessibilityIdentifier("toEnd")
