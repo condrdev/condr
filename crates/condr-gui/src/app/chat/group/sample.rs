@@ -6,7 +6,7 @@ use condr_client::chat::Received;
 use condr_core::chat::{MessageId, MessagePart, Origin, Sender, SenderKind, ToolCategory};
 use condr_core::group::{
     GroupActivity, GroupEntry, GroupEntryContent, GroupMemberState, GroupMessage, GroupPause,
-    GroupQueued, GroupReply, GroupRole, GroupState, GroupUpdate,
+    GroupQueued, GroupRole, GroupState, GroupUpdate,
 };
 use condr_core::{AgentKind, AgentState, ChatContent, GroupContent, PaneContent, PaneId};
 use gpui_kit::*;
@@ -123,6 +123,7 @@ impl GroupSample {
     }
 
     /// As `says`, an answer to the last thing `asker` said.
+    #[cfg(target_os = "macos")]
     pub(in crate::app) fn answers(
         &mut self,
         from: &str,
@@ -135,7 +136,7 @@ impl GroupSample {
         });
         let entry = asked.expect("it asked").id;
         let message = self.says(from, text, &[]);
-        message.reply = Some(GroupReply { entry, author });
+        message.reply = Some(condr_core::group::GroupReply { entry, author });
         message
     }
 
