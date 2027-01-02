@@ -110,7 +110,8 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
         for at in 0... {
             try? await Task.sleep(for: .milliseconds(100))
             change { state in
-                let words = (0...at % 40).map { "word \($0) of the answer" }.joined(separator: ", ")
+                let words = (0...at % 40).map { "word \($0) of answer \(at / 40)" }
+                    .joined(separator: ", ")
                 state.rows["writing\(at / 40)"] = .answer(
                     blocks: [Self.text(words)], running: true, cut: nil, foot: nil)
                 if at.isMultiple(of: 40) { state.order.append("writing\(at / 40)") }

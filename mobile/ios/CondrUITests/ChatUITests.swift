@@ -354,10 +354,12 @@ final class ChatUITests: XCTestCase {
                 forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: far)),
                 withVelocity: .slow, thenHoldForDuration: 0.2)
             XCTAssertTrue(app.buttons["toEnd"].waitForExistence(timeout: 3), "\(far)")
-            let read = app.staticTexts.matching(
-                NSPredicate(format: "label BEGINSWITH 'All tests and clippy pass'")
+            // Any text there: how much was written by now depends on the machine.
+            let shown = list.staticTexts.firstMatch
+            let (text, was) = (String(shown.label.prefix(20)), shown.frame)
+            let read = list.staticTexts.matching(
+                NSPredicate(format: "label BEGINSWITH %@", text)
             ).firstMatch
-            let was = read.frame
             Thread.sleep(forTimeInterval: 2)
             XCTAssertTrue(app.buttons["toEnd"].exists, "\(far): it went back by itself")
             XCTAssertEqual(read.frame.minY, was.minY, accuracy: 1, "\(far)")
