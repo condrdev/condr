@@ -97,9 +97,10 @@ struct ErrorToast: View {
 }
 
 extension View {
-    /// A sheet hides the page's toast, so it has one itself.
+    /// A sheet hides the page's toast, so it has one itself. An inset and not a bar: on iOS 26 an
+    /// empty bar takes the taps on the last rows of a half-height sheet.
     func saysErrors() -> some View {
-        safeAreaBar(edge: .bottom) { ErrorToast().padding(.bottom, 6) }
+        safeAreaInset(edge: .bottom) { ErrorToast().padding(.bottom, 6) }
     }
 }
 
