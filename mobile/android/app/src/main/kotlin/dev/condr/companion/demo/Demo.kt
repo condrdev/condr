@@ -12,6 +12,7 @@ import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.Event
 import uniffi.condr_mobile.Folder
 import uniffi.condr_mobile.FolderListing
+import uniffi.condr_mobile.Group
 import uniffi.condr_mobile.Key
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.NeedsYouItem
@@ -22,6 +23,7 @@ import uniffi.condr_mobile.PastConversations
 import uniffi.condr_mobile.SavedDevice
 import uniffi.condr_mobile.ScreenCell
 import uniffi.condr_mobile.ScreenCursor
+import uniffi.condr_mobile.TeamChoice
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
 import uniffi.condr_mobile.WorktreeOptions
@@ -57,7 +59,10 @@ enum class DemoScene(val id: String) {
   CROWD("crowd"),
   MANY("many"),
   CROWD_DEVICE("crowd-device"),
-  CHAT("chat");
+  CHAT("chat"),
+  GROUP("group"),
+  /** The computer a group chat is on. */
+  GROUP_DEVICE("group-device");
 
   /** The pairing scenes start with no Device. */
   val unpaired: Boolean
@@ -107,7 +112,14 @@ object DemoWorld {
 
   val devices =
     listOf(
-      DeviceView(MACMINI, "macmini", "macmini", DeviceStatus.Connected, chats = true),
+      DeviceView(
+        MACMINI,
+        "macmini",
+        "macmini",
+        DeviceStatus.Connected,
+        chats = true,
+        groups = true,
+      ),
       // One whose Condr has no Chats yet.
       DeviceView(JPDEV, "jpdev", "jpdev", DeviceStatus.Connected),
       DeviceView(
@@ -471,6 +483,8 @@ object DemoScreens {
 class DemoClient(
   scene: DemoScene,
   private val shownChat: DemoChatState = DemoChatState.ASKS,
+  /** None has a group chat in its lists, which are long enough to look at without. */
+  shownGroup: DemoGroupState? = null,
   private val changed: () -> Unit = {},
 ) : CompanionInterface {
   private val lock = Any()
@@ -481,6 +495,7 @@ class DemoClient(
 
   /** The sample Chat once it was opened, which goes on from there. */
   private var chat: DemoChat? = null
+  private val group = shownGroup?.let { shown -> DemoGroup(shown) { groupChanged(it) } }
   private val changes = ArrayList<Change>()
   private val events = ArrayList<Event>()
 
@@ -492,6 +507,20 @@ class DemoClient(
       devices.replaceAll { it.copy(status = gone) }
     }
     workspaces = world.workspaces.toMutableMap()
+    if (group != null) {
+      val first = world.workspaces.getValue(DemoWorld.MACMINI).first()
+      val pane = DemoWorld.pane(DemoGroup.PANE.toLong(), DemoGroup.TEAM, group.agent)
+      val shown = pane.copy(group = true, atWork = group.atWork)
+      replace(
+        DemoWorld.MACMINI,
+        first.copy(panes = listOf(shown) + first.panes, members = group.memberPanes),
+      )
+    }
+  }
+
+  private fun replace(address: String, workspace: WorkspaceView) {
+    workspaces[address] =
+      workspaces[address].orEmpty().map { if (it.id == workspace.id) workspace else it }
   }
 
   override fun shutdown() {}
@@ -528,6 +557,7 @@ class DemoClient(
                 agent.kind,
                 agent.label,
                 agent.detail,
+                group = pane.group,
               )
             }
           }
@@ -706,7 +736,41 @@ class DemoClient(
   override fun createTerminal(address: String, workspace: ULong, agent: String?): ULong =
     throw MobileException.Refused(REFUSAL)
 
+  override fun openGroup(address: String, pane: ULong): Group =
+    group ?: throw MobileException.Refused(REFUSAL)
+
+  /** The group has something to take, or with a `member` that one's Chat. */
+  private fun groupChanged(member: ULong?) {
+    val group = group ?: return
+    val address = DemoWorld.MACMINI
+    synchronized(lock) {
+      if (member != null) changes.add(Change.Chat(address, member))
+      else {
+        val first = workspaces.getValue(address).first()
+        val panes =
+          first.panes.map {
+            if (it.group) it.copy(agent = group.agent, atWork = group.atWork) else it
+          }
+        replace(address, first.copy(panes = panes, members = group.memberPanes))
+        changes.add(Change.Group(address, DemoGroup.PANE))
+        changes.add(Change.Device(address))
+        changes.add(Change.NeedsYou)
+      }
+    }
+    changed()
+  }
+
+  override fun teams(address: String): List<TeamChoice> =
+    listOf(
+      TeamChoice(DemoGroup.TEAM, listOf("claude", "codex", "claude", "codex")),
+      TeamChoice("Docs", listOf("claude", "codex")),
+    )
+
+  override fun startGroup(address: String, workspace: ULong, team: String): ULong =
+    throw MobileException.Refused(REFUSAL)
+
   override fun openChat(address: String, pane: ULong): Chat {
+    if (group?.memberPanes?.any { it.id == pane } == true) return group.member(pane)
     synchronized(lock) { chat }
       ?.let {
         return it

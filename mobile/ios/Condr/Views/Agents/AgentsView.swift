@@ -169,8 +169,10 @@ struct NeedsYouCard: View {
                 if item.agent.status == .error {
                     FailedView(text: raw)
                 } else {
-                    BlockedOnView(detail: BlockedOn(raw))
+                    BlockedOnView(detail: BlockedOn(raw, inGroup: item.pane.group))
                 }
+            } else if item.pane.paused {
+                Text(.groupPaused).font(.subheadline.weight(.semibold)).foregroundStyle(.red)
             }
         }
         .padding(16)
@@ -202,7 +204,9 @@ struct AgentHeading: View {
                 Text(item.pane.name)
                     .font(titleFont)
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                Text("\(item.agent.label) · \(place(item.workspace, item.device))")
+                let place = place(item.workspace, item.device)
+                // A group chat is no one Agent's.
+                Text(verbatim: item.pane.group ? place : "\(item.agent.label) · \(place)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
@@ -238,10 +242,15 @@ struct BlockedOnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(detail.tool == nil ? "ASKS" : "WANTS TO RUN")
-                .font(.caption2.weight(.semibold))
-                .tracking(0.8)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                if let member = detail.member {
+                    Text(verbatim: member).font(.caption.weight(.semibold))
+                }
+                Text(detail.tool == nil ? "ASKS" : "WANTS TO RUN")
+                    .font(.caption2.weight(.semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+            }
             if let tool = detail.tool {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(tool)
@@ -254,7 +263,7 @@ struct BlockedOnView: View {
                         .font(.system(.callout, design: .monospaced))
                         .lineLimit(3)
                 }
-            } else {
+            } else if !detail.text.isEmpty {
                 Text(detail.text)
                     .font(.body.weight(.medium))
                     .lineLimit(3)

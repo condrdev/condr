@@ -227,7 +227,7 @@ fun TerminalPage(ref: PaneRef) {
                 menu = false
                 handOver()
               }
-            ClosePaneItem(chat = false) {
+            ClosePaneItem(pane) {
               menu = false
               if (pane.runsAgent) closing = true else session.closeTerminal(ref)
             }

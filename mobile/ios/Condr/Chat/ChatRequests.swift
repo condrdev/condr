@@ -4,24 +4,144 @@ import SwiftUI
 /// The fields of a Chat's page that take the keyboard.
 enum ChatField { case message, reason, answer }
 
+/// The Member that asks, in a group chat (ADR 0120), and the way to what the others do.
+struct Asker {
+    let name: String
+    let kind: String
+    /// Which it is of `total`.
+    let at: Int
+    let total: Int
+    /// Turns to the one before it or after it.
+    let turn: (Int) -> Void
+    /// Opens the Member's page.
+    let open: () -> Void
+}
+
+/// What is asked of the person, in the composer's place: what it is and, above that, who asks,
+/// where that is not plain; the rest of the card is under it.
+struct AskCard<Content: View>: View {
+    let symbol: String
+    let title: String
+    /// How many wait behind it.
+    var behind = 0
+    var asker: Asker?
+    let fold: () -> Void
+    @ViewBuilder let content: Content
+    @State private var armed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            head
+            content
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 14)
+        .glassEffect(.regular, in: .rect(cornerRadius: 30, style: .continuous))
+        // A tap meant for what was here before is no answer.
+        .allowsHitTesting(armed)
+        .task {
+            try? await Task.sleep(for: .milliseconds(500))
+            armed = true
+        }
+    }
+
+    private var head: some View {
+        VStack(spacing: 6) {
+            Capsule().fill(.tertiary).frame(width: 36, height: 5).frame(height: 16)
+                .allowsHitTesting(false)
+            if let asker { line(asker) }
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Image(systemName: symbol).foregroundStyle(.red)
+                Text(verbatim: title)
+                Spacer(minLength: 0)
+                if behind > 0 {
+                    Text("And \(behind) more").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .font(.headline)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 18)
+            .allowsHitTesting(false)
+        }
+        .background(alignment: .top) {
+            // Under the title too, or it would be too small for a finger.
+            Button(action: fold) {
+                Color.clear.frame(maxWidth: .infinity).frame(height: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Minimize")
+            .accessibilityIdentifier("foldRequest")
+        }
+        .contentShape(.rect)
+        // Else the button under the finger would keep the drag.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12).onEnded { drag in
+                if drag.translation.height > 24 { fold() }
+            })
+    }
+
+    private func line(_ asker: Asker) -> some View {
+        HStack(spacing: 0) {
+            Button(action: asker.open) {
+                HStack(spacing: 7) {
+                    AgentMark(kind: asker.kind).frame(width: 17, height: 17)
+                    Text(verbatim: asker.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+                .reaches()
+            }
+            .accessibilityIdentifier("asker")
+            Spacer(minLength: 8)
+            if asker.total > 1 {
+                turn("chevron.left", .previousAsked, -1, asker).accessibilityIdentifier(
+                    "previousAsked")
+                Text(verbatim: "\(asker.at) / \(asker.total)").font(.footnote).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .allowsHitTesting(false)
+                turn("chevron.right", .nextAsked, 1, asker).accessibilityIdentifier("nextAsked")
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: 30)
+        .padding(.leading, 18)
+        .padding(.trailing, asker.total > 1 ? 6 : 18)
+    }
+
+    private func turn(
+        _ symbol: String, _ label: LocalizedStringResource, _ step: Int, _ asker: Asker
+    ) -> some View {
+        Button {
+            asker.turn(step)
+        } label: {
+            Image(systemName: symbol).font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 30)
+                .contentShape(Rectangle().inset(by: -7))
+        }
+        .accessibilityLabel(Text(label))
+    }
+}
+
 /// What the Agent waits for, in the composer's place (ADR 0115): what it asks about scrolls by
 /// itself, and the buttons stay in sight.
 struct RequestCard: View {
     let request: ChatRequest
     /// How many wait behind it.
-    let behind: Int
+    var behind = 0
+    var asker: Asker?
     let room: ChatRoom
     let agent: String
     /// How tall what it asks about may get.
     let most: CGFloat
     let field: FocusState<ChatField?>.Binding
     let fold: () -> Void
-    @State private var armed = false
     @State private var tall: CGFloat = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            head
+        AskCard(
+            symbol: request.symbol, title: request.title(agent, at: form.wrappedValue.at),
+            behind: behind, asker: asker, fold: fold
+        ) {
             switch request.content {
             case .question(let message, let questions):
                 Questions(
@@ -41,15 +161,6 @@ struct RequestCard: View {
                 if form.wrappedValue.denying { reasonLine } else { choices }
             }
         }
-        .padding(.top, 8)
-        .padding(.bottom, 14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 30, style: .continuous))
-        // A tap meant for what was here before is no answer.
-        .allowsHitTesting(armed)
-        .task {
-            try? await Task.sleep(for: .milliseconds(500))
-            armed = true
-        }
     }
 
     private var isPlan: Bool { if case .plan = request.content { true } else { false } }
@@ -67,39 +178,6 @@ struct RequestCard: View {
         // Nothing is being typed any more that the next one could be in the way of.
         field.wrappedValue = nil
         room.answer(request.id, answer)
-    }
-
-    private var head: some View {
-        VStack(spacing: 6) {
-            Capsule().fill(.tertiary).frame(width: 36, height: 5).frame(height: 16)
-            HStack(alignment: .firstTextBaseline, spacing: 9) {
-                Image(systemName: request.symbol).foregroundStyle(.red)
-                Text(verbatim: request.title(agent, at: form.wrappedValue.at))
-                Spacer(minLength: 0)
-                if behind > 0 {
-                    Text("And \(behind) more").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            .font(.headline)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 18)
-        }
-        .overlay(alignment: .top) {
-            // Over the title too, or it would be too small for a finger.
-            Button(action: fold) {
-                Color.clear.frame(maxWidth: .infinity).frame(height: 44).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Minimize")
-            .accessibilityIdentifier("foldRequest")
-        }
-        .contentShape(.rect)
-        // Else the button under the finger would keep the drag.
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 12).onEnded { drag in
-                if drag.translation.height > 24 { fold() }
-            })
     }
 
     // MARK: Answers
@@ -223,7 +301,7 @@ private struct Missing: View {
 }
 
 /// One of a Request's buttons: as wide as its neighbour, the main one in the accent.
-private struct ChoiceStyle: ButtonStyle {
+struct ChoiceStyle: ButtonStyle {
     let main: Bool
     @Environment(\.isEnabled) private var enabled
 

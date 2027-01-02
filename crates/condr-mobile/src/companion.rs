@@ -18,9 +18,10 @@ use condr_core::protocol::{
     Answer, Call, ClientMessage, CopySelection, Hello, PaneRequest, Request, ServerMessage,
 };
 use condr_core::{
-    PaneId, ProxySetting, TerminalCommand, TerminalPosition, TerminalScroll, TerminalSelectionUnit,
-    TerminalSide, TerminalSize,
+    AgentState, ChatContent, GroupMember, Pane, PaneId, ProxySetting, TerminalCommand,
+    TerminalPosition, TerminalScroll, TerminalSelectionUnit, TerminalSide, TerminalSize, Workspace,
 };
+use rooms::{Followed as _, Room};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
@@ -38,6 +39,9 @@ macro_rules! ask {
 }
 
 pub(crate) mod chats;
+mod files;
+pub(crate) mod groups;
+mod rooms;
 mod workspaces;
 
 pub use workspaces::{
@@ -120,9 +124,13 @@ struct Device {
     agents_to_start: Vec<AgentChoice>,
     /// Whether its Server has Chats (ADR 0115), as its `Welcome` says.
     takes_chats: bool,
-    /// The Chats on screen, the one in front last.
-    chats: Vec<Arc<chats::Room>>,
-    /// The Chat this connection was last told the person looks at.
+    /// Whether it has group chats (ADR 0120).
+    takes_groups: bool,
+    chats: Vec<Arc<Room<chats::Content>>>,
+    groups: Vec<Arc<Room<groups::Content>>>,
+    /// The Chats and group chats the person opened, the one in front last.
+    front: Vec<PaneId>,
+    /// The Chat or group chat this connection was last told the person looks at.
     looking: Option<PaneId>,
     /// The Panes moving between a terminal and a Chat, by the Call that moves each.
     handovers: HashMap<PaneId, (u64, chats::HandoverStep)>,
@@ -183,7 +191,10 @@ impl Device {
             waiting: BTreeMap::new(),
             agents_to_start: Vec::new(),
             takes_chats: false,
+            takes_groups: false,
             chats: Vec::new(),
+            groups: Vec::new(),
+            front: Vec::new(),
             looking: None,
             handovers: HashMap::new(),
         }
@@ -264,6 +275,9 @@ impl Device {
         for chat in &self.chats {
             chat.disconnected();
         }
+        for group in &self.groups {
+            group.disconnected();
+        }
         self.waiting.clear();
         self.model.connection_closed();
     }
@@ -291,6 +305,77 @@ impl Device {
         self.reconnect_deadline = Some(Instant::now() + RECONNECT_TIMEOUT);
         self.status = DeviceStatus::Connecting;
     }
+}
+
+impl Device {
+    fn pane_view(&self, workspace: &Workspace, pane: &Pane) -> PaneView {
+        let model = &self.model;
+        let pane_id = pane.id();
+        let chat = pane.chat();
+        PaneView {
+            id: pane_id.as_u64(),
+            title: match chat {
+                Some(chat) => {
+                    // An empty Chat can go to another Agent.
+                    let agent = model.agents().get(&pane_id);
+                    let kind = agent.map_or(chat.agent, |agent| agent.kind);
+                    let label = || kind.label().to_owned();
+                    Some(model.given_title(pane_id).unwrap_or_else(label))
+                }
+                None => model.pane_title(pane_id),
+            },
+            chat: chat.is_some(),
+            group: pane.group().is_some(),
+            at_work: model.members_at_work(pane_id),
+            member_of: None,
+            empty: model.chat_is_empty(pane_id),
+            directory: chat.and_then(|chat| other_directory(workspace, chat)),
+            becomes_chat: self.becomes_chat(pane_id) && chat.is_none() && pane.group().is_none(),
+            handover: self.handovers.get(&pane_id).map(|(_, step)| *step),
+            agent: model.agents().get(&pane_id).map(|agent| AgentView {
+                kind: agent.kind.spec().id.to_owned(),
+                label: agent.kind.label().to_owned(),
+                status: model
+                    .agent_display_state(pane_id)
+                    .map_or(crate::AgentStatus::Unknown, Into::into),
+                detail: (agent.detail.clone())
+                    .filter(|_| pane.group().is_none() || agent.state != AgentState::Working),
+            }),
+            attention: model.attention().contains(&pane_id),
+            exited: model.exited().contains(&pane_id),
+        }
+    }
+}
+
+/// A Member's Chat, whose state its group's watch alone tells.
+fn member_view(workspace: &Workspace, group: PaneId, member: &GroupMember) -> PaneView {
+    let chat = member.chat();
+    PaneView {
+        id: member.pane().as_u64(),
+        title: Some(member.name.clone()),
+        agent: Some(AgentView {
+            kind: chat.agent.spec().id.to_owned(),
+            label: chat.agent.label().to_owned(),
+            status: crate::AgentStatus::Unknown,
+            detail: None,
+        }),
+        attention: false,
+        exited: false,
+        chat: true,
+        empty: false,
+        directory: other_directory(workspace, chat),
+        becomes_chat: false,
+        handover: None,
+        group: false,
+        at_work: Vec::new(),
+        member_of: Some(group.as_u64()),
+    }
+}
+
+/// Where a Chat's Agent works, unless that is the Workspace's root.
+fn other_directory(workspace: &Workspace, chat: &ChatContent) -> Option<String> {
+    let other = chat.directory != workspace.root_directory();
+    other.then(|| chat.directory.display().to_string())
 }
 
 /// Sends on the connection while it is up; says whether the message went.
@@ -542,7 +627,7 @@ impl Companion {
             }
             let addresses: Vec<String> = state.devices.keys().cloned().collect();
             for address in addresses {
-                state.mark_chats(&address);
+                state.mark_rooms(&address);
             }
             state.mark(Change::Devices);
             state.node.take()
@@ -606,6 +691,7 @@ impl Companion {
                 label: device.label.clone(),
                 status: device.status.clone(),
                 chats: device.takes_chats,
+                groups: device.takes_groups,
             })
             .collect()
     }
@@ -619,14 +705,18 @@ impl Companion {
                 continue;
             }
             for (workspace, pane_id, agent) in device.model.agents_needing_you() {
+                let group = device.model.team(pane_id).is_some();
+                let name = || device.model.given_title(pane_id);
                 items.push(NeedsYouItem {
                     address: address.clone(),
                     device: device.label.clone(),
                     workspace: workspace.name().to_owned(),
                     pane: pane_id.as_u64(),
                     kind: agent.kind.spec().id.to_owned(),
-                    agent: agent.kind.label().to_owned(),
+                    agent: (name().filter(|_| group))
+                        .unwrap_or_else(|| agent.kind.label().to_owned()),
                     detail: agent.detail.clone(),
+                    group,
                 });
             }
         }
@@ -660,43 +750,20 @@ impl Companion {
                     .tabs()
                     .iter()
                     .flat_map(|tab| tab.panes())
-                    // The Companion shows terminals and Chats; a viewer Pane is the GUI's
-                    // (ADR 0078).
-                    .filter(|pane| pane.is_terminal() || pane.chat().is_some())
-                    .map(|pane| {
-                        let pane_id = pane.id();
-                        let chat = pane.chat();
-                        PaneView {
-                            id: pane_id.as_u64(),
-                            title: match chat {
-                                Some(chat) => {
-                                    // An empty Chat can go to another Agent.
-                                    let agent = model.agents().get(&pane_id);
-                                    let kind = agent.map_or(chat.agent, |agent| agent.kind);
-                                    let label = || kind.label().to_owned();
-                                    Some(model.given_title(pane_id).unwrap_or_else(label))
-                                }
-                                None => model.pane_title(pane_id),
-                            },
-                            chat: chat.is_some(),
-                            empty: model.chat_is_empty(pane_id),
-                            directory: chat
-                                .filter(|chat| chat.directory != workspace.root_directory())
-                                .map(|chat| chat.directory.display().to_string()),
-                            becomes_chat: device.becomes_chat(pane_id) && chat.is_none(),
-                            handover: device.handovers.get(&pane_id).map(|(_, step)| *step),
-                            agent: model.agents().get(&pane_id).map(|agent| AgentView {
-                                kind: agent.kind.spec().id.to_owned(),
-                                label: agent.kind.label().to_owned(),
-                                status: model
-                                    .agent_display_state(pane_id)
-                                    .map_or(crate::AgentStatus::Unknown, Into::into),
-                                detail: agent.detail.clone(),
-                            }),
-                            attention: model.attention().contains(&pane_id),
-                            exited: model.exited().contains(&pane_id),
-                        }
+                    // The Companion shows terminals, Chats and group chats; a viewer Pane is
+                    // the GUI's (ADR 0078).
+                    .filter(|pane| {
+                        pane.is_terminal() || pane.chat().is_some() || pane.group().is_some()
                     })
+                    .map(|pane| device.pane_view(workspace, pane))
+                    .collect(),
+                members: workspace
+                    .tabs()
+                    .iter()
+                    .flat_map(|tab| tab.panes())
+                    .filter_map(|pane| Some((pane.id(), pane.group()?)))
+                    .flat_map(|(group, content)| content.members.iter().map(move |it| (group, it)))
+                    .map(|(group, member)| member_view(workspace, group, member))
                     .collect(),
             })
             .collect()
@@ -1099,6 +1166,7 @@ impl Shared {
                 return Err(std::io::Error::other("the Bootstrap named no Session"));
             };
             device.takes_chats = connection.has_chats();
+            device.takes_groups = connection.has_groups();
             let (sender, incoming) = mpsc::sync_channel(INCOMING_CAPACITY);
             let io = ConnectionIo::start(
                 connection,
@@ -1122,7 +1190,7 @@ impl Shared {
                     device.send(ClientMessage::WatchTerminals { panes });
                 }
                 device.subscribe();
-                device.reopen_chats();
+                device.reopen_rooms();
                 device.look(active);
                 // The Server gave the shown Pane's focus and size back when the old
                 // connection ended; the phone takes them again (ADR 0041).
@@ -1163,7 +1231,7 @@ impl Shared {
         }
         state.mark(Change::Devices);
         state.mark_device(address);
-        state.mark_chats(address);
+        state.mark_rooms(address);
         drop(state);
         self.wake.notify_one();
     }
@@ -1190,12 +1258,15 @@ impl Shared {
         }
         let message = match message {
             Incoming::Answer(Answer::WatchChat { id, outcome, .. }) => {
-                return self.chat_updated(state, address, id, outcome);
+                return self.updated::<chats::Content>(state, address, id, outcome);
+            }
+            Incoming::Answer(Answer::WatchGroup { id, outcome, .. }) => {
+                return self.updated::<groups::Content>(state, address, id, outcome);
             }
             message => message,
         };
-        // A Chat on screen is looked at as a terminal is.
-        let shown = device.chat_in_front().or(shown);
+        // A Chat or a group chat on screen is looked at as a terminal is.
+        let shown = device.in_front().or(shown);
         let mut changes = Vec::new();
         let mut events = Vec::new();
         match message {
@@ -1207,7 +1278,7 @@ impl Shared {
                             device.model.mark_seen(pane_id);
                         }
                         device.subscribe();
-                        device.reopen_chats();
+                        device.reopen_rooms();
                         changes.push(Change::Device {
                             address: address.to_owned(),
                         });
@@ -1274,9 +1345,9 @@ impl Shared {
         }
         let dropped = device.reconnect_deadline.is_some();
         let touched = !changes.is_empty();
-        // The connection ended, or the Chats' watches were opened again.
+        // The connection ended, or the rooms' watches were opened again.
         if changes.contains(&Change::Devices) {
-            state.mark_chats(address);
+            state.mark_rooms(address);
         }
         for change in changes {
             state.mark(change);

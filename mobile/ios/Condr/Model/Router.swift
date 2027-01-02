@@ -50,6 +50,29 @@ final class Router {
         agentsPath = [.device(ref.address), .pane(ref)]
     }
 
+    /// The stack on screen.
+    private var path: [DeviceRoute] {
+        switch tab {
+        case .agents: agentsPath
+        case .devices: devicesPath
+        case .settings: []
+        }
+    }
+
+    /// Its page is in the stack on screen, on top or under others.
+    func holds(_ ref: PaneRef) -> Bool { path.contains(.pane(ref)) }
+
+    /// Its page is the one on screen, or about to be.
+    func shows(_ ref: PaneRef) -> Bool { path.last == .pane(ref) }
+
+    /// The Pane whose page is over `ref`'s there.
+    func over(_ ref: PaneRef) -> PaneRef? {
+        guard let at = path.lastIndex(of: .pane(ref)), at + 1 < path.count,
+            case .pane(let over) = path[at + 1]
+        else { return nil }
+        return over
+    }
+
     /// The Pane is gone: its page leaves whichever stack shows it.
     func close(_ ref: PaneRef) {
         agentsPath.removeAll { $0 == .pane(ref) }

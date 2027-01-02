@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatPart
 
-/** A message being written to a Chat, as the phone keeps it until it is sent (ADR 0115). */
+/** A message being written, as the phone keeps it until it is sent (ADR 0115). */
 @Serializable
 data class Draft(
   val text: String = "",
@@ -63,6 +63,7 @@ data class Draft(
       for (part in parts) {
         when {
           part is ChatPart.Text -> text.append(part.text)
+          part is ChatPart.Mention -> text.append(part.text)
           part is ChatPart.Image || (part is ChatPart.File && text.isBlank()) ->
             attached.add(DraftPart.of(part))
           else -> {
@@ -124,7 +125,8 @@ data class DraftPart(
             part.image.mime,
             part.image.bytes.toLong(),
           )
-        is ChatPart.Text -> error("text stays text")
+        is ChatPart.Text,
+        is ChatPart.Mention -> error("text stays text")
       }
   }
 }

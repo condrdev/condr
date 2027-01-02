@@ -12,7 +12,7 @@ nonisolated enum DemoScene: String {
     case terminalError = "terminal-error"
     case crowd, many
     case crowdDevice = "crowd-device"
-    case chat
+    case chat, group
 
     /// The scene the app was launched into, if any.
     static var launched: DemoScene? {
@@ -54,7 +54,7 @@ nonisolated enum DemoWorld {
     static let devices: [DeviceView] = [
         DeviceView(
             address: macmini, deviceId: "macmini", label: "macmini", status: .connected,
-            chats: true),
+            chats: true, groups: true),
         // One whose Condr has no Chats yet.
         DeviceView(address: jpdev, deviceId: "jpdev", label: "jpdev", status: .connected),
         DeviceView(
@@ -378,6 +378,7 @@ nonisolated final class DemoClient: CompanionProtocol {
         var events: [Event] = []
         /// The sample Chat once it was opened, which goes on from there.
         var chat: DemoChat?
+        var group: DemoGroup?
     }
 
     /// The default scheme's selection, as the library colours it.
@@ -389,12 +390,23 @@ nonisolated final class DemoClient: CompanionProtocol {
     private let chat: DemoChatState
 
     init(
-        scene: DemoScene, chat: DemoChatState = .asks, listener: any Listener = SessionListener()
+        scene: DemoScene, chat: DemoChatState = .asks, group: DemoGroupState? = nil,
+        listener: any Listener = SessionListener()
     ) {
         self.chat = chat
         self.listener = listener
         let world = DemoWorld.world(for: scene)
         state = Mutex(State(devices: world.devices, workspaces: world.workspaces))
+        guard let group else { return }
+        let opened = DemoGroup(group) { [weak self] member in self?.groupChanged(member) }
+        state.withLock { state in
+            state.group = opened
+            state.workspaces[DemoWorld.macmini]?[0].panes.insert(
+                PaneView(
+                    id: DemoGroup.pane, title: DemoGroup.team, agent: opened.agent,
+                    attention: false, exited: false, group: true, atWork: opened.atWork), at: 0)
+            state.workspaces[DemoWorld.macmini]?[0].members = DemoGroup.members
+        }
     }
 
     func shutdown() {}
@@ -432,7 +444,7 @@ nonisolated final class DemoClient: CompanionProtocol {
                             address: device.address, device: device.label,
                             workspace: workspace.name,
                             pane: pane.id, kind: agent.kind, agent: agent.label,
-                            detail: agent.detail)
+                            detail: agent.detail, group: pane.group)
                     }
                 }
             }
@@ -598,7 +610,52 @@ nonisolated final class DemoClient: CompanionProtocol {
         throw MobileError.Refused(message: Self.refusal)
     }
 
+    func openGroup(address: String, pane: UInt64) throws -> CondrKit.Group {
+        guard let group = state.withLock({ $0.group }) else {
+            throw MobileError.Refused(message: Self.refusal)
+        }
+        return group
+    }
+
+    private func groupChanged(_ member: UInt64?) {
+        state.withLock { state in
+            let address = DemoWorld.macmini
+            if let member {
+                state.changes.append(.chat(address: address, pane: member))
+                return
+            }
+            guard let group = state.group,
+                let at = state.workspaces[address]?[0].panes.firstIndex(where: {
+                    $0.id == DemoGroup.pane
+                })
+            else { return }
+            state.workspaces[address]?[0].panes[at].agent = group.agent
+            state.workspaces[address]?[0].panes[at].atWork = group.atWork
+            state.changes += [
+                .group(address: address, pane: DemoGroup.pane), .device(address: address),
+                .needsYou,
+            ]
+        }
+        listener.changed()
+    }
+
+    func teams(address: String) throws -> [TeamChoice] {
+        [
+            TeamChoice(name: DemoGroup.team, kinds: ["claude", "codex", "claude", "codex"]),
+            TeamChoice(name: "Docs", kinds: ["claude", "codex"]),
+        ]
+    }
+
+    func startGroup(address: String, workspace: UInt64, team: String) throws -> UInt64 {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+
     func openChat(address: String, pane: UInt64) throws -> Chat {
+        if let group = state.withLock({ $0.group }),
+            DemoGroup.members.contains(where: { $0.id == pane })
+        {
+            return group.chat(pane)
+        }
         if let opened = state.withLock({ $0.chat }) { return opened }
         let opened = DemoChat(chat) { [weak self] status in
             self?.chatChanged(address, pane, status)

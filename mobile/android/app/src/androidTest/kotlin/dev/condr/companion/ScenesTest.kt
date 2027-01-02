@@ -1,6 +1,5 @@
 package dev.condr.companion
 
-import android.content.Intent
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -12,9 +11,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,44 +22,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
-import dev.condr.companion.demo.DemoScene
-import org.junit.Rule
 import org.junit.Test
 import uniffi.condr_mobile.ChatAnswer
 
 private const val LAST_MESSAGE = "Do the first, and add a test while you are at it."
 
 /** Every demo scene opens on what it is for, as the iOS app's UI tests check (ADR 0048). */
-class ScenesTest {
-  @get:Rule val compose = createEmptyComposeRule()
-
-  private fun open(
-    scene: String,
-    vararg extras: Pair<String, String>,
-  ): ActivityScenario<MainActivity> {
-    // A scene that is open goes on where the test before left it.
-    onApp { it.stores(DemoScene.EMPTY) }
-    val intent =
-      Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
-        .putExtra("scene", scene)
-    for ((key, value) in extras) intent.putExtra(key, value)
-    return ActivityScenario.launch(intent)
-  }
-
-  private fun onApp(act: (CompanionApplication) -> Unit) =
-    InstrumentationRegistry.getInstrumentation().runOnMainSync {
-      act(ApplicationProvider.getApplicationContext())
-    }
-
-  private fun shows(text: String, substring: Boolean = false) {
-    compose.waitUntil(5_000) {
-      compose.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
-    }
-  }
-
+class ScenesTest : SceneTest() {
   @Test
   fun welcomeOffersPairing() {
     open("welcome").use {
@@ -193,14 +158,6 @@ class ScenesTest {
       test()
     }
 
-  /** A Request takes no tap for a moment after it came. */
-  private fun tap(tag: String) {
-    compose.waitUntil(5_000) {
-      compose.onAllNodes(hasTestTag(tag) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-    }
-    compose.onNodeWithTag(tag).performClick()
-  }
-
   /** The sample Chat asks three things one after another, and what is answered stays answered. */
   @Test
   fun whatAChatWaitsForIsAnsweredInTheComposersPlace() {
@@ -230,6 +187,7 @@ class ScenesTest {
       tap("deny")
       compose.onNodeWithTag("reason").performClick()
       compose.onNodeWithTag("reason").performTextInput("Not")
+      showsKeyboard()
       onApp { it.current()?.session?.chat?.answer("push", ChatAnswer.Option("yes")) }
       compose.waitUntil(5_000) {
         compose.onAllNodesWithTag("request bar").fetchSemanticsNodes().isNotEmpty()
@@ -425,9 +383,6 @@ class ScenesTest {
       compose.onNodeWithText("Fork from here").assertDoesNotExist()
     }
   }
-
-  /** What a long press offers; a step may be called the same. */
-  private fun ofTheMenu(item: String) = compose.onNode(hasText(item) and hasAnyAncestor(isPopup()))
 
   /** A step in the drawer, whose row in the conversation is behind it. */
   private fun ofTheList(step: String) =

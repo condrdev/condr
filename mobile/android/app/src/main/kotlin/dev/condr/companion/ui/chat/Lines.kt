@@ -9,11 +9,20 @@ import uniffi.condr_mobile.ChatRowContent
 interface Line {
   /** Its own for as long as it is there, so the list stays where it is as others come. */
   val key: String
+  /** Rows that look alike have the same. */
+  val type: Any
+    get() = this::class
+
+  /** It is no part of what was said, and stands after what is on its way there too. */
+  val trails: Boolean
+    get() = false
 }
 
 /** A row the library gave, other than an answer, whose text is [Piece]s. */
 class RowLine(val row: ChatRow) : Line {
   override val key = row.id
+  override val type
+    get() = row.content::class
 
   override fun equals(other: Any?) = other is RowLine && other.row === row
 

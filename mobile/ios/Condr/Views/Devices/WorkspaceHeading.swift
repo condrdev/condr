@@ -6,6 +6,7 @@ enum WorkspaceSheet: Hashable, Identifiable {
     case newWorkspace
     case newWorktree(WorkspaceView)
     case newTerminal(WorkspaceView)
+    case newGroup(WorkspaceView)
     case pastConversations(WorkspaceView)
     case removeWorktree(WorkspaceView)
 
@@ -98,6 +99,13 @@ struct WorkspaceHeading: View {
                 if let old { Text("Update Condr on \(old) first") }
             }
             .disabled(old != nil || opening)
+            Button {
+                present(.newGroup(workspace))
+            } label: {
+                Label("New Group Chat", systemImage: "person.2")
+                if let device, !device.groups { Text("Update Condr on \(device.label) first") }
+            }
+            .disabled(device?.groups != true)
             Button("New Terminal", systemImage: "terminal") { present(.newTerminal(workspace)) }
             if workspace.takesWorktrees {
                 Button("New Worktree", systemImage: "arrow.triangle.branch") {
@@ -170,36 +178,66 @@ struct WorkspaceOrder: View {
 }
 
 extension View {
-    /// Asks before a terminal closes with its Agent; `closeTerminal` raises it.
-    func asksToClose(_ ref: PaneRef, _ pane: PaneView, asking: Binding<Bool>) -> some View {
-        modifier(ClosingTerminal(ref: ref, pane: pane, asking: asking))
+    /// Asks before a terminal closes with its Agent; `closeTerminal` raises it. `members` are
+    /// those of a group chat that is open, which alone knows who works.
+    func asksToClose(
+        _ ref: PaneRef, _ pane: PaneView, asking: Binding<Bool>, members: [GroupMember]? = nil
+    ) -> some View {
+        modifier(ClosingTerminal(ref: ref, pane: pane, members: members, asking: asking))
     }
 }
 
 extension PaneView {
     /// Closing it stops an Agent. A Chat with no message yet loses nothing.
     var runsAgent: Bool { agent != nil && !exited && !empty }
+
+    /// What closing it is called.
+    var closes: LocalizedStringKey {
+        group ? "Close Group Chat" : chat ? "Close Chat" : "Close Terminal"
+    }
 }
 
 private struct ClosingTerminal: ViewModifier {
     let ref: PaneRef
     let pane: PaneView
+    let members: [GroupMember]?
     @Binding var asking: Bool
     @Environment(Session.self) private var session
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
-            "Close \(pane.name)?", isPresented: $asking, titleVisibility: .visible
+            pane.group ? "Close ‘\(pane.name)’?" : "Close \(pane.name)?", isPresented: $asking,
+            titleVisibility: .visible
         ) {
-            Button(pane.chat ? "Close Chat" : "Close Terminal", role: .destructive) {
-                session.closeTerminal(ref)
-            }
+            Button(pane.closes, role: .destructive) { session.closeTerminal(ref) }
         } message: {
-            if let agent = pane.agent {
+            if pane.group {
+                Text(groupEnds)
+            } else if let agent = pane.agent {
                 Text("\(agent.label) will be stopped.")
             } else {
                 Text("Its program will be stopped.")
             }
         }
+    }
+
+    /// What goes with a group chat.
+    private var groupEnds: LocalizedStringKey {
+        let names = members?.filter(\.isBusy).map(\.name) ?? pane.atWork
+        if names.count == 1 {
+            return
+                "\(names[0]) is at work and will be interrupted. What was said in the group is deleted and can't be recovered. Each Member's own conversation stays."
+        }
+        if !names.isEmpty {
+            return
+                "\(list(names)) are at work and will be interrupted. What was said in the group is deleted and can't be recovered. Each Member's own conversation stays."
+        }
+        // Who waits for the person is known only where the group is open.
+        if members == nil, pane.agent?.status == .blocked, !pane.paused {
+            return
+                "Members are at work and will be interrupted. What was said in the group is deleted and can't be recovered. Each Member's own conversation stays."
+        }
+        return
+            "What was said in the group is deleted and can't be recovered. Each Member's own conversation stays."
     }
 }

@@ -41,6 +41,7 @@ On a computer without the desktop app, run `condr server invite` and scan the pr
 - **Agents**: Lists every Agent on every paired computer, with **Needs you** at the top summarizing Blocked or Error Agents along with their details; tapping any row opens its Pane.
 - **Terminals**: The phone acts as a client window on that terminal and resizes it to the phone screen. Clicking or typing in the Pane on the computer restores the computer size; leaving the Pane on the phone also restores the computer size within a few seconds. The soft keyboard is accompanied by a key row above it (`Escape`, `Tab`, `Shift + Tab`, `Control`, arrow keys, `Home`, `End`, `Page Up` and `Page Down`), with swipe to scroll, tap to click or open links, and long-press to select and copy.
 - **Chats**: See [Chats on the phone](#chats-on-the-phone).
+- **Group chats**: See [Group chats on the phone](#group-chats-on-the-phone).
 - **Workspaces**: Open a computer from **Devices** and tap **+** to create a Workspace by opening a folder, cloning a repository, creating a folder, or creating a worktree of an open repository; except for a clone, choose which Agent to start in it. Tap **…** (**⋮** on Android) beside a Workspace, or long-press its name, to open a terminal, create a worktree, rename, pin or close the Workspace, or remove its worktree. Use **Reorder** in the menu at the top right to change the order. Changes appear on the computer as well. To close a terminal, long-press it or use the menu at its top right.
 - **Unsupported actions**: Splitting and arranging Panes, editing files and managing Tasks are available only on the computer.
 - **App lock**: When enabled, the app requires authentication on launch or when returning after more than 5 minutes in the background (Face ID, Touch ID or passcode on iPhone; fingerprint, face or screen lock on Android). App lock is disabled by default and can be enabled in the app's **Settings**.
@@ -61,11 +62,20 @@ A [Chat](/docs/using/chats/) shows the same conversation as on the computer, lai
 
 After the app returns from the background, the title shows **Updating…** until the conversation is current. A message can be written meanwhile and sent once it is.
 
+## Group chats on the phone
+
+A [group chat](/docs/using/teams/) is a page like a Chat's: everyone's messages are there, and who works stands at the end of them.
+
+- **Starting**: choose **New Group Chat** in a Workspace's menu, then a Team. Teams are made and edited on the computer.
+- **Sending**: who gets the message follows [the same rules](/docs/using/teams/#who-a-message-goes-to), and stands in the text field. Type `@` to choose Members. Long-press a message to reply to it or copy it.
+- **Members**: tap the title, or the line of the others at work, to see what each of them is doing. Tap one to open its own Chat. **Add Member** and **Stop All** are in the same sheet.
+- **Requests**: a Member's request takes the place of the text field, with the Member's name on it.
+
 ## Limitations
 
 - The app stays connected only while open. Push notifications arrive when an Agent finishes, fails or needs input; on Android this requires Google Play services, and devices without them refresh only while the app is open.
 - Conversations are not stored on the phone, and messages cannot be sent while it is offline.
-- Chats require a version of Condr that supports them on the computer; the app indicates when an update is needed.
+- Chats and group chats require a version of Condr that supports them on the computer; the app indicates when an update is needed.
 - Computers connected over SSH cannot be paired with the phone; use Peer-to-peer or Direct instead.
 - An Agent chosen for a new worktree starts once the worktree's setup finishes. If the app leaves the foreground before then, start the Agent from the terminal.
 - Closing a Workspace from the phone does not warn about unsaved text in a file preview on the computer.

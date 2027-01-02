@@ -1,5 +1,7 @@
 //! The Companion's Chats against a scripted Server (ADR 0115).
 
+// What the group chats' tests use of it.
+#[allow(dead_code)]
 mod scripted;
 
 use condr_core::chat::{
@@ -15,22 +17,13 @@ use condr_core::protocol::{
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatInterface, PaneId, TabId, WorkspaceId};
 use condr_mobile::{
     Change, Chat, ChatAnswer, ChatEarlier, ChatImage, ChatNow, ChatPart, ChatRequest,
-    ChatRowContent, ChatSent, Companion, DeviceStatus, Event, HandoverStep, Listener, MobileError,
-    NewWorkspace, SavedDevice, generate_seed,
+    ChatRowContent, ChatSent, Companion, DeviceStatus, Event, HandoverStep, MobileError,
+    NewWorkspace,
 };
-use scripted::{Connection, Device, PATIENCE, Said};
+use scripted::{Connection, Device, PATIENCE, Said, aside, phone, result};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
-
-/// Wakes the app as a phone's main thread is.
-struct Wake(Mutex<mpsc::Sender<()>>);
-
-impl Listener for Wake {
-    fn changed(&self) {
-        let _ = self.0.lock().unwrap().send(());
-    }
-}
 
 /// The phone, and what its app draws of the Chat on screen.
 struct App {
@@ -46,18 +39,7 @@ struct App {
 
 impl App {
     fn start(device: &Device) -> (Self, Connection) {
-        let (wakes, changed) = mpsc::channel();
-        let companion = Companion::new(
-            generate_seed().unwrap(),
-            "phone".into(),
-            vec![SavedDevice {
-                address: device.address.clone(),
-                label: "desk".into(),
-            }],
-            Arc::new(Wake(Mutex::new(wakes))),
-        )
-        .unwrap();
-        companion.resume();
+        let (companion, changed) = phone(device);
         let mut app = Self {
             companion,
             address: device.address.clone(),
@@ -157,17 +139,6 @@ impl Drop for App {
     fn drop(&mut self) {
         self.companion.shutdown();
     }
-}
-
-/// What the app waits for off its main thread.
-fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
-    let (done, result) = mpsc::channel();
-    std::thread::spawn(move || done.send(work()));
-    result
-}
-
-fn result<T>(waiting: &mpsc::Receiver<T>) -> T {
-    waiting.recv_timeout(PATIENCE).expect("no answer came")
 }
 
 fn opened(connection: &Connection, from: Option<ChatPosition>) -> Watch<ChatUpdate> {

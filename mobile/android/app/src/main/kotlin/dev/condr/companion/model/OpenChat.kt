@@ -5,20 +5,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.condr_mobile.ChatAnswer
 import uniffi.condr_mobile.ChatCommand
 import uniffi.condr_mobile.ChatDiff
+import uniffi.condr_mobile.ChatEarlier
 import uniffi.condr_mobile.ChatFile
-import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatInterface
 import uniffi.condr_mobile.ChatModelChoice
 import uniffi.condr_mobile.ChatNow
@@ -33,35 +27,31 @@ import uniffi.condr_mobile.ChatStep
 import uniffi.condr_mobile.ChatStepContent
 import uniffi.condr_mobile.MobileException
 
-/** How often the connection may drop an attachment before the person is asked. */
-private const val MOST_DROPS = 3
-
-/** The images open over the page, from the one at [at] on. */
-class Viewing(val images: List<ChatImage>, val at: Int)
-
-/**
- * The Chat on screen (ADR 0115): what the library last said of it, and what the person does in it.
- * Every member runs on the main thread. The library is read and waited on off it, and a refusal is
- * reported.
- */
+/** The Chat on screen (ADR 0115): what the library last said of it, and what the person does. */
 class OpenChat(
-  val ref: PaneRef,
+  ref: PaneRef,
   private val chat: ChatInterface,
-  val writing: Writing,
-  private val report: (String) -> Unit,
-  private val waiting: CoroutineDispatcher = Dispatchers.IO,
-  private val reading: CoroutineDispatcher = Dispatchers.Default,
-) {
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-  private val changes = Channel<Unit>(Channel.CONFLATED)
-  private val taking = Mutex()
-
-  var conversation by mutableStateOf(Conversation())
+  writing: Writing,
+  report: (String) -> Unit,
+  waiting: CoroutineDispatcher = Dispatchers.IO,
+  reading: CoroutineDispatcher = Dispatchers.Default,
+) : OpenRoom(ref, writing, report, waiting, reading) {
+  override var conversation by mutableStateOf(Conversation())
     private set
 
   /** None until the library said. */
   var now: ChatNow? by mutableStateOf(null)
     private set
+
+  override val updating: Boolean
+    get() = now?.updating != false
+
+  override val earlier: ChatEarlier
+    get() {
+      val earlier = now?.earlier ?: ChatEarlier.Nothing
+      val stopped = earlier is ChatEarlier.Loading && now?.phase is ChatPhase.Problem
+      return if (stopped) ChatEarlier.Nothing else earlier
+    }
 
   var queue: ChatQueue? by mutableStateOf(null)
     private set
@@ -77,20 +67,9 @@ class OpenChat(
   var stepsRevision by mutableIntStateOf(0)
     private set
 
-  /** Moves whenever a message goes out, for the list to follow it. */
-  var sendings by mutableIntStateOf(0)
-    private set
-
   /** The Requests whose answer is on its way. */
   var answering: Set<String> by mutableStateOf(emptySet())
     private set
-
-  /** Moves whenever the phone has caught up, for what could not be fetched before. */
-  var catchUps by mutableIntStateOf(0)
-    private set
-
-  /** The page's own, since the row they were opened from may go meanwhile. */
-  var viewing: Viewing? by mutableStateOf(null)
 
   /** An edited message is on its way. */
   private var replacing by mutableStateOf(false)
@@ -108,17 +87,10 @@ class OpenChat(
     get() = (now?.phase as? ChatPhase.Problem)?.canWrite != false
 
   init {
-    writing.page = this
-    scope.launch { for (change in changes) take() }
-    changed()
+    enter()
   }
 
-  /** The library has something new. */
-  fun changed() {
-    changes.trySend(Unit)
-  }
-
-  private suspend fun take() = taking.withLock {
+  override suspend fun read() {
     val before = conversation
     val (said, after) =
       withContext(reading) { chat.take().let { said -> said to before.after(said) } }
@@ -128,37 +100,22 @@ class OpenChat(
     said.requests?.let { requests = it.sortedByDescending { request -> request.blocking } }
     said.offer?.let { offer = it }
     if (said.steps) stepsRevision += 1
-    said.now?.let {
-      if (now?.updating != false && !it.updating) catchUps += 1
-      now = it
-    }
-    if (now?.updating == false) uploadRest()
+    said.now?.let { now = it }
   }
 
-  /** The page is gone: the phone no longer watches the Chat. */
-  fun leave() {
-    if (writing.page === this) writing.page = null
-    scope.cancel()
-    chat.leave()
-  }
+  override fun left() = chat.leave()
 
-  private suspend fun <T> ask(call: ChatInterface.() -> T): T {
-    try {
-      return withContext(waiting) { chat.call() }
-    } finally {
-      changed()
-    }
-  }
+  override fun loadPage() = chat.loadEarlier()
 
-  private fun act(call: ChatInterface.() -> Unit) {
-    scope.launch {
-      try {
-        ask(call)
-      } catch (failure: MobileException) {
-        failure.message?.let(report)
-      }
+  override fun search(query: String): List<ChatFile> = chat.searchFiles(query)
+
+  override fun fetch(image: String): ByteArray = chat.image(image)
+
+  override fun upload(source: Attachment.Source, name: String?): ChatPart =
+    when (source) {
+      is Attachment.Source.Picture -> chat.uploadImage(source.jpeg, "image/jpeg", name)
+      is Attachment.Source.Copy -> chat.uploadFile(source.file.path)
     }
-  }
 
   // Messages
 
@@ -191,7 +148,7 @@ class OpenChat(
     replacing = true
     moving {
       try {
-        ask { sendEdited(row, parts, endOthers) }
+        ask { chat.sendEdited(row, parts, endOthers) }
       } catch (failure: MobileException) {
         // Without its place it can only go at the end, and another edited by now stays.
         if (failure is MobileException.MessageGone || writing.edit != null) {
@@ -218,7 +175,7 @@ class OpenChat(
     sendings += 1
     moving {
       try {
-        ask { send(parts, steer) }
+        ask { chat.send(parts, steer) }
         writing.sent(message)
       } catch (failure: MobileException) {
         writing.giveBack(message)
@@ -227,24 +184,13 @@ class OpenChat(
     }
   }
 
-  /** For what is nowhere else meanwhile: leaving the page does not lose a message on its way. */
-  private fun moving(message: suspend () -> Unit) {
-    writing.scope.launch {
-      try {
-        message()
-      } catch (failure: MobileException) {
-        failure.message?.let(report)
-      }
-    }
-  }
+  fun sendAgain(message: String) = act { chat.sendAgain(message) }
 
-  fun sendAgain(message: String) = act { sendAgain(message) }
-
-  fun sendNow(message: String) = act { sendNow(message) }
+  fun sendNow(message: String) = act { chat.sendNow(message) }
 
   /** Back from the queue into the composer, and to its place where it was to have one. */
   fun takeBack(message: ChatQueued) = moving {
-    val parts = ask { takeBack(message.id) }
+    val parts = ask { chat.takeBack(message.id) }
     val row = message.edits
     if (row == null) writing.giveBack(parts) else writing.edit(row, parts)
   }
@@ -260,7 +206,7 @@ class OpenChat(
     if (forking) return null
     forking = true
     try {
-      return PaneRef(ref.address, ask { fork(row) })
+      return PaneRef(ref.address, ask { chat.fork(row) })
     } catch (failure: MobileException) {
       failure.message?.let(report)
       return null
@@ -269,12 +215,12 @@ class OpenChat(
     }
   }
 
-  fun interrupt() = act { interrupt() }
+  fun interrupt() = act { chat.interrupt() }
 
   /** Continue and Retry. */
-  fun goOn() = act { goOn() }
+  fun goOn() = act { chat.goOn() }
 
-  fun trustFolder() = act { trustFolder() }
+  fun trustFolder() = act { chat.trustFolder() }
 
   // Requests
 
@@ -283,7 +229,7 @@ class OpenChat(
     answering += request
     scope.launch {
       try {
-        ask { answer(request, answer) }
+        ask { chat.answer(request, answer) }
       } catch (failure: MobileException) {
         failure.message?.let(report)
       } finally {
@@ -293,7 +239,7 @@ class OpenChat(
   }
 
   /** Fetches a Request that came cut. */
-  suspend fun wholeRequest(request: String) = ask { wholeRequest(request) }
+  suspend fun wholeRequest(request: String) = ask { chat.wholeRequest(request) }
 
   private var form: Pair<String, QuestionForm>? = null
 
@@ -304,17 +250,17 @@ class OpenChat(
 
   // What it runs with
 
-  fun setAgent(agent: String) = act { setAgent(agent) }
+  fun setAgent(agent: String) = act { chat.setAgent(agent) }
 
-  fun setMode(mode: String) = act { setMode(mode) }
+  fun setMode(mode: String) = act { chat.setMode(mode) }
 
-  fun setModel(model: String) = act { setModel(model) }
+  fun setModel(model: String) = act { chat.setModel(model) }
 
-  fun setEffort(effort: String) = act { setEffort(effort) }
+  fun setEffort(effort: String) = act { chat.setEffort(effort) }
 
-  fun setFast(on: Boolean) = act { setFast(on) }
+  fun setFast(on: Boolean) = act { chat.setFast(on) }
 
-  fun setUltracode(on: Boolean) = act { setUltracode(on) }
+  fun setUltracode(on: Boolean) = act { chat.setUltracode(on) }
 
   /** The one it runs with, as it is offered. */
   val model: ChatModelChoice?
@@ -329,34 +275,6 @@ class OpenChat(
 
   // Reading
 
-  /** Whether the page before the first row is on its way. */
-  private var bringing = false
-
-  /** Moves whenever such a page came, one without a row of its own too. */
-  var earlierPages by mutableIntStateOf(0)
-    private set
-
-  /** Why it did not come, until it is asked for again. */
-  var earlierProblem: String? by mutableStateOf(null)
-    private set
-
-  fun loadEarlier() {
-    if (bringing) return
-    bringing = true
-    earlierProblem = null
-    scope.launch {
-      try {
-        ask { loadEarlier() }
-        take()
-        earlierPages += 1
-      } catch (failure: MobileException) {
-        earlierProblem = failure.message.orEmpty()
-      } finally {
-        bringing = false
-      }
-    }
-  }
-
   /** Those of a row. */
   suspend fun steps(row: String): List<ChatStep> = withContext(reading) { chat.steps(row) }
 
@@ -365,65 +283,5 @@ class OpenChat(
   suspend fun changedFile(turn: String, path: String): List<ChatDiff> =
     withContext(reading) { chat.changedFile(turn, path) }
 
-  /** A row's text as it was written, for Copy and Select text. */
-  suspend fun text(row: String): String? = withContext(reading) { chat.text(row) }
-
-  /** The files that fit what follows an `@`; none where they cannot be had. */
-  suspend fun files(query: String): List<ChatFile> =
-    try {
-      withContext(waiting) { chat.searchFiles(query) }
-    } catch (_: MobileException) {
-      emptyList()
-    }
-
-  suspend fun image(id: String): ByteArray = withContext(waiting) { chat.image(id) }
-
-  // What goes with a message
-
-  /** It may be ready only after the page was left, or opened again. */
-  fun attach(attachment: Attachment) {
-    writing.attach(attachment)
-    val open = writing.page ?: this
-    if (open.now?.updating == false) open.upload(attachment)
-  }
-
-  /** One that did not go up, once more. */
-  fun attachAgain(attachment: Attachment) {
-    attachment.drops = 0
-    upload(attachment)
-  }
-
-  /** Choosing a photo leaves the app, whose connections end meanwhile (ADR 0040). */
-  private fun uploadRest() =
-    writing.allAttached.filter { it.part == null && it.problem == null }.forEach(::upload)
-
-  private fun upload(attachment: Attachment) {
-    val source = attachment.source ?: return
-    if (attachment.goingUp) return
-    attachment.goingUp = true
-    attachment.problem = null
-    writing.scope.launch {
-      try {
-        val part =
-          withContext(waiting) {
-            when (source) {
-              is Attachment.Source.Picture ->
-                chat.uploadImage(source.jpeg, "image/jpeg", attachment.name)
-              is Attachment.Source.Copy ->
-                chat.uploadFile(source.file.path).also { attachment.dropCopy() }
-            }
-          }
-        attachment.part = DraftPart.of(part)
-        writing.attachedChanged()
-      } catch (failure: MobileException) {
-        attachment.drops += 1
-        if (failure !is MobileException.Connection || attachment.drops == MOST_DROPS)
-          attachment.problem = failure.message
-      } finally {
-        attachment.goingUp = false
-      }
-      // One the connection dropped goes up again as soon as the open Chat has caught up.
-      writing.page?.changed()
-    }
-  }
+  override suspend fun text(row: String): String? = withContext(reading) { chat.text(row) }
 }

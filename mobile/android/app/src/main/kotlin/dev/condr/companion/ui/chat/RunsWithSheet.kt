@@ -76,14 +76,21 @@ private class Choice(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () -> Unit) {
+fun RunsWithSheet(
+  chat: OpenChat,
+  agent: AgentView?,
+  at: RunsWith?,
+  /** Another Agent can take its place. */
+  swaps: Boolean,
+  dismiss: () -> Unit,
+) {
   val stores = LocalStores.current
   var page by rememberSaveable { mutableStateOf(at) }
   var agents by remember { mutableStateOf<List<AgentChoice>>(emptyList()) }
   val now = chat.now
   val offer = chat.offer
-  LaunchedEffect(now?.empty) {
-    if (now?.empty != true) return@LaunchedEffect
+  LaunchedEffect(swaps) {
+    if (!swaps) return@LaunchedEffect
     agents =
       try {
         stores.session.agentsToStart(chat.ref.address).filter { it.chat }
@@ -95,7 +102,7 @@ fun RunsWithSheet(chat: OpenChat, agent: AgentView?, at: RunsWith?, dismiss: () 
     RunsWith.entries.associateWith { which ->
       when (which) {
         RunsWith.AGENT ->
-          if (now?.empty != true) emptyList()
+          if (!swaps) emptyList()
           else
             agents.map {
               Choice(it.label, null, it.kind == agent?.kind, it.kind) {

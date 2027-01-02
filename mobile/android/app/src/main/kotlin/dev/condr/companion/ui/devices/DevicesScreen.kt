@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -73,14 +74,17 @@ import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.connected
 import dev.condr.companion.model.name
+import dev.condr.companion.model.paused
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.agents.AgentAvatar
+import dev.condr.companion.ui.chat.group.atWorkText
 import dev.condr.companion.ui.theme.Bars
 import dev.condr.companion.ui.theme.Fallen
 import dev.condr.companion.ui.theme.agentStatusLine
 import dev.condr.companion.ui.theme.agentSummary
 import dev.condr.companion.ui.theme.fitBars
 import uniffi.condr_mobile.AgentStatus
+import uniffi.condr_mobile.AgentView
 import uniffi.condr_mobile.DeviceStatus
 import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.PaneView
@@ -507,6 +511,17 @@ private fun Gone(title: String, description: String, actions: @Composable () -> 
   }
 }
 
+/** An Agent's state in words; of a group chat also who works, or that it is paused (ADR 0120). */
+@Composable
+private fun statusLine(pane: PaneView, agent: AgentView): AnnotatedString =
+  if (pane.atWork.isNotEmpty()) AnnotatedString(atWorkText(pane.atWork))
+  else
+    agentStatusLine(
+      agent.label,
+      agent.status,
+      if (pane.paused) stringResource(R.string.group_paused) else agent.detail,
+    )
+
 /** A terminal, which a tap opens and a long press can close. */
 @Composable
 private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
@@ -517,7 +532,7 @@ private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
   val agent = pane.agent
   Box {
     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-      ClosePaneItem(pane.chat) {
+      ClosePaneItem(pane) {
         menu = false
         if (pane.runsAgent) closing = true else session.closeTerminal(ref)
       }
@@ -527,9 +542,9 @@ private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
       supportingContent = {
         Text(
           when {
-            agent != null -> agentStatusLine(agent.label, agent.status, agent.detail)
-            pane.exited -> androidx.compose.ui.text.AnnotatedString(stringResource(R.string.exited))
-            else -> androidx.compose.ui.text.AnnotatedString("Shell")
+            agent != null -> statusLine(pane, agent)
+            pane.exited -> AnnotatedString(stringResource(R.string.exited))
+            else -> AnnotatedString("Shell")
           },
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -541,6 +556,7 @@ private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
           status = agent?.status ?: AgentStatus.UNKNOWN,
           side = 36.dp,
           shell = agent == null,
+          group = pane.group,
         )
       },
       trailingContent = {

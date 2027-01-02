@@ -582,7 +582,7 @@ fn a_request_waits_until_its_answer_and_then_is_a_step() {
 
 #[test]
 fn a_newer_servers_update_is_asked_for_again_whole_once() {
-    let room = Room::new(PaneId::from_u64(1));
+    let room = Room::<Content>::new(PaneId::from_u64(1), true);
     let unreadable = || Err(Failure::new(kind::UNDECODABLE, "newer"));
     let conversation = || ChatUpdate {
         position: ChatPosition {
@@ -591,14 +591,14 @@ fn a_newer_servers_update_is_asked_for_again_whole_once() {
         },
         ..whole(Vec::new(), None, vec![user(0, "ask", None, "Go")])
     };
-    room.lock().watch = Some(2);
+    room.lock().feed().watch = Some(2);
     assert_eq!(room.receive(2, Ok(conversation())), Received::Applied);
     assert!(room.lock().model.position().is_some());
     // One of a watch given up says nothing.
     assert_eq!(room.receive(1, unreadable()), Received::Stale);
     assert_eq!(room.receive(2, unreadable()), Received::Reopen);
     assert_eq!(room.lock().model.position(), None);
-    room.lock().watch = Some(3);
+    room.lock().feed().watch = Some(3);
     assert_eq!(room.receive(3, Ok(conversation())), Received::Applied);
     assert!(room.lock().model.position().is_some());
     assert_eq!(room.receive(3, unreadable()), Received::Ended);

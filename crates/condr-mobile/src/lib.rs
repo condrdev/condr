@@ -11,6 +11,7 @@ mod input;
 mod views;
 
 pub use companion::chats::*;
+pub use companion::groups::*;
 pub use companion::{
     AgentChoice, Companion, Folder, FolderListing, NewWorkspace, WorktreeOptions, WorktreeRemoval,
 };

@@ -231,7 +231,8 @@ struct Score: View {
                             .lineLimit(1)
                         HStack(spacing: 5) {
                             StatusGlyph(status: agent.status, size: 6)
-                            Text("\(agent.status.title) · \(device.label)")
+                            let how = pane.paused ? .groupPaused : agent.status.title
+                            Text("\(how) · \(device.label)")
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)

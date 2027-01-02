@@ -1,18 +1,20 @@
 //! A Device that answers as the test says: the real protocol over the real transport, and
-//! nothing behind it. One Workspace holds a Chat and a terminal.
+//! nothing behind it. One Workspace holds a Chat, or a group chat, and a terminal.
 
 use condr_client::{
     Authority, DeviceKey, NoiseStream, PublicKey, RemoteStream, Secret, Stream, StreamConnection,
 };
 use condr_core::protocol::{
     BootstrapBatch, BootstrapHeader, BootstrapRecord, ChatCall, ClientHandshake, ClientMessage,
-    LayoutCall, PaneAgentSnapshot, ReplySink, Request, RuntimeEpoch, ServerId, ServerMessage,
-    ServerSettings, SessionEvent, SessionId, StreamTarget, Welcome, Written,
-    encode_bootstrap_record, read_message, write_message,
+    GroupCall, LayoutCall, PaneAgentSnapshot, ReplySink, Request, RuntimeEpoch, ServerId,
+    ServerMessage, ServerSettings, SessionEvent, SessionId, StreamTarget, TeamCall, Welcome,
+    Written, encode_bootstrap_record, read_message, write_message,
 };
 use condr_core::{
-    AgentKind, AgentSnapshot, AgentState, ChatContent, PaneContent, PaneId, Session, WorkspaceId,
+    AgentKind, AgentSnapshot, AgentState, ChatContent, GroupContent, PaneContent, PaneId, Session,
+    WorkspaceId,
 };
+use condr_mobile::{Companion, Listener, SavedDevice, generate_seed};
 use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, mpsc};
@@ -23,6 +25,40 @@ const SESSION: SessionId = SessionId(1);
 /// How long a test waits for what is to come, and for what is not to.
 pub const PATIENCE: Duration = Duration::from_secs(20);
 pub const QUIET: Duration = Duration::from_millis(300);
+
+/// Wakes the app as a phone's main thread is.
+struct Wake(Mutex<mpsc::Sender<()>>);
+
+impl Listener for Wake {
+    fn changed(&self) {
+        let _ = self.0.lock().unwrap().send(());
+    }
+}
+
+/// A phone paired with `device` that connects to it, and what wakes its app.
+pub fn phone(device: &Device) -> (Arc<Companion>, mpsc::Receiver<()>) {
+    let (wakes, changed) = mpsc::channel();
+    let saved = SavedDevice {
+        address: device.address.clone(),
+        label: "desk".into(),
+    };
+    let wake = Arc::new(Wake(Mutex::new(wakes)));
+    let companion = Companion::new(generate_seed().unwrap(), "phone".into(), vec![saved], wake);
+    let companion = companion.unwrap();
+    companion.resume();
+    (companion, changed)
+}
+
+/// What the app waits for off its main thread.
+pub fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
+    let (done, result) = mpsc::channel();
+    std::thread::spawn(move || done.send(work()));
+    result
+}
+
+pub fn result<T>(waiting: &mpsc::Receiver<T>) -> T {
+    waiting.recv_timeout(PATIENCE).expect("no answer came")
+}
 
 /// Knows the one phone.
 struct Paired(DeviceKey);
@@ -52,7 +88,10 @@ impl Authority for Paired {
 pub struct Device {
     pub address: String,
     pub workspace: WorkspaceId,
+    /// The Chat's Pane, or the group chat's.
     pub chat: PaneId,
+    /// The Panes of a group chat's Members, `lead` first and then `dev`.
+    pub members: Vec<PaneId>,
     pub terminal: PaneId,
     connections: mpsc::Receiver<Connection>,
     pub streams: mpsc::Receiver<(Stream, StreamTarget)>,
@@ -70,6 +109,8 @@ pub struct Connection {
 /// What the phone said, but for what every connection does.
 pub enum Said {
     Chat(Box<ChatCall>),
+    Group(Box<GroupCall>),
+    Team(Box<TeamCall>),
     Layout(Box<LayoutCall>),
     Looking(Option<PaneId>),
     Cancel(u64),
@@ -93,14 +134,18 @@ impl ReplySink for Writer {
 
 impl Device {
     pub fn with_chats() -> Self {
-        Self::start(true)
+        Self::start(true, false)
     }
 
     pub fn without_chats() -> Self {
-        Self::start(false)
+        Self::start(false, false)
     }
 
-    fn start(chats: bool) -> Self {
+    pub fn with_group() -> Self {
+        Self::start(true, true)
+    }
+
+    fn start(chats: bool, group: bool) -> Self {
         let mut session = Session::new();
         let root = if cfg!(windows) { r"C:\code" } else { "/code" };
         let workspace = session.create_workspace(root.into()).unwrap();
@@ -113,7 +158,17 @@ impl Device {
             title: Some("Fix the build".into()),
             ..ChatContent::new(AgentKind::Codex, root.into())
         };
-        assert!(session.set_pane_content(chat, PaneContent::Chat(content)));
+        let content = if group {
+            let member = |name: &str| (name.into(), name.into(), name == "lead", content.clone());
+            let members = ["lead", "dev"].iter().map(|name| member(name)).collect();
+            PaneContent::Group(GroupContent::new("pair".into(), members).unwrap())
+        } else {
+            PaneContent::Chat(content)
+        };
+        assert!(session.set_pane_content(chat, content));
+        let content = session.pane(chat).unwrap().group();
+        let members = content.into_iter().flat_map(|group| &group.members);
+        let members = members.map(|member| member.pane()).collect();
         let agent = |pane_id, kind, state| {
             BootstrapRecord::Agent(PaneAgentSnapshot {
                 pane_id,
@@ -168,9 +223,11 @@ impl Device {
                 };
                 let mut welcome = Welcome::new(SERVER, SESSION, None, "desk".into());
                 if !chats {
-                    welcome
-                        .methods
-                        .retain(|method| !method.contains("ChatService"));
+                    welcome.methods.retain(|method| {
+                        !["ChatService", "GroupService"]
+                            .iter()
+                            .any(|s| method.contains(s))
+                    });
                 }
                 write_message(&mut stream, &welcome).unwrap();
                 match handshake {
@@ -199,6 +256,7 @@ impl Device {
             address,
             workspace,
             chat,
+            members,
             terminal,
             connections,
             streams,
@@ -243,6 +301,12 @@ impl Connection {
                             Request::Chat(request) => {
                                 Said::Chat(Box::new(request.into_call(call.responder)))
                             }
+                            Request::Group(request) => {
+                                Said::Group(Box::new(request.into_call(call.responder)))
+                            }
+                            Request::Team(request) => {
+                                Said::Team(Box::new(request.into_call(call.responder)))
+                            }
                             Request::Layout(request) => {
                                 Said::Layout(Box::new(request.into_call(call.responder)))
                             }
@@ -280,6 +344,15 @@ impl Connection {
     pub fn call(&self) -> ChatCall {
         loop {
             if let Said::Chat(call) = self.next() {
+                return *call;
+            }
+        }
+    }
+
+    /// The next Call about a group chat, past the same.
+    pub fn group_call(&self) -> GroupCall {
+        loop {
+            if let Said::Group(call) = self.next() {
                 return *call;
             }
         }

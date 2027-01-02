@@ -1,10 +1,13 @@
 package dev.condr.companion.ui.chat
 
+import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.condr.companion.R
@@ -118,18 +121,40 @@ fun sizeText(bytes: ULong): String =
   else "%.1f MiB".format(bytes.toDouble() / (1024 * 1024))
 
 @Composable
-fun senderName(sender: ChatSender): String =
-  sender.name
-    ?: stringResource(
-      when (sender.kind) {
-        ChatSenderKind.USER ->
-          if (sender.origin == ChatOrigin.CLI) R.string.sender_cli else R.string.sender_user
-        ChatSenderKind.AGENT -> R.string.sender_agent
-        ChatSenderKind.TEAM_MEMBER -> R.string.sender_member
-        ChatSenderKind.CONDR -> R.string.sender_condr
-        ChatSenderKind.UNKNOWN -> R.string.sender_unknown
-      },
-    )
+fun senderName(sender: ChatSender): String {
+  val name = sender.name
+  return when {
+    // What the group chat gives one of its Members, by who said it there (ADR 0120).
+    sender.kind == ChatSenderKind.GROUP ->
+      if (name == null) stringResource(R.string.message_from_you)
+      else stringResource(R.string.message_from, name)
+    name != null -> name
+    else ->
+      stringResource(
+        when (sender.kind) {
+          ChatSenderKind.USER ->
+            if (sender.origin == ChatOrigin.CLI) R.string.sender_cli else R.string.sender_user
+          ChatSenderKind.AGENT -> R.string.sender_agent
+          ChatSenderKind.TEAM_MEMBER -> R.string.sender_member
+          ChatSenderKind.CONDR -> R.string.sender_condr
+          ChatSenderKind.GROUP,
+          ChatSenderKind.UNKNOWN -> R.string.sender_unknown
+        },
+      )
+  }
+}
+
+/** `14:32`, with its day where that is not today. */
+@Composable
+fun timeText(at: ULong): String {
+  val context = LocalContext.current
+  return remember(at, context) {
+    val time = at.toLong()
+    val day = if (DateUtils.isToday(time)) 0 else DateUtils.FORMAT_SHOW_DATE
+    val style = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH or day
+    DateUtils.formatDateTime(context, time, style)
+  }
+}
 
 /** What happened to the conversation, and who did it when that was not the user in an app. */
 @Composable

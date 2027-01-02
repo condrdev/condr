@@ -4,9 +4,9 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The message being written in a Chat: its text, what goes with it, and what `/` and `@`
-/// list. A Chat has one as long as the app runs, since what was sent or chosen may come back
-/// after its page was left.
+/// The message being written in a Chat or a group chat: its text, what goes with it, and what
+/// `/` and `@` list. Each has one as long as the app runs, since what was sent or chosen may
+/// come back after its page was left.
 @Observable
 @MainActor
 final class ChatWriter {
@@ -32,8 +32,17 @@ final class ChatWriter {
     struct Sending: Identifiable {
         let id = UUID()
         let parts: [ChatPart]
+        /// In a group chat (ADR 0120), what it answers.
+        var reply: Reply?
         /// It takes long enough to be said.
         fileprivate(set) var late = false
+    }
+
+    /// A message of a group chat that is answered, and what its strip says of it.
+    struct Reply: Equatable {
+        let row: UInt64
+        let author: String
+        let words: String
     }
 
     /// A message of the conversation that is written anew, to be sent in its own place.
@@ -56,6 +65,7 @@ final class ChatWriter {
     /// The Agent goes back once what is edited is sent, past all that it asks.
     var goesBack: Bool { editing != nil || replacing }
     var selection: TextSelection?
+    var reply: Reply?
     private(set) var sending: [Sending] = []
     /// By the place they have in the draft.
     private(set) var uploads: [UUID: Upload] = [:]
@@ -63,8 +73,10 @@ final class ChatWriter {
     private(set) var files: [ChatFile] = []
     private(set) var completion: ChatCompletion?
 
-    /// The Chat as it is open now; none while its page is not there.
-    @ObservationIgnored weak var room: ChatRoom?
+    /// The conversation as it is open now; none while its page is not there.
+    @ObservationIgnored weak var room: Room?
+    /// Where that is a Chat, which alone can have a message edited or suggest one.
+    private var chat: ChatRoom? { room as? ChatRoom }
     @ObservationIgnored private let ref: PaneRef
     /// None once the Chat is gone, with what was written to it.
     @ObservationIgnored private var drafts: ChatDrafts?
@@ -94,7 +106,7 @@ final class ChatWriter {
 
     /// An image the present model cannot see is not sent past it.
     var imagesRefused: Bool {
-        room?.now?.takesImages == false && draft.attached.contains(where: \.isImage)
+        room?.takesImages == false && draft.attached.contains(where: \.isImage)
     }
 
     var isReady: Bool {
@@ -107,7 +119,7 @@ final class ChatWriter {
     func opensMenu() -> Bool {
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let opens = room?.commands.contains { $0.opensMenu && "/" + $0.name == text }
-        guard opens == true, draft.attached.isEmpty, room?.offer?.models.isEmpty == false
+        guard opens == true, draft.attached.isEmpty, chat?.offer?.models.isEmpty == false
         else { return false }
         draft.text = ""
         completion = nil
@@ -119,21 +131,23 @@ final class ChatWriter {
         // After an edited message the field has what was put aside, not meant for a second tap.
         guard !justSent else { return }
         if editing != nil { return sendEdited() }
-        let message = Sending(parts: draft.parts)
+        let message = Sending(parts: draft.parts, reply: reply)
         guard let room, !message.parts.isEmpty else { return }
         sentAt = .now
         sending.append(message)
         draft = ChatDraft()
+        reply = nil
         completion = nil
         room.toEnd()
         Task {
             do {
-                _ = try await room.ask { try $0.send(parts: message.parts, steer: steer) }
+                try await room.send(message, steer: steer)
                 sending.removeAll { $0.id == message.id }
                 keep()
             } catch {
                 sending.removeAll { $0.id == message.id }
                 giveBack(message.parts)
+                reply = reply ?? message.reply
                 alerts.report(error.words)
             }
         }
@@ -148,7 +162,7 @@ final class ChatWriter {
     /// that lands on it.
     func interrupt() {
         if justSent { return }
-        room?.act { try $0.interrupt() }
+        chat?.act { try $0.interrupt() }
     }
 
     private var justSent: Bool {
@@ -166,12 +180,14 @@ final class ChatWriter {
 
     /// A queued message goes back into the field, before what is there; one that was to take
     /// another's place is edited again.
-    func takeBack(_ message: ChatQueued) {
+    func takeBack(_ message: String, edits: String? = nil) {
         guard let room else { return }
         Task {
             do {
-                let parts = try await room.ask { try $0.takeBack(message: message.id) }
-                if let row = message.edits { edit(row, parts) } else { giveBack(parts) }
+                let taken = try await room.takeBack(message)
+                if let edits { return edit(edits, taken.parts) }
+                giveBack(taken.parts)
+                reply = reply ?? taken.reply
             } catch {
                 // It was delivered first, and shows in the conversation.
                 if case .MessageGone? = error as? MobileError { return }
@@ -183,7 +199,7 @@ final class ChatWriter {
     /// What the CLI expects next (ADR 0119), while nothing is written or on its way.
     var suggestion: [ChatPart]? {
         guard draft.text.isEmpty, draft.attached.isEmpty, sending.isEmpty, !goesBack,
-            let next = room?.now?.suggestion, !next.isEmpty
+            let next = chat?.now?.suggestion, !next.isEmpty
         else { return nil }
         return next
     }
@@ -213,8 +229,8 @@ final class ChatWriter {
 
     /// What came after the edited message may have changed.
     func lookAgain() {
-        guard let edit = editing, let room else { return }
-        let stay = room.chat.filesStay(row: edit.row)
+        guard let edit = editing, let chat else { return }
+        let stay = chat.chat.filesStay(row: edit.row)
         if stay != edit.filesStay { editing?.filesStay = stay }
     }
 
@@ -222,15 +238,15 @@ final class ChatWriter {
     /// once. `endOthers` once the person has seen what that ends.
     func sendEdited(endOthers: Bool = false) {
         let parts = draft.parts
-        guard let room, let row = editing?.row, !parts.isEmpty else { return }
+        guard let chat, let row = editing?.row, !parts.isEmpty else { return }
         sentAt = .now
         replacing = true
         stopEditing()
-        room.toEnd()
+        chat.toEnd()
         Task {
             defer { replacing = false }
             do {
-                _ = try await room.ask {
+                _ = try await chat.ask {
                     try $0.sendEdited(row: row, parts: parts, endOthers: endOthers)
                 }
             } catch {
@@ -350,7 +366,7 @@ final class ChatWriter {
     }
 
     private func put(_ id: UUID, _ source: Upload.Source) async throws -> ChatPart {
-        func room() throws -> ChatRoom {
+        func room() throws -> Room {
             guard let room = self.room else { throw MobileError.Connection(message: "") }
             return room
         }
@@ -379,20 +395,20 @@ final class ChatWriter {
             if case .image(let sent) = part, let image { self.room?.keep(image, as: sent.id) }
             return part
         case .file(let file):
-            return try await room().move { chat in
+            return try await room().move { source in
                 let opened = file.startAccessingSecurityScopedResource()
                 defer { if opened { file.stopAccessingSecurityScopedResource() } }
-                return try chat.uploadFile(path: file.path(percentEncoded: false))
+                return try source.uploadFile(path: file.path(percentEncoded: false))
             }
         case .text(let text):
-            return try await room().move { chat in
+            return try await room().move { source in
                 let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
                 try FileManager.default.createDirectory(
                     at: folder, withIntermediateDirectories: true)
                 defer { try? FileManager.default.removeItem(at: folder) }
                 let file = folder.appending(path: "pasted.txt")
                 try Data(text.utf8).write(to: file)
-                return try chat.uploadFile(path: file.path(percentEncoded: false))
+                return try source.uploadFile(path: file.path(percentEncoded: false))
             }
         }
     }
@@ -431,7 +447,7 @@ final class ChatWriter {
         search = Task {
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
-            let found = try? await room?.ask { try $0.searchFiles(query: next.query) }
+            let found = try? await room?.reach { try $0.searchFiles(query: next.query) }
             guard !Task.isCancelled, let found else { return }
             files = found
         }
@@ -477,18 +493,57 @@ final class ChatWriter {
     }
 
     func choose(_ file: ChatFile) {
-        guard let range = completion?.range, range.upperBound <= draft.text.endIndex else { return }
-        let before = draft.text[..<range.lowerBound] + "@" + file.path + " "
-        let after = draft.text[range.upperBound...].drop { $0 == " " }
-        let end = before.count
-        draft = ChatDraft(
-            text: before + after,
+        name(
+            file.path,
             named: draft.named.filter { $0.path != file.path }
-                + [ChatDraft.Named(path: file.path, folder: file.folder)],
-            attached: draft.attached)
+                + [ChatDraft.Named(path: file.path, folder: file.folder)])
+    }
+
+    /// A Member is named by its text alone, as where it is typed.
+    func choose(_ person: Person) { name(person.name, named: draft.named) }
+
+    /// Puts `@name` where it is being typed.
+    private func name(_ name: String, named: [ChatDraft.Named]) {
+        guard let range = completion?.range, range.upperBound <= draft.text.endIndex else { return }
+        let before = draft.text[..<range.lowerBound] + "@" + name + " "
+        let after = draft.text[range.upperBound...].drop { $0 == " " }
+        write(before, after, named: named)
+    }
+
+    /// Has the message begin with `@name`, in place of those it begins with.
+    func address(_ person: Person, among people: [Person]) {
+        // The longest first, since one name may begin another.
+        let names = (people.map(\.name) + everyone).sorted { $0.count > $1.count }
+        var rest = draft.text[...].drop(while: \.isWhitespace)
+        while rest.first == "@" {
+            let word = rest.dropFirst()
+            guard
+                let name = names.first(where: { name in
+                    word.range(of: name, options: [.caseInsensitive, .anchored]).map {
+                        word[$0.upperBound...].first?.isInName != true
+                    } == true
+                })
+            else { break }
+            rest = word.dropFirst(name.count).drop(while: \.isWhitespace)
+        }
+        write("@" + person.name + " ", rest, named: draft.named)
+    }
+
+    private func write(_ before: String, _ after: Substring, named: [ChatDraft.Named]) {
+        draft = ChatDraft(text: before + after, named: named, attached: draft.attached)
         completion = nil
         selection = TextSelection(
-            insertionPoint: draft.text.index(draft.text.startIndex, offsetBy: end))
+            insertionPoint: draft.text.index(draft.text.startIndex, offsetBy: before.count))
+    }
+}
+
+/// What names all Members at once, in every language.
+nonisolated let everyone = ["all", "所有人", "全員"]
+
+nonisolated extension Character {
+    /// Goes on with a Member's name.
+    fileprivate var isInName: Bool {
+        isASCII && (isLetter || isNumber || self == "-" || self == "_")
     }
 }
 

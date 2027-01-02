@@ -4,31 +4,15 @@
 use super::markdown::{self, Markdown};
 use super::rows::{self, Row, RowContent};
 use super::views::*;
+use super::*;
+use crate::companion::rooms::{Feed, Followed, Received};
 use condr_client::chat::{self, ChatModel, steps_images};
-use condr_core::PaneId;
-use condr_core::chat::{
-    ChatUpdate, Entry, EntryChange, EntryContent, EntryId, EntryStatus, FAST_SPEED, QueuedMessage,
-    RequestContent,
-};
-use condr_core::protocol::Failure;
-use std::collections::{HashMap, HashSet};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-
-/// What one open Chat has; taken after the Companion's state, never before.
-pub(in crate::companion) struct Room {
-    pub(super) pane: PaneId,
-    content: Mutex<Content>,
-    /// It caught up, ended or was left.
-    settled: Condvar,
-}
+use condr_core::chat::{EntryChange, EntryStatus, RequestContent};
 
 #[derive(Default)]
-pub(super) struct Content {
+pub(in crate::companion) struct Content {
     pub(super) model: ChatModel,
-    /// The Call its updates answer, while the connection is up.
-    pub(super) watch: Option<u64>,
-    pub(super) ended: Option<ChatEnded>,
-    left: bool,
+    feed: Feed,
     /// A message sent from here in another's place, until the Server says what came of it.
     edited: Option<QueuedMessage>,
     /// The Agent is to go back to before a message, and lets go of what it asks.
@@ -60,83 +44,36 @@ struct Told {
     queue: Option<ChatQueue>,
 }
 
-/// What an update of a watch asks of the connection.
-#[derive(Debug, Eq, PartialEq)]
-pub(super) enum Received {
-    /// Of a watch given up before.
-    Stale,
-    Applied,
-    /// It could not be taken in: the watch is to be opened again.
-    Reopen,
-    Ended,
-}
+impl Followed for Content {
+    type Update = ChatUpdate;
 
-impl Room {
-    pub(super) fn new(pane: PaneId) -> Self {
-        Self {
-            pane,
-            content: Mutex::default(),
-            settled: Condvar::new(),
-        }
+    fn rooms(device: &mut Device) -> &mut Vec<Arc<Room<Self>>> {
+        &mut device.chats
     }
 
-    pub(super) fn lock(&self) -> MutexGuard<'_, Content> {
-        self.content.lock().unwrap_or_else(PoisonError::into_inner)
+    fn is_offered(device: &Device) -> bool {
+        device.takes_chats
     }
 
-    pub(super) fn receive(&self, watch: u64, outcome: Result<ChatUpdate, Failure>) -> Received {
-        let mut content = self.lock();
-        if content.watch != Some(watch) {
-            return Received::Stale;
-        }
-        let received = content.receive(outcome);
-        self.settled.notify_all();
-        received
+    fn watch(&self, pane: PaneId) -> Request {
+        let position = self.model.position();
+        Ask::WatchChat(ChatWatch { pane, position }).into()
     }
 
-    /// The Server does not show the Chat, or no longer.
-    pub(super) fn end(&self, reason: ChatEnded) {
-        self.lock().end(reason);
-        self.settled.notify_all();
+    fn change(address: String, pane: u64) -> Change {
+        Change::Chat { address, pane }
     }
 
-    pub(super) fn leave(&self) {
-        self.lock().left = true;
-        self.settled.notify_all();
+    fn feed(&mut self) -> &mut Feed {
+        &mut self.feed
     }
 
-    /// The connection is gone; what the phone has stays on screen.
-    pub(in crate::companion) fn disconnected(&self) {
-        let mut content = self.lock();
-        content.watch = None;
-        content.model.disconnected();
+    fn caught_up(&self) -> bool {
+        self.model.caught_up()
     }
 
-    /// Waits until the phone has what it missed; false when the Chat was left or ended.
-    pub(super) fn wait_caught_up(&self) -> bool {
-        let content = self
-            .settled
-            .wait_while(self.lock(), |content| {
-                !(content.left || content.ended.is_some() || content.model.caught_up())
-            })
-            .unwrap_or_else(PoisonError::into_inner);
-        !content.left && content.ended.is_none()
-    }
-}
-
-impl Content {
-    fn end(&mut self, reason: ChatEnded) {
-        self.watch = None;
-        self.ended = Some(reason);
+    fn disconnected(&mut self) {
         self.model.disconnected();
-    }
-
-    /// The whole of a Request that came cut, if it still waits.
-    pub(super) fn put_whole(&mut self, request: EntryId, content: RequestContent) {
-        if self.model.state().requests.contains(&request) {
-            self.whole.insert(request, content);
-            self.changed.requests = true;
-        }
     }
 
     fn receive(&mut self, outcome: Result<ChatUpdate, Failure>) -> Received {
@@ -196,11 +133,21 @@ impl Content {
         }
         self.changed.requests |= requests != self.model.state().requests;
         self.changed.offer |= changes.offer;
-        self.ended = None;
+        self.feed.ended = None;
         if regroup {
             self.regroup();
         }
         Received::Applied
+    }
+}
+
+impl Content {
+    /// The whole of a Request that came cut, if it still waits.
+    pub(super) fn put_whole(&mut self, request: EntryId, content: RequestContent) {
+        if self.model.state().requests.contains(&request) {
+            self.whole.insert(request, content);
+            self.changed.requests = true;
+        }
     }
 
     /// Shows a message in another's place while it is on its way there, or no longer.
@@ -324,8 +271,8 @@ impl Content {
         let offer = self.model.offer();
         let held = self.model.is_held();
         ChatNow {
-            updating: self.ended.is_none() && !self.model.caught_up(),
-            ended: self.ended.clone(),
+            updating: self.feed.ended.is_none() && !self.model.caught_up(),
+            ended: self.feed.ended.clone(),
             empty: state.empty,
             earlier: rows::earlier(&self.model),
             phase: (&state.phase).into(),

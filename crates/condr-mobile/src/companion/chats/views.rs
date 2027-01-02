@@ -3,6 +3,7 @@
 
 use super::markdown::ChatBlock;
 use condr_core::chat::{self, Entry, EntryContent, OptionMeaning, RequestKind, RequestState};
+use condr_core::group::said_parts;
 use condr_core::protocol::RelativePathBuf;
 use condr_core::{DiffLineKind, GitChangeStatus};
 
@@ -206,6 +207,11 @@ pub enum ChatPart {
     Image {
         image: ChatImage,
     },
+    /// A Member a group chat's message names, which is shown so and sent as its text (ADR
+    /// 0120).
+    Mention {
+        text: String,
+    },
 }
 
 /// An image, which [`super::Chat::image`] fetches by its id.
@@ -230,6 +236,8 @@ pub enum ChatSenderKind {
     Agent,
     TeamMember,
     Condr,
+    /// The group chat whose Member it is gave it, for the one named or for the person.
+    Group,
     Unknown,
 }
 
@@ -626,6 +634,9 @@ pub struct ChatCommand {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ChatRequest {
     pub id: String,
+    /// When the Agent asked, in milliseconds since the Unix epoch.
+    #[uniffi(default = None)]
+    pub at: Option<u64>,
     pub content: ChatRequestContent,
     /// Whether the Agent stands still until it is answered.
     pub blocking: bool,
@@ -780,7 +791,7 @@ impl From<&chat::MessagePart> for ChatPart {
 impl From<ChatPart> for chat::MessagePart {
     fn from(part: ChatPart) -> Self {
         match part {
-            ChatPart::Text { text } => Self::Text(text),
+            ChatPart::Text { text } | ChatPart::Mention { text } => Self::Text(text),
             ChatPart::Reference { path, folder } => Self::Reference {
                 path: RelativePathBuf::from(path),
                 folder,
@@ -807,12 +818,12 @@ impl From<&chat::ChatImage> for ChatImage {
     }
 }
 
-pub(super) fn parts(parts: &[chat::MessagePart]) -> Vec<ChatPart> {
+pub(in crate::companion) fn parts(parts: &[chat::MessagePart]) -> Vec<ChatPart> {
     parts.iter().map(Into::into).collect()
 }
 
 /// The label a sender gets; the user in an app goes without one.
-pub(super) fn sender(sender: Option<&chat::Sender>) -> Option<ChatSender> {
+pub(in crate::companion) fn sender(sender: Option<&chat::Sender>) -> Option<ChatSender> {
     let sender = sender.filter(|sender| !sender.is_user_in_app())?;
     Some(ChatSender {
         kind: match sender.kind {
@@ -831,6 +842,15 @@ pub(super) fn sender(sender: Option<&chat::Sender>) -> Option<ChatSender> {
             chat::Origin::Unknown => ChatOrigin::Unknown,
         },
     })
+}
+
+/// What a group chat gave its Member, by who said it there.
+pub(super) fn said_by(from: &str) -> ChatSender {
+    ChatSender {
+        kind: ChatSenderKind::Group,
+        name: (from != "user").then(|| from.to_owned()),
+        origin: ChatOrigin::Server,
+    }
 }
 
 impl From<chat::MarkerKind> for ChatMarker {
@@ -977,12 +997,7 @@ fn answered(state: &RequestState) -> Option<ChatAnswered> {
     match state {
         RequestState::Waiting | RequestState::Unsupported => None,
         RequestState::Answered { outcome, by, text } => Some(ChatAnswered {
-            outcome: match outcome {
-                chat::RequestOutcome::Allowed => ChatAnswerOutcome::Allowed,
-                chat::RequestOutcome::AlwaysAllowed => ChatAnswerOutcome::AlwaysAllowed,
-                chat::RequestOutcome::Denied => ChatAnswerOutcome::Denied,
-                chat::RequestOutcome::Answered => ChatAnswerOutcome::Answered,
-            },
+            outcome: (*outcome).into(),
             by: sender(by.as_ref()),
             text: text.clone(),
         }),
@@ -1012,6 +1027,7 @@ pub(super) fn todo(items: &[chat::TodoItem]) -> Vec<ChatTodo> {
 pub(super) fn request(entry: &Entry, content: &chat::RequestContent, whole: bool) -> ChatRequest {
     ChatRequest {
         id: entry.id.to_string(),
+        at: entry.at,
         content: match &content.kind {
             RequestKind::Permission {
                 category,
@@ -1151,7 +1167,7 @@ impl From<&chat::QueuedMessage> for ChatQueued {
     fn from(message: &chat::QueuedMessage) -> Self {
         Self {
             id: message.id.to_string(),
-            parts: parts(&message.parts),
+            parts: parts(&said_parts(&message.parts)),
             cut: message.cut,
             sender: sender(Some(&message.sender)),
             command: message.command,

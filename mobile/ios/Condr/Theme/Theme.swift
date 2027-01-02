@@ -222,7 +222,7 @@ struct Fallen: View {
 /// state alone, so Claude's terracotta would read as Working (the desktop keeps it). A shell
 /// gets the terminal symbol.
 struct AgentMark: View {
-    /// The Agent's kind id; none for a shell.
+    /// The Agent's kind id, or a group chat's; none for a shell.
     let kind: String?
 
     var body: some View {
@@ -232,11 +232,12 @@ struct AgentMark: View {
                 .scaledToFit()
                 .foregroundStyle(Color.primary)
         } else {
-            Image(systemName: "terminal")
+            let group = kind == AgentMarks.group
+            Image(systemName: group ? "person.2" : "terminal")
                 .resizable()
                 .scaledToFit()
                 .fontWeight(.medium)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(group ? .primary : .secondary)
         }
     }
 }
@@ -275,6 +276,8 @@ struct PaneTitle: View {
     let device: DeviceView
     /// The phone does not have all there is.
     var updating = false
+    /// The group chat a Member is of, which has its state.
+    var group: String?
 
     var body: some View {
         HStack(spacing: 9) {
@@ -285,6 +288,10 @@ struct PaneTitle: View {
                     if updating {
                         ProgressView().controlSize(.mini)
                         Text("Updating…")
+                    } else if let group {
+                        Text(
+                            verbatim: [agent?.label, group].compactMap(\.self)
+                                .joined(separator: " · "))
                     } else {
                         if let agent {
                             StatusGlyph(status: agent.status, size: 6, ripple: true)

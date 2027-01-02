@@ -4,7 +4,8 @@ import XCTest
 /// 0115, "Tests"), with a Workspace named "app":
 /// `TEST_RUNNER_CONDR_CHAT_CODE=<condr server invite's code>
 /// TEST_RUNNER_CONDR_ADDRESS=127.0.0.1:<port> xcodebuild test`. The simulator needs a photo
-/// (`simctl addmedia`) and a file `notes.txt` on its "On My iPhone". Skipped without a code.
+/// (`simctl addmedia`) and a file `notes.txt` on its "On My iPhone", the Server for a group chat
+/// (ADR 0120) a Team whose Members are `lead` and `test`. Skipped without a code.
 final class LiveChatUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -291,5 +292,54 @@ final class LiveChatUITests: XCTestCase {
         change(to: "Terminal", in: app)
         XCTAssertTrue(element("draft", in: app).waitForExistence(timeout: 30))
         shot("in-terminal")
+    }
+
+    /// Answers what a Member asks, which the keyboard has wait on a bar.
+    @MainActor private func answer(_ id: String, in app: XCUIApplication) {
+        let bar = element("requestBar", in: app)
+        if bar.waitForExistence(timeout: 20) { bar.tap() }
+        shot(id)
+        // It takes no tap as it comes.
+        Thread.sleep(forTimeInterval: 1)
+        tap(app.buttons[id], 20)
+    }
+
+    @MainActor func testAGroupChat() throws {
+        let app = try paired()
+        openMenu(app, "New Group Chat")
+        shot("teams")
+        tap(app.buttons["team"].firstMatch)
+        XCTAssertTrue(app.buttons["crew-lead"].waitForExistence(timeout: 20))
+        shot("group")
+        say("hello", in: app)
+        // Asked once in a folder.
+        if element("requestBar", in: app).waitForExistence(timeout: 10) {
+            answer("trust", in: app)
+        }
+        XCTAssertTrue(app.buttons["speaker"].waitForExistence(timeout: 30), "the Leader answers")
+        shot("answered")
+
+        say("@test scenario permission-allow", in: app)
+        answer("allow", in: app)
+        let allowed = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'You allowed test'")
+        ).firstMatch
+        XCTAssertTrue(allowed.waitForExistence(timeout: 20))
+        shot("allowed")
+
+        tap(element("groupTitle", in: app))
+        shot("members")
+        tap(app.buttons["member-test"])
+        XCTAssertTrue(
+            element(labelled: "From you · group chat", in: app).waitForExistence(timeout: 20))
+        shot("member")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(allowed.waitForExistence(timeout: 20), "back in the group")
+
+        tap(app.buttons["More"].firstMatch)
+        tap(app.buttons["Close Group Chat"].firstMatch)
+        shot("close")
+        tap(app.buttons["Close Group Chat"].firstMatch)
+        XCTAssertTrue(element("groupTitle", in: app).waitForNonExistence(timeout: 20))
     }
 }

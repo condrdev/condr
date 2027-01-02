@@ -9,8 +9,9 @@ use condr_client::chat::{
 use condr_core::GitDiffStat;
 use condr_core::chat::{
     ChatHistory, Editing, Entry, EntryContent, EntryId, QueuedMessage, RequestState, ToolCategory,
-    Turn, TurnOutcome as Outcome,
+    Turn, TurnOutcome as Outcome, UserMessage,
 };
+use condr_core::group::{Said, read_wake};
 
 /// How much of what a step works on is given, more than a phone's lines hold.
 const WORK_LENGTH: usize = 400;
@@ -97,6 +98,12 @@ fn group_rows(
             });
             continue;
         }
+        if let EntryContent::User(message) = &entry.content
+            && let Some(said) = read_wake(&message.parts)
+        {
+            rows.extend(said_rows(entry, message, said));
+            continue;
+        }
         let foot = group.turn.filter(|_| last == Some(&entry.id));
         rows.push(Row {
             id: row_of(&entry.id),
@@ -154,6 +161,28 @@ fn group_rows(
             goes_on,
         }),
     });
+}
+
+/// What a group chat gave its Member, as its own messages (ADR 0120).
+fn said_rows(entry: &Entry, message: &UserMessage, said: Vec<Said>) -> Vec<Row> {
+    let last = said.len() - 1;
+    let rows = said.into_iter().enumerate().map(|(at, said)| Row {
+        id: match at {
+            0 => row_of(&entry.id),
+            at => format!("said:{at}:{}", entry.id),
+        },
+        content: RowContent::Made(ChatRowContent::Message {
+            message: message.id.map(|id| id.to_string()),
+            parts: parts(&said.parts),
+            sender: Some(said_by(&said.from)),
+            at: entry.at,
+            steered: message.steered,
+            unconfirmed: message.unconfirmed && at == last,
+            sending: false,
+            editing: ChatEditing::No,
+        }),
+    });
+    rows.collect()
 }
 
 /// Whether its row is one of steps: a Request is what came of it once it was answered.

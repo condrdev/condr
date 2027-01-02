@@ -681,10 +681,11 @@ nonisolated extension ChatListMarker {
     }
 }
 
-/// A link's address when it is one of the web's, which the phone can open.
+/// A link's address when it is one of the web's, which the phone can open, or names a Member
+/// of a group chat.
 nonisolated func webLink(_ target: String) -> URL? {
     guard let url = URL(string: target), let scheme = url.scheme?.lowercased(),
-        ["http", "https", "mailto"].contains(scheme)
+        ["http", "https", "mailto", memberScheme].contains(scheme)
     else { return nil }
     return url
 }

@@ -80,6 +80,7 @@ import dev.condr.companion.ui.agents.AgentsScreen
 import dev.condr.companion.ui.chat.ChatFilePage
 import dev.condr.companion.ui.chat.ChatPage
 import dev.condr.companion.ui.chat.ChatTextPage
+import dev.condr.companion.ui.chat.group.GroupPage
 import dev.condr.companion.ui.devices.DeviceScreen
 import dev.condr.companion.ui.devices.DevicesScreen
 import dev.condr.companion.ui.devices.NewWorkspacePage
@@ -299,14 +300,21 @@ private fun DeviceStack(path: MutableList<DeviceRoute>, root: @Composable () -> 
   )
 }
 
-/** A Pane's Chat or its terminal, and the other once its conversation goes on there (ADR 0115). */
+/**
+ * A Pane's group chat (ADR 0120), its Chat or its terminal, and the other once its conversation
+ * goes on there (ADR 0115).
+ */
 @Composable
 private fun PanePage(ref: PaneRef) {
   val pane = LocalStores.current.session.pane(ref)
   // A Pane that closed stays what it was until its page is gone.
-  var chat by remember { mutableStateOf(pane?.chat == true) }
-  if (pane != null) chat = pane.chat
-  if (chat) ChatPage(ref) else TerminalTheme { TerminalPage(ref) }
+  var last by remember { mutableStateOf(pane) }
+  if (pane != null) last = pane
+  when {
+    last?.group == true -> GroupPage(ref)
+    last?.chat == true -> ChatPage(ref)
+    else -> TerminalTheme { TerminalPage(ref) }
+  }
 }
 
 /**

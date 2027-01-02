@@ -7,12 +7,14 @@ struct AgentSheet: View {
     let ref: PaneRef
     let room: ChatRoom
     let agent: AgentView
+    /// A Member's stays that of its Role.
+    var fixed = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        OpensOver {
             Form {
-                if room.now?.empty == true {
+                if room.now?.empty == true, !fixed {
                     Section {
                         LabeledContent("Agent") { AgentMenu(ref: ref, room: room, agent: agent) }
                     }
@@ -86,16 +88,7 @@ struct AgentSheet: View {
             .disabled(room.updating)
             .navigationTitle(agent.label)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                }
-            }
         }
-        .saysErrors()
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .inAppLanguage()
     }
 
     private var models: [ChatChoice] {
@@ -156,18 +149,6 @@ struct AgentSheet: View {
             }
         } else {
             picker
-        }
-    }
-}
-
-extension ChatRoom {
-    /// The one it runs with, as it is offered.
-    var model: ChatModelChoice? { offer?.models.first { $0.id == now?.model } }
-
-    /// What `/` lists: `/fast` only with a model that has it.
-    var commands: [ChatCommand] {
-        (offer?.commands ?? []).filter {
-            !($0.fromCondr && $0.name == "fast" && model?.fast == nil)
         }
     }
 }

@@ -14,17 +14,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import uniffi.condr_mobile.ChatFile
 import uniffi.condr_mobile.ChatPart
+import uniffi.condr_mobile.GroupReplied
 
 /**
- * What is being written to a Chat (ADR 0115), the same however often its page opens; every change
- * goes to `keep`.
+ * What is being written to a Chat (ADR 0115) or a group chat (ADR 0120), the same however often its
+ * page opens; every change goes to `keep`.
  */
 class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
-  /** Outlives the Chat's page, so that nothing on its way is lost with it. */
+  /** Outlives the page, so that nothing on its way is lost with it. */
   val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-  /** The Chat open for it. */
-  var page: OpenChat? = null
+  /** What is open for it. */
+  var page: OpenRoom? = null
 
   var typed by mutableStateOf(at(draft.text))
     private set
@@ -32,6 +33,9 @@ class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
   /** The message whose place this takes once it is sent; none for one that goes at the end. */
   var edit: Edit? by mutableStateOf(null)
     private set
+
+  /** The message of a group chat that this replies to (ADR 0120). */
+  var reply: GroupReplied? by mutableStateOf(null)
 
   /** Files and images that go before the text. */
   val attached = mutableStateListOf<Attachment>()
@@ -73,12 +77,27 @@ class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
 
   fun set(text: String) = type(at(text))
 
+  /** Writes an `@` where the cursor is, for what it names to be chosen. */
+  fun name() {
+    val at = typed.selection.end
+    val before = typed.text.take(at)
+    if (completing(before, at)?.sign == '@') return
+    val sign = if (before.isEmpty() || before.last().isWhitespace()) "@" else " @"
+    type(TextFieldValue(before + sign + typed.text.drop(at), TextRange(at + sign.length)))
+  }
+
   /** Puts `file` where the `@` that asked for it stands. */
   fun name(at: Completing, file: ChatFile) {
     val part =
       DraftPart(if (file.folder) DraftPart.Kind.FOLDER else DraftPart.Kind.REFERENCE, file.path)
     named = named.filter { it != part } + part
     replace(at.range, part.name + " ")
+  }
+
+  /** Names a Member there, whom a file or folder chosen before may be called like. */
+  fun name(at: Completing, member: String) {
+    named = named.filter { it.id != member }
+    replace(at.range, "@$member ")
   }
 
   /** Puts `text` in place of `range`, the cursor after it. */
@@ -130,8 +149,8 @@ class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
   }
 
   /** `parts` are on their way, and kept until they are there. */
-  fun sends(parts: List<ChatPart>, queues: Boolean): Outgoing =
-    Outgoing(parts, queues, moves).also {
+  fun sends(parts: List<ChatPart>, queues: Boolean, reply: GroupReplied? = null): Outgoing =
+    Outgoing(parts, queues, reply, moves).also {
       sending.add(it)
       keep()
     }
@@ -151,14 +170,15 @@ class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
   /** `message` did not go. */
   fun giveBack(message: Outgoing) {
     sending.remove(message)
-    giveBack(message.parts)
+    giveBack(message.parts, message.reply)
   }
 
   /**
    * A message that was not sent, or was taken back, before what is written: not the one that is
    * edited, with which it would be thrown away.
    */
-  fun giveBack(parts: List<ChatPart>) {
+  fun giveBack(parts: List<ChatPart>, reply: GroupReplied? = null) {
+    if (reply != null) this.reply = this.reply ?: reply
     val edit = edit
     if (edit == null) become(written.with(parts)) else edit.aside = edit.aside.with(parts)
     keep()
@@ -236,6 +256,7 @@ class Outgoing(
   val parts: List<ChatPart>,
   /** It joins the queue, not the conversation. */
   val queues: Boolean,
+  val reply: GroupReplied?,
   /** What the conversation had moved to as it went. */
   val moves: Int,
 ) {

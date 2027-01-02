@@ -474,6 +474,80 @@
     <string name="lost_phone_new">A new phone is a new device: pair it with an invite as you did this one.</string>
     <string name="version">Version</string>
 
+    <!-- Group chats (ADR 0120), worded as the desktop words them. -->
+    <string name="new_group_chat">New group chat</string>
+    <string name="close_group_chat">Close group chat</string>
+    <string name="group_not_loaded">This group chat can no longer be shown</string>
+    <string name="no_teams">No Teams</string>
+    <plurals name="team_members">
+        <item quantity="one">%1$d Member</item>
+        <item quantity="other">%1$d Members</item>
+    </plurals>
+    <string name="team_unfit">Not available with %1$s</string>
+    <string name="name_separator">", "</string>
+    <string name="you">You</string>
+    <string name="everyone">all</string>
+    <string name="message_from">From %1$s · group chat</string>
+    <string name="message_from_you">From you · group chat</string>
+    <string name="say_something">Say something</string>
+    <string name="goes_to">To %1$s</string>
+    <string name="goes_to_everyone">To all</string>
+    <string name="choose_recipient">Who this goes to</string>
+    <string name="reply">Reply</string>
+    <string name="reply_to">Reply to %1$s</string>
+    <string name="cancel_reply">Cancel reply</string>
+    <string name="not_delivered">Not delivered to %1$s</string>
+    <string name="waits_for">for %1$s</string>
+    <string name="member_joined">%1$s joined</string>
+    <string name="member_left">%1$s was removed</string>
+    <string name="member_silent">%1$s had nothing to say</string>
+    <string name="allowed_member">%1$s allowed %2$s: %3$s</string>
+    <string name="always_allowed_member">%1$s always allows %2$s: %3$s</string>
+    <string name="denied_member">%1$s denied %2$s: %3$s</string>
+    <string name="answered_member">%1$s answered %2$s: %3$s</string>
+    <string name="all_stopped_by">%1$s stopped every Member</string>
+    <string name="all_stopped">Every Member was stopped</string>
+    <string name="member_stopped_by">%1$s stopped %2$s</string>
+    <string name="member_stopped">%1$s was stopped</string>
+    <string name="member_blocked">Needs you</string>
+    <string name="member_failed">Failed</string>
+    <string name="member_thinking">Thinking</string>
+    <string name="member_writing">Writing</string>
+    <string name="member_working">Working</string>
+    <string name="member_reading">Reading %1$s</string>
+    <string name="member_editing">Editing %1$s</string>
+    <string name="member_running">Running %1$s</string>
+    <string name="member_searching">Searching %1$s</string>
+    <string name="member_fetching">Fetching %1$s</string>
+    <string name="member_delegating">Subagent: %1$s</string>
+    <plurals name="messages_waiting">
+        <item quantity="one">%1$d message waiting</item>
+        <item quantity="other">%1$d messages waiting</item>
+    </plurals>
+    <string name="at_work_more">%1$s and others (%2$d)</string>
+    <string name="group_idle">Idle</string>
+    <string name="members">Members</string>
+    <string name="leader" translatable="false">Leader</string>
+    <string name="add_member">Add Member</string>
+    <string name="members_full">At most %1$d Members</string>
+    <string name="remove_member">Remove from group chat</string>
+    <string name="remove_member_title">Remove %1$s?</string>
+    <string name="remove_member_text">What it is doing ends. Its conversation stays in %1$s.</string>
+    <string name="remove_member_now">Remove</string>
+    <string name="stop_all">Stop all</string>
+    <string name="paused_wakes">Paused: the Members woke each other %1$d times</string>
+    <string name="paused_restarted">Paused: the Server restarted</string>
+    <string name="paused_stopped">Queue paused</string>
+    <string name="group_paused">Paused</string>
+    <string name="request_before">Previous</string>
+    <string name="request_next">Next</string>
+    <string name="close_group_idle">What was said in the group is deleted and can’t be recovered. Each Member’s own conversation stays.</string>
+    <string name="close_group_busy">Members are at work and will be interrupted. What was said in the group is deleted and can’t be recovered. Each Member’s own conversation stays.</string>
+    <plurals name="close_group_working">
+        <item quantity="one">%1$s is at work and will be interrupted. What was said in the group is deleted and can’t be recovered. Each Member’s own conversation stays.</item>
+        <item quantity="other">%1$s are at work and will be interrupted. What was said in the group is deleted and can’t be recovered. Each Member’s own conversation stays.</item>
+    </plurals>
+
     <!-- The titles a push carries as a key with the Agent's name (ADR 0047). -->
     <string name="push_finished">%1$s finished</string>
     <string name="push_failed">%1$s failed</string>

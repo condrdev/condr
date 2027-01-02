@@ -20,6 +20,8 @@ struct ChatList: UIViewRepresentable {
     var tall: (CGFloat) -> Void = { _ in }
     /// What can be done with the row pressed.
     var menu: (ChatItem) -> UIMenu? = { _ in nil }
+    /// Goes where a link in the text leads.
+    var open: (URL) -> Void = { UIApplication.shared.open($0) }
     var line: (ChatItem.ID, ChatLine) -> AnyView = { _, _ in AnyView(EmptyView()) }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -215,6 +217,8 @@ extension ChatList {
         {
             let item = items[path.item]
             let cell = view.dequeueReusableCell(withReuseIdentifier: item.kind, for: path)
+            let drawn = (cell as? TextCell)?.drawn ?? (cell as? CardCell)?.drawn
+            drawn?.open = { [weak self] in self?.list.open($0) }
             dress(cell, item)
             return cell
         }
@@ -254,7 +258,7 @@ extension ChatList {
                 let cell = view.cellForItem(at: path)
             else { return }
             let drawn = (cell as? TextCell)?.drawn ?? (cell as? CardCell)?.drawn
-            if let url = drawn?.link(at: tap.location(in: drawn)) { UIApplication.shared.open(url) }
+            if let url = drawn?.link(at: tap.location(in: drawn)) { list.open(url) }
         }
 
         func collectionView(
@@ -370,6 +374,8 @@ final class PieceView: UIView {
             speak()
         }
     }
+    /// Goes where a link leads, for who hears it.
+    var open: (URL) -> Void = { _ in }
     /// Where the text begins.
     private let left: CGFloat
 
@@ -433,8 +439,8 @@ final class PieceView: UIView {
             let alone = links.count { $0.words == link.words } == 1
             return UIAccessibilityCustomAction(
                 name: localized("Open \(alone ? link.words : link.url.absoluteString)")
-            ) { _ in
-                UIApplication.shared.open(link.url)
+            ) { [weak self] _ in
+                self?.open(link.url)
                 return true
             }
         }

@@ -1,6 +1,7 @@
 package dev.condr.companion.ui.chat
 
 import android.os.SystemClock
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -74,6 +76,7 @@ import dev.condr.companion.model.Attachment
 import dev.condr.companion.model.Completing
 import dev.condr.companion.model.Edit
 import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.OpenRoom
 import dev.condr.companion.model.completing
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.LocalStores
@@ -100,7 +103,14 @@ class ComposerActions(
  * with, and send. It grows with the text and stands on two rows from the second line on.
  */
 @Composable
-fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus: FocusRequester) {
+fun Composer(
+  chat: OpenChat,
+  agent: AgentView?,
+  actions: ComposerActions,
+  focus: FocusRequester,
+  /** The Member of a group chat whose Chat it is (ADR 0120). */
+  member: String? = null,
+) {
   val writing = chat.writing
   val now = chat.now
   val edit = writing.edit
@@ -113,81 +123,101 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
     if (chat.suggestion.isNotEmpty() && !isSqueezed()) Suggestion(chat)
     val refusesImages = now?.takesImages == false && writing.attached.any { it.isImage }
     if (refusesImages) Note(stringResource(R.string.model_takes_no_images))
-    Surface(
-      shape = RoundedCornerShape(28.dp),
-      color = MaterialTheme.colorScheme.surfaceContainerHigh,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column {
-        if (edit != null) EditBar(edit, chat)
-        Capsule(
-          attached = { if (writing.attached.isNotEmpty()) Attached(chat) },
-          field = {
-            BasicTextField(
-              value = writing.typed,
-              onValueChange = { value ->
-                val pasted = pasted(writing.typed.text, value)
-                if (pasted == null) writing.type(value) else actions.attachText(pasted)
-              },
-              maxLines = 8,
-              textStyle =
-                MaterialTheme.typography.bodyLarge.copy(
-                  color = MaterialTheme.colorScheme.onSurface,
-                ),
-              cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-              keyboardOptions =
-                KeyboardOptions(
-                  capitalization = KeyboardCapitalization.Sentences,
-                  autoCorrectEnabled = true,
-                ),
-              modifier = Modifier.fillMaxWidth().testTag("message").focusRequester(focus),
-              decorationBox = { inner ->
-                Box(Modifier.padding(vertical = 14.dp)) {
-                  if (writing.typed.text.isEmpty()) {
-                    val hint =
-                      when {
-                        running ->
-                          if (now.steers && LocalStores.current.preferences.steers)
-                            R.string.steer_agent
-                          else R.string.queue_message
-                        now?.empty == true -> R.string.how_can_i_help
-                        else -> null
-                      }
-                    val field = stringResource(R.string.message)
-                    Text(
-                      hint?.let { stringResource(it) }.orEmpty(),
-                      // With nothing to say it is still a field for something.
-                      modifier =
-                        if (hint == null) Modifier.semantics { contentDescription = field }
-                        else Modifier,
-                      style = MaterialTheme.typography.bodyLarge,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                  }
-                  inner()
-                }
-              },
-            )
-          },
-          plus = {
-            IconButton(onClick = actions.add, modifier = Modifier.padding(4.dp).size(48.dp)) {
-              Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add))
-            }
-          },
-          end = {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(4.dp).height(48.dp),
-            ) {
-              RunsWithButton(chat, agent) { actions.runsWith(null) }
-              SendButton(chat, enabled = !refusesImages, actions.runsWith)
-            }
-          },
-          lines = writing.typed.text.count { it == '\n' } + 1,
-        )
+    val hint =
+      when {
+        running ->
+          if (now.steers && LocalStores.current.preferences.steers)
+            stringResource(R.string.steer_agent)
+          else stringResource(R.string.queue_message)
+        member != null -> stringResource(R.string.goes_to, member)
+        now?.empty == true -> stringResource(R.string.how_can_i_help)
+        else -> null
       }
+    WritingCapsule(
+      chat,
+      hint,
+      actions,
+      focus,
+      over = { if (edit != null) EditBar(edit, chat) },
+    ) {
+      RunsWithButton(chat, agent) { actions.runsWith(null) }
+      SendButton(chat, enabled = !refusesImages, actions.runsWith)
+    }
+  }
+}
+
+/** What is being written, with what goes with it, between the way to add more and `end`. */
+@Composable
+fun WritingCapsule(
+  room: OpenRoom,
+  hint: String?,
+  actions: ComposerActions,
+  focus: FocusRequester,
+  over: @Composable () -> Unit,
+  end: @Composable RowScope.() -> Unit,
+) {
+  val writing = room.writing
+  Surface(
+    shape = RoundedCornerShape(28.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column {
+      over()
+      Capsule(
+        attached = { if (writing.attached.isNotEmpty()) Attached(room) },
+        field = {
+          BasicTextField(
+            value = writing.typed,
+            onValueChange = { value ->
+              val pasted = pasted(writing.typed.text, value)
+              if (pasted == null) writing.type(value) else actions.attachText(pasted)
+            },
+            maxLines = 8,
+            textStyle =
+              MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions =
+              KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                autoCorrectEnabled = true,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("message").focusRequester(focus),
+            decorationBox = { inner ->
+              Box(Modifier.padding(vertical = 14.dp)) {
+                if (writing.typed.text.isEmpty()) {
+                  val field = stringResource(R.string.message)
+                  Text(
+                    hint.orEmpty(),
+                    // With nothing to say it is still a field for something.
+                    modifier =
+                      if (hint == null) Modifier.semantics { contentDescription = field }
+                      else Modifier,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                inner()
+              }
+            },
+          )
+        },
+        plus = {
+          IconButton(onClick = actions.add, modifier = Modifier.padding(4.dp).size(48.dp)) {
+            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add))
+          }
+        },
+        end = {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(4.dp).height(48.dp),
+            content = end,
+          )
+        },
+        lines = writing.typed.text.count { it == '\n' } + 1,
+      )
     }
   }
 }
@@ -234,31 +264,52 @@ private fun Suggestion(chat: OpenChat) {
 @Composable
 private fun EditBar(edit: Edit, chat: OpenChat) {
   val filesStay by produceState(false, edit, chat.conversation) { value = chat.filesStay(edit.row) }
+  WritingBar(
+    R.drawable.ic_edit,
+    listOfNotNull(
+        stringResource(R.string.edit_message),
+        if (filesStay) stringResource(R.string.file_changes_stay) else null,
+      )
+      .joinToString(" · "),
+    stringResource(R.string.cancel),
+    chat.writing::leaveEdit,
+    Modifier.testTag("editing"),
+  )
+}
+
+/** What is being written is for something: what for, and the way out. */
+@Composable
+fun WritingBar(
+  @DrawableRes icon: Int,
+  text: String,
+  cancel: String,
+  leave: () -> Unit,
+  modifier: Modifier = Modifier,
+  maxLines: Int = Int.MAX_VALUE,
+) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
-    modifier = Modifier.padding(start = 18.dp, end = 4.dp).testTag("editing"),
+    modifier = modifier.padding(start = 18.dp, end = 4.dp),
   ) {
     Icon(
-      painterResource(R.drawable.ic_edit),
+      painterResource(icon),
       contentDescription = null,
       tint = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.size(18.dp),
     )
     Text(
-      listOfNotNull(
-          stringResource(R.string.edit_message),
-          if (filesStay) stringResource(R.string.file_changes_stay) else null,
-        )
-        .joinToString(" · "),
+      text,
       style = MaterialTheme.typography.labelLarge,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = maxLines,
+      overflow = TextOverflow.Ellipsis,
       modifier = Modifier.weight(1f),
     )
-    IconButton(onClick = chat.writing::leaveEdit, Modifier.size(48.dp)) {
+    IconButton(onClick = leave, Modifier.size(48.dp)) {
       Icon(
         painterResource(R.drawable.ic_close),
-        contentDescription = stringResource(R.string.cancel),
+        contentDescription = cancel,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(18.dp),
       )
@@ -440,24 +491,7 @@ private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith?) -
       .semantics { contentDescription = label },
     contentAlignment = Alignment.Center,
   ) {
-    Box(
-      Modifier.size(40.dp)
-        .background(
-          if (works) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-          CircleShape,
-        ),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        painterResource(if (interrupts) R.drawable.ic_stop else R.drawable.ic_send),
-        contentDescription = null,
-        tint =
-          if (works) MaterialTheme.colorScheme.onPrimary
-          else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        modifier = Modifier.size(20.dp),
-      )
-    }
+    SendFace(if (interrupts) R.drawable.ic_stop else R.drawable.ic_send, works)
     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
       DropdownMenuItem(
         text = { Text(stringResource(R.string.queue)) },
@@ -473,10 +507,31 @@ private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith?) -
   }
 }
 
+@Composable
+fun SendFace(@DrawableRes icon: Int, works: Boolean) =
+  Box(
+    Modifier.size(40.dp)
+      .background(
+        if (works) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+        CircleShape,
+      ),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+      painterResource(icon),
+      contentDescription = null,
+      tint =
+        if (works) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+      modifier = Modifier.size(20.dp),
+    )
+  }
+
 // What goes with a message
 
 @Composable
-private fun Attached(chat: OpenChat) {
+private fun Attached(room: OpenRoom) {
   Row(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -485,12 +540,12 @@ private fun Attached(chat: OpenChat) {
         .horizontalScroll(rememberScrollState())
         .padding(start = 14.dp, end = 14.dp, top = 14.dp),
   ) {
-    for (attachment in chat.writing.attached) AttachmentTile(attachment, chat)
+    for (attachment in room.writing.attached) AttachmentTile(attachment, room)
   }
 }
 
 @Composable
-private fun AttachmentTile(attachment: Attachment, chat: OpenChat) {
+private fun AttachmentTile(attachment: Attachment, room: OpenRoom) {
   val name =
     attachment.name ?: stringResource(if (attachment.isImage) R.string.image else R.string.files)
   val problem = attachment.problem
@@ -512,13 +567,13 @@ private fun AttachmentTile(attachment: Attachment, chat: OpenChat) {
           if (problem == null) Modifier
           else
             Modifier.clickable(onClickLabel = stringResource(R.string.retry)) {
-              chat.attachAgain(attachment)
+              room.attachAgain(attachment)
             },
         )
         .semantics(mergeDescendants = true) { contentDescription = said },
       contentAlignment = Alignment.Center,
     ) {
-      if (attachment.isImage) Thumbnail(attachment, chat)
+      if (attachment.isImage) Thumbnail(attachment, room)
       else
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -548,7 +603,7 @@ private fun AttachmentTile(attachment: Attachment, chat: OpenChat) {
             )
         }
     }
-    IconButton(onClick = { chat.writing.remove(attachment) }, Modifier.size(48.dp)) {
+    IconButton(onClick = { room.writing.remove(attachment) }, Modifier.size(48.dp)) {
       Icon(
         painterResource(R.drawable.ic_close),
         contentDescription = stringResource(R.string.remove_attachment, name),
@@ -560,7 +615,7 @@ private fun AttachmentTile(attachment: Attachment, chat: OpenChat) {
 }
 
 @Composable
-private fun Thumbnail(attachment: Attachment, chat: OpenChat) {
+private fun Thumbnail(attachment: Attachment, room: OpenRoom) {
   val shown by
     produceState<ImageBitmap?>(null, attachment) {
       val source = attachment.source as? Attachment.Source.Picture ?: return@produceState
@@ -576,13 +631,44 @@ private fun Thumbnail(attachment: Attachment, chat: OpenChat) {
     )
   }
   // One of a draft that was kept, or of a message taken back: only the Device has it.
-  if (attachment.source == null && image != null) Picture(image, chat, 56.dp)
+  if (attachment.source == null && image != null) Picture(image, room, 56.dp)
 }
 
 // What `/` and `@` list
 
+/** One of what `/` or `@` offers. */
+class Offered(
+  val name: String,
+  val hint: String?,
+  val detail: String?,
+  @DrawableRes val icon: Int? = null,
+  /** It is a command or a path. */
+  val code: Boolean = true,
+  val pick: () -> Unit,
+)
+
 @Composable
 private fun Completions(chat: OpenChat, asked: Completing, actions: ComposerActions) {
+  val commands = if (asked.sign == '/') matching(chat.commands, asked.query) else emptyList()
+  Completions(
+    chat,
+    asked,
+    commands.map { command ->
+      Offered("/${command.name}", command.hint, command.said()) {
+        val own = command.opens()
+        if (own == null) chat.writing.replace(asked.range, "/${command.name} ")
+        else {
+          chat.writing.replace(asked.range, "")
+          actions.runsWith(own.page)
+        }
+      }
+    },
+  )
+}
+
+/** What may take the place of `asked`: `first`, and after an `@` the files that fit. */
+@Composable
+fun Completions(room: OpenRoom, asked: Completing, first: List<Offered>) {
   var files by remember { mutableStateOf<List<ChatFile>>(emptyList()) }
   LaunchedEffect(asked) {
     if (asked.sign != '@') {
@@ -590,10 +676,9 @@ private fun Completions(chat: OpenChat, asked: Completing, actions: ComposerActi
       return@LaunchedEffect
     }
     delay(120)
-    files = chat.files(asked.query)
+    files = room.files(asked.query)
   }
-  val commands = if (asked.sign == '/') matching(chat.commands, asked.query) else emptyList()
-  if (commands.isEmpty() && (files.isEmpty() || asked.sign != '@')) return
+  if (first.isEmpty() && (files.isEmpty() || asked.sign != '@')) return
   Surface(
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -601,26 +686,19 @@ private fun Completions(chat: OpenChat, asked: Completing, actions: ComposerActi
     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("completions"),
   ) {
     LazyColumn(Modifier.heightIn(max = 260.dp).padding(vertical = 6.dp)) {
-      items(commands) { command ->
-        Completion("/${command.name}", command.hint, command.said()) {
-          val own = command.opens()
-          if (own == null) chat.writing.replace(asked.range, "/${command.name} ")
-          else {
-            chat.writing.replace(asked.range, "")
-            actions.runsWith(own.page)
-          }
-        }
-      }
+      items(first) { Completion(it) }
       if (asked.sign == '@')
         items(files) { file ->
           Completion(
-            fileName(file.path),
-            null,
-            file.path.dropLast(fileName(file.path).length).trimEnd('/').ifEmpty { null },
-            icon = if (file.folder) R.drawable.ic_folder else R.drawable.ic_file,
-          ) {
-            chat.writing.name(asked, file)
-          }
+            Offered(
+              fileName(file.path),
+              null,
+              file.path.dropLast(fileName(file.path).length).trimEnd('/').ifEmpty { null },
+              icon = if (file.folder) R.drawable.ic_folder else R.drawable.ic_file,
+            ) {
+              room.writing.name(asked, file)
+            },
+          )
         }
     }
   }
@@ -663,25 +741,20 @@ private fun ChatCommand.said(): String? =
   }
 
 @Composable
-private fun Completion(
-  name: String,
-  hint: String?,
-  detail: String?,
-  icon: Int? = null,
-  pick: () -> Unit,
-) {
+private fun Completion(offered: Offered) {
+  val (hint, detail) = offered.hint to offered.detail
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     modifier =
       Modifier.fillMaxWidth()
-        .clickable(onClick = pick)
+        .clickable(onClick = offered.pick)
         .heightIn(min = 48.dp)
         .padding(horizontal = 18.dp, vertical = 6.dp),
   ) {
-    if (icon != null)
+    if (offered.icon != null)
       Icon(
-        painterResource(icon),
+        painterResource(offered.icon),
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(18.dp),
@@ -689,9 +762,9 @@ private fun Completion(
     Column(Modifier.weight(1f)) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-          name,
+          offered.name,
           style = MaterialTheme.typography.bodyMedium,
-          fontFamily = FontFamily.Monospace,
+          fontFamily = if (offered.code) FontFamily.Monospace else null,
           maxLines = 1,
           overflow = TextOverflow.MiddleEllipsis,
         )

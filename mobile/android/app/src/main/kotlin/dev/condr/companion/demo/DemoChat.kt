@@ -110,7 +110,12 @@ enum class DemoChatState(val id: String) {
   FAILED_START("failedstart"),
   UPDATING("updating"),
   RESTORING("restoring"),
-  UNREACHED("unreached");
+  UNREACHED("unreached"),
+
+  /** A Member's of the sample group chat, and two in which it asks for something. */
+  MEMBER("member"),
+  MIGRATE("migrate"),
+  FIXTURE("fixture");
 
   companion object {
     fun named(id: String?): DemoChatState = entries.firstOrNull { it.id == id } ?: ASKS
@@ -343,7 +348,7 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
     ChatPart.File("~/project/condr/.condr/drops/${fileName(path)}")
 }
 
-private fun ChatBlock.plain(): String =
+internal fun ChatBlock.plain(): String =
   when (val content = content) {
     is ChatBlockContent.Paragraph -> content.text.text
     is ChatBlockContent.Heading -> content.text.text
@@ -698,7 +703,7 @@ internal object DemoTalk {
   // Text
 
   /** `text` with its `code` and **bold** parts. */
-  private fun rich(text: String): RichText {
+  fun rich(text: String): RichText {
     val plain = StringBuilder()
     val spans = ArrayList<TextSpan>()
     text.split('`').forEachIndexed { index, part ->
@@ -784,7 +789,7 @@ internal object DemoTalk {
   // Requests
 
   private fun request(id: String, content: ChatRequestContent) =
-    ChatRequest(id, content, blocking = true, whole = true)
+    ChatRequest(id, null, content, blocking = true, whole = true)
 
   private val yes = ChatOption("yes", ChatOptionMeaning.ALLOW_ONCE, null, null)
   private val no = ChatOption("no", ChatOptionMeaning.DENY_ONCE, null, null)
@@ -850,6 +855,52 @@ internal object DemoTalk {
         listOf(yes, no),
       ),
     )
+
+  /** What a Member asks, as long ago as it has waited. */
+  private fun command(id: String, command: String, at: ULong) =
+    request(
+        id,
+        ChatRequestContent.Permission(
+          ChatStepKind.RUN,
+          "Bash",
+          "",
+          null,
+          command,
+          emptyList(),
+          listOf(
+            yes,
+            ChatOption(
+              "always",
+              ChatOptionMeaning.ALLOW_ALWAYS,
+              null,
+              ChatRule("${command.substringBefore(' ')}:*", ChatRuleReach.FOLDER, true),
+            ),
+            no,
+          ),
+        ),
+      )
+      .copy(at = at)
+
+  /** A Member's Chat, which the group wrote to. */
+  private fun member(vararg asks: ChatRequest): State {
+    val state = State(now())
+    state.add(
+      message(
+        DemoGroupTalk.named(listOf(ChatPart.Text(DemoGroupTalk.FOUND))),
+        ChatSender(ChatSenderKind.GROUP, "lead", ChatOrigin.SERVER),
+      ),
+    )
+    state.add(
+      looked[1].copy(title = "auth/session.rs"),
+    )
+    if (asks.isEmpty())
+      state.add(answer(text("`return_to` is kept with the session now, paths of this site only.")))
+    else {
+      state.now = state.now.copy(running = true, working = true, steers = true, handsOver = false)
+      state.requests = asks.toList()
+    }
+    return state
+  }
 
   private fun question(
     id: String,
@@ -1198,6 +1249,9 @@ internal object DemoTalk {
         )
       DemoChatState.UPDATING,
       DemoChatState.UNREACHED -> working().also { it.now = it.now.copy(updating = true) }
+      DemoChatState.MEMBER -> member()
+      DemoChatState.MIGRATE -> member(command("migrate", DemoGroupTalk.MIGRATE, start))
+      DemoChatState.FIXTURE -> member(command("fixture", DemoGroupTalk.FIXTURE, start + 1_000u))
       DemoChatState.RESTORING -> State(now(ChatPhase.Starting).copy(earlier = ChatEarlier.Loading))
     }
 

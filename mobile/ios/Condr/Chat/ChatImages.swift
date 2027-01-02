@@ -22,7 +22,7 @@ struct Pictures: View {
     }
 
     let images: [ChatImage]
-    let room: ChatRoom
+    let room: Room
     let size: Size
     var all = true
     /// Shows all of them, or one line again.
@@ -89,7 +89,7 @@ struct Pictures: View {
 struct Picture: View {
     static let corner: CGFloat = 14
     let image: ChatImage
-    let room: ChatRoom
+    let room: Room
     let height: CGFloat
     let widest: CGFloat
     /// How many more there are than are shown, which it says and a tap asks for.
@@ -159,14 +159,13 @@ struct Picture: View {
 /// a swipe leads to those beside it.
 struct ImageViewer: View {
     let images: [ChatImage]
-    let room: ChatRoom
+    let room: Room
     let close: () -> Void
     @State private var at: Int
     /// Those that came, by their place.
     @State private var files: [Int: URL] = [:]
 
-    private init(_ images: [ChatImage], at index: Int, room: ChatRoom, close: @escaping () -> Void)
-    {
+    private init(_ images: [ChatImage], at index: Int, room: Room, close: @escaping () -> Void) {
         self.images = images
         self.room = room
         self.close = close
@@ -175,7 +174,7 @@ struct ImageViewer: View {
 
     /// Opens over whatever is on screen, a sheet too. The row it was opened from may go
     /// meanwhile.
-    static func open(_ images: [ChatImage], at index: Int, room: ChatRoom) {
+    static func open(_ images: [ChatImage], at index: Int, room: Room) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         var top = scenes.first?.keyWindow?.rootViewController
         while let over = top?.presentedViewController { top = over }
@@ -232,7 +231,7 @@ struct ImageViewer: View {
 
 private struct LargeImage: View {
     let image: ChatImage
-    let room: ChatRoom
+    let room: Room
     let onShow: Bool
     @Binding var file: URL?
     @State private var picture: UIImage?

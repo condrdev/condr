@@ -172,7 +172,7 @@ class OpenChatTest {
   @Test
   fun whatHoldsTheAgentUpIsAskedFirst() {
     fun request(id: String, blocking: Boolean) =
-      ChatRequest(id, ChatRequestContent.Unknown(id), blocking, whole = true)
+      ChatRequest(id, null, ChatRequestContent.Unknown(id), blocking, whole = true)
     val chat = open()
     val asked = listOf(request("a", false), request("b", true), request("c", true))
     library.says(NOTHING_NEW.copy(requests = asked))

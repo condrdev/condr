@@ -120,6 +120,6 @@ fun HandoverItem(toChat: Boolean, handOver: () -> Unit) {
 /** What a tap on a Pane anywhere in the app does, for TalkBack. */
 @Composable
 fun opensLabel(ref: PaneRef): String {
-  val chat = LocalStores.current.session.pane(ref)?.chat == true
+  val chat = LocalStores.current.session.pane(ref)?.let { it.chat || it.group } == true
   return stringResource(if (chat) R.string.opens_chat else R.string.opens_terminal)
 }

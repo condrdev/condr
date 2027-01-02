@@ -138,6 +138,8 @@ struct DeviceScreen: View {
                     NewTerminalSheet(address: address, workspace: workspace)
                 case .pastConversations(let workspace):
                     PastConversationsSheet(address: address, workspace: workspace)
+                case .newGroup(let workspace):
+                    TeamsSheet(address: address, workspace: workspace)
                 case .removeWorktree(let workspace):
                     RemoveWorktreeSheet(address: address, workspace: workspace)
                 }
@@ -300,7 +302,7 @@ struct Gone: View {
     }
 }
 
-/// A terminal or a Chat, which a tap opens and a long press can close.
+/// A terminal, a Chat or a group chat, which a tap opens and a long press can close.
 struct PaneRow: View {
     let ref: PaneRef
     let pane: PaneView
@@ -310,10 +312,7 @@ struct PaneRow: View {
     var body: some View {
         NavigationLink(value: DeviceRoute.pane(ref)) { label }
             .contextMenu {
-                Button(
-                    pane.chat ? "Close Chat" : "Close Terminal", systemImage: "xmark",
-                    role: .destructive
-                ) {
+                Button(pane.closes, systemImage: "xmark", role: .destructive) {
                     if pane.runsAgent { closing = true } else { session.closeTerminal(ref) }
                 }
             }
@@ -331,7 +330,7 @@ struct PaneRow: View {
                     .lineLimit(1)
                 Group {
                     if let agent = pane.agent {
-                        agentStatusLine(agent)
+                        agentStatusLine(agent, in: pane)
                     } else if pane.exited {
                         Text("Exited")
                     } else {
@@ -356,13 +355,15 @@ struct PaneRow: View {
 
 /// An Agent's state in words. The glyph carries the colour; only a wait or a failure is
 /// also said in red, in bold, with what it waits for or why it halted.
-func agentStatusLine(_ agent: AgentView, kind: Bool = false) -> Text {
-    let prefix = kind ? Text("\(agent.label) · ") : Text("")
+func agentStatusLine(_ agent: AgentView, in pane: PaneView, kind: Bool = false) -> Text {
+    // A group chat is no one Agent's, and says which of its Members work.
+    let prefix = kind && !pane.group ? Text("\(agent.label) · ") : Text("")
     if agent.status.needsYou {
-        let need = Text(agent.status.title).fontWeight(.semibold).foregroundStyle(
-            agent.status.tint)
+        let need = Text(pane.paused ? .groupPaused : agent.status.title).fontWeight(.semibold)
+            .foregroundStyle(agent.status.tint)
         let on = agent.detail.map { " · \($0)" } ?? ""
         return Text("\(prefix)\(need)\(on)")
     }
+    if let working = atWork(pane.atWork) { return Text(verbatim: working) }
     return Text("\(prefix)\(agent.status.title)")
 }

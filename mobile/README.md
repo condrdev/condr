@@ -58,7 +58,7 @@ TEST_RUNNER_CONDR_INVITE='tcp://…@127.0.0.1:7418' TEST_RUNNER_CONDR_DEVICE_NAM
 - `Condr/Persistence`：Keychain 里的 Device 密钥、app group 里的配对列表
 - `Condr/Views`：Agents 首页与 Score、Devices、Settings、配对流程
 - `Condr/Terminal`：`ScreenEncoder` 把 Server 的帧按行差分编成 ANSI，`TerminalHost` 喂给 SwiftTerm，`KeyRow` 和 `TerminalPage`
-- `Condr/Chat`：Chat（ADR 0115）。`ChatPage` 是整页和占满整页的状态，`ChatRoom` 是打开着的那一个，`ChatWriter` 与 `ChatDraft` 是没发出去的消息；`ChatComposer`、`ChatDock`、`ChatRequests` 是对话下面的输入框、正在做的那一行与排队的消息、要回答的 Request；`ChatSheets` 与 `AgentSheet` 是从下面出来的步骤、文件和 Agent 的设置；`Handover` 是与终端之间的交接。正文不用 `Text`：`ChatType` 在主线程外用 CoreText 把块排成小段，`ChatList` 的 cell 只画，原因见[手机上的 Chat](../docs/research/chat-phone-text-layout.md)
+- `Condr/Chat`：Chat（ADR 0115）。`ChatPage` 是整页和占满整页的状态，`ChatRoom` 是打开着的那一个，`ChatWriter` 与 `ChatDraft` 是没发出去的消息；`ChatComposer`、`ChatDock`、`ChatRequests` 是对话下面的输入框、正在做的那一行与排队的消息、要回答的 Request；`ChatSheets` 与 `AgentSheet` 是从下面出来的步骤、文件和 Agent 的设置；`Handover` 是与终端之间的交接。`Room` 是打开着的 Chat 或群聊共有的那部分；`Group/` 是群聊（ADR 0120），`GroupPage`、`GroupRoom`、`GroupRows`、`GroupComposer`、`GroupFoot` 与 Chat 的同名部分对应，`GroupSheets` 是成员与 Team 的列表。正文不用 `Text`：`ChatType` 在主线程外用 CoreText 把块排成小段，`ChatList` 的 cell 只画，原因见[手机上的 Chat](../docs/research/chat-phone-text-layout.md)
 - `Condr/Theme`：颜色、Bars、标与头像、Logo、主按钮
 
 ### 文案与语言
@@ -69,7 +69,7 @@ TEST_RUNNER_CONDR_INVITE='tcp://…@127.0.0.1:7418' TEST_RUNNER_CONDR_DEVICE_NAM
 
 首次配对的二维码说明页在 **Scan Code**、**Paste a Link Instead** 下方提供 **No computer to pair? Try Demo** 入口；已配对用户从 Devices 页添加电脑时不显示。点击演示入口后可浏览示例 Agents、Devices 和终端，顶部始终注明示例数据并提供 **Exit Demo**；退出或点击 **Pair a Computer** 会关闭演示，回到真实配对页。演示独立保存临时偏好，不连接真实设备，也不修改已有配对。当前沿用设计评审的静态场景，终端输入不执行命令，不代表完整的联网审核流程。
 
-`-scene <name>` 启动参数让 App 跑在一个静止的演示世界上，供设计评审与 UI 测试：`welcome` `pair` `scan` `name` `connecting` `paired` `agents` `lock` `devices` `device` `offline` `terminal` `terminal-error` `question` `codex` `shell` `settings` `empty` `banner` `error` `computer`，以及一台电脑跑 15 个 Agent 的 `crowd` `crowd-device` 和五台电脑的 `many`。`chat` 是示例 Chat，`-chat <state>` 选它的状态，名字见 `DemoChatState`；里面的 Request 能回答，消息能写，哪里都不会发去。`-focus YES` 打开终端后聚焦回复框，`-offset <pt>` 让首页一开始就滚过一段，`-scrub "<设备序号>:<条序号>"` 定住一次 Score 的滑动。
+`-scene <name>` 启动参数让 App 跑在一个静止的演示世界上，供设计评审与 UI 测试：`welcome` `pair` `scan` `name` `connecting` `paired` `agents` `lock` `devices` `device` `offline` `terminal` `terminal-error` `question` `codex` `shell` `settings` `empty` `banner` `error` `computer`，以及一台电脑跑 15 个 Agent 的 `crowd` `crowd-device` 和五台电脑的 `many`。`chat` 是示例 Chat，`-chat <state>` 选它的状态，名字见 `DemoChatState`；里面的 Request 能回答，消息能写，哪里都不会发去。`group` 是示例群聊，`-group <state>` 选它的状态，名字见 `DemoGroupState`。`-focus YES` 打开终端后聚焦回复框，`-offset <pt>` 让首页一开始就滚过一段，`-scrub "<设备序号>:<条序号>"` 定住一次 Score 的滑动。
 
 ### 真机
 
@@ -102,9 +102,9 @@ cd android
 
 #### Chat
 
-Chat（ADR 0115）的状态在 `model/`：`OpenChat` 是打开着的那一个，`Conversation` 把库给的改动合进行里，`Draft` 与 `Writing` 是没发出去的消息和它的附件（`Writing` 由 `Session` 按 Pane 留着，离开页面后在途的消息和附件照样走完），`QuestionForm` 是填到一半的回答，`PastList` 是过去的对话。
+Chat（ADR 0115）的状态在 `model/`：`OpenChat` 是打开着的那一个，`Conversation` 把库给的改动合进行里，`Draft` 与 `Writing` 是没发出去的消息和它的附件（`Writing` 由 `Session` 按 Pane 留着，离开页面后在途的消息和附件照样走完），`QuestionForm` 是填到一半的回答，`PastList` 是过去的对话。群聊（ADR 0120）是 `OpenGroup`，与 `OpenChat` 共有的部分在 `OpenRoom`。
 
-`ui/chat/` 里，`ChatPage` 是整页和占满整页的状态，`ConversationList` 是反向的 `LazyColumn`，`Foot` 是正在做的那一行与排队的消息，`Composer`、`Adding`、`RunsWithSheet` 是输入框和它打开的东西，`RequestDock` 与 `QuestionPage` 在输入框的位置回答 Request，`StepsSheet` 是步骤，`Words` 把库的枚举写成文字。
+`ui/chat/` 里，`ChatPage` 是整页和占满整页的状态，`ConversationList` 是反向的 `LazyColumn`，`Foot` 是正在做的那一行与排队的消息，`Composer`、`Adding`、`RunsWithSheet` 是输入框和它打开的东西，`RequestDock` 与 `QuestionPage` 在输入框的位置回答 Request，`StepsSheet` 是步骤，`Words` 把库的枚举写成文字。`TalkList` 是 Chat 和群聊共用的列表；`group/` 是群聊的整页、列表、输入框、下面那几行和成员的列表，选 Team 的列表在 `devices/TeamsSheet`。
 
 正文不用 `Text`：`Layout.kt` 的 `Layouts` 在后台把块排成小段，`PieceRow` 只画，原因见[手机上的 Chat](../docs/research/chat-phone-text-layout.md)。
 
@@ -121,15 +121,16 @@ adb shell am start -n dev.condr.companion/.MainActivity -e scene agents
 adb shell am start -n dev.condr.companion/.MainActivity -e scene agents -e scrub 0:1   # 定住一次 Score 的滑动
 adb shell am start -n dev.condr.companion/.MainActivity -e scene terminal -e focus true
 adb shell am start -n dev.condr.companion/.MainActivity -e scene chat -e chat plan     # 示例 Chat 的一种状态
+adb shell am start -n dev.condr.companion/.MainActivity -e scene group -e group request # 示例群聊的一种状态
 ```
 
-`chat` 的状态：`asks`（默认）`edit` `question` `several` `together` `form` `secret` `plan` `long` `working` `answering` `queued` `paused` `done` `text` `failed` `lost` `unconfirmed` `marks` `empty` `trust` `missing` `signin` `old` `held` `gone` `stuck` `failedstart` `updating` `editing`。里面的 Request 能回答，消息能写，哪里都不会发去。
+`chat` 的状态：`asks`（默认）`edit` `question` `several` `together` `form` `secret` `plan` `long` `working` `answering` `queued` `paused` `done` `text` `failed` `lost` `unconfirmed` `marks` `empty` `trust` `missing` `signin` `old` `held` `gone` `stuck` `failedstart` `updating` `editing`。`group` 的状态：`working`（默认）`request` `trust` `paused` `queued` `done` `failed` `marks` `empty` `ended` `updating`。里面的 Request 能回答，消息能写，哪里都不会发去。
 
 `scan` 在 Android 上只到配对页：扫码是 Google Play services 的系统界面，没有 Play services 的手机只能粘贴链接。
 
 ### 测试
 
-JVM 单测只测纯 Kotlin：`Push` 的登记逻辑对假发送器，Chat 的状态对假的 `ChatInterface`，屏幕上是终端还是 Chat 对假的 `CompanionInterface`。模拟器上的 `connectedDebugAndroidTest` 跑每个演示场景（`ScenesTest`）、终端渲染器对位图的检查（`RendererTest`：格子尺寸、宽字符占两列、选区与光标的颜色）和 Chat 的排版（`ChatLayoutTest`：回答变长时只重排变了的段；`ChatRowsTest`：对话列表往前翻页、在途的消息、表格里的链接）。连真实 Server 的端到端配对测试（`LivePairingTest`）只在给了邀请时才进入运行，它在模拟器上走完配对并看到 Agents 页（App 须未配对，`adb uninstall dev.condr.companion`；模拟器经 `10.0.2.2` 访问宿主机）：
+JVM 单测只测纯 Kotlin：`Push` 的登记逻辑对假发送器，Chat 的状态对假的 `ChatInterface`，屏幕上是终端还是 Chat 对假的 `CompanionInterface`。模拟器上的 `connectedDebugAndroidTest` 跑每个演示场景（`ScenesTest`，群聊的在 `GroupScenesTest`）、终端渲染器对位图的检查（`RendererTest`：格子尺寸、宽字符占两列、选区与光标的颜色）和 Chat 的排版（`ChatLayoutTest`：回答变长时只重排变了的段；`ChatRowsTest`：对话列表往前翻页、在途的消息、表格里的链接）。连真实 Server 的端到端配对测试（`LivePairingTest`）只在给了邀请时才进入运行，它在模拟器上走完配对并看到 Agents 页（App 须未配对，`adb uninstall dev.condr.companion`；模拟器经 `10.0.2.2` 访问宿主机）：
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest \

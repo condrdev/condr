@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -64,11 +65,14 @@ import dev.condr.companion.R
 import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.name
+import dev.condr.companion.model.paused
 import dev.condr.companion.ui.LocalStores
+import dev.condr.companion.ui.chat.group.namesText
 import dev.condr.companion.ui.theme.WorkspaceAvatar
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import uniffi.condr_mobile.AgentChoice
+import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.PaneView
 import uniffi.condr_mobile.WorkspaceView
@@ -82,6 +86,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
   var menu by remember { mutableStateOf(false) }
   var starting by remember { mutableStateOf(false) }
   var listing by rememberSaveable { mutableStateOf(false) }
+  var choosing by rememberSaveable { mutableStateOf(false) }
   var renaming by remember { mutableStateOf(false) }
   var closing by remember { mutableStateOf(false) }
   Row(
@@ -138,7 +143,15 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
           leadingIcon = { Icon(painterResource(R.drawable.ic_terminal), null) },
           onClick = act { starting = true },
         )
-        ChatItems(address, workspace, path, list = act { listing = true }) { menu = false }
+        ChatItems(
+          address,
+          workspace,
+          path,
+          list = act { listing = true },
+          teams = act { choosing = true },
+        ) {
+          menu = false
+        }
         if (workspace.takesWorktrees) {
           DropdownMenuItem(
             text = { Text(stringResource(R.string.new_worktree)) },
@@ -177,6 +190,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
   }
   if (starting) NewTerminalDialog(address, workspace) { starting = false }
   if (listing) PastConversationsSheet(address, workspace) { listing = false }
+  if (choosing) TeamsSheet(address, workspace) { choosing = false }
   if (renaming) {
     var name by remember { mutableStateOf(workspace.name) }
     AlertDialog(
@@ -220,7 +234,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
 
 /**
  * A new Chat with the Agent used last, which its composer can still change, and the past ones (ADR
- * 0115); greyed with the reason where there can be none.
+ * 0115), and a group chat (ADR 0120); greyed with the reason where there can be none.
  */
 @Composable
 private fun ChatItems(
@@ -228,6 +242,7 @@ private fun ChatItems(
   workspace: WorkspaceView,
   path: MutableList<DeviceRoute>,
   list: () -> Unit,
+  teams: () -> Unit,
   close: () -> Unit,
 ) {
   val stores = LocalStores.current
@@ -276,6 +291,15 @@ private fun ChatItems(
       }
     },
   )
+  val updateFirst = stringResource(R.string.update_condr_first, device.label)
+  DropdownMenuItem(
+    text = {
+      ItemText(stringResource(R.string.new_group_chat), updateFirst.takeIf { !device.groups })
+    },
+    leadingIcon = { Icon(painterResource(R.drawable.ic_group), null) },
+    enabled = device.groups,
+    onClick = teams,
+  )
   DropdownMenuItem(
     text = {
       ItemText(stringResource(R.string.past_conversations), reason.takeIf { !device.chats })
@@ -296,7 +320,7 @@ fun ItemText(text: String, reason: String?) {
 }
 
 @Composable
-private fun destructive() =
+fun destructive() =
   MenuDefaults.itemColors(
     textColor = MaterialTheme.colorScheme.error,
     leadingIconColor = MaterialTheme.colorScheme.error,
@@ -333,10 +357,18 @@ fun ConfirmDialog(
 val PaneView.runsAgent: Boolean
   get() = agent != null && !exited && !empty
 
+private val PaneView.closes: Int
+  get() =
+    when {
+      group -> R.string.close_group_chat
+      chat -> R.string.close_chat
+      else -> R.string.close_terminal
+    }
+
 @Composable
-fun ClosePaneItem(chat: Boolean, close: () -> Unit) {
+fun ClosePaneItem(pane: PaneView, close: () -> Unit) {
   DropdownMenuItem(
-    text = { Text(stringResource(if (chat) R.string.close_chat else R.string.close_terminal)) },
+    text = { Text(stringResource(pane.closes)) },
     leadingIcon = { Icon(Icons.Filled.Close, null) },
     colors = destructive(),
     onClick = close,
@@ -350,12 +382,30 @@ fun ClosePaneDialog(ref: PaneRef, pane: PaneView, dismiss: () -> Unit) {
   ConfirmDialog(
     title = stringResource(R.string.close_title, pane.name),
     text =
-      pane.agent?.let { stringResource(R.string.close_agent_text, it.label) }
-        ?: stringResource(R.string.close_program_text),
-    confirm = stringResource(if (pane.chat) R.string.close_chat else R.string.close_terminal),
+      if (pane.group) closeGroupText(ref, pane)
+      else
+        pane.agent?.let { stringResource(R.string.close_agent_text, it.label) }
+          ?: stringResource(R.string.close_program_text),
+    confirm = stringResource(pane.closes),
     dismiss = dismiss,
   ) {
     session.closeTerminal(ref)
+  }
+}
+
+/** What closing a group chat ends and deletes (ADR 0120). */
+@Composable
+private fun closeGroupText(ref: PaneRef, pane: PaneView): String {
+  val open = LocalStores.current.session.group?.takeIf { it.ref == ref }
+  val busy = open?.busy?.map { it.name } ?: pane.atWork
+  return when {
+    busy.isNotEmpty() ->
+      pluralStringResource(R.plurals.close_group_working, busy.size, namesText(busy))
+    // Who it is, only the group chat itself says.
+    pane.agent?.status == AgentStatus.WORKING ||
+      pane.agent?.status == AgentStatus.BLOCKED && !pane.paused ->
+      stringResource(R.string.close_group_busy)
+    else -> stringResource(R.string.close_group_idle)
   }
 }
 

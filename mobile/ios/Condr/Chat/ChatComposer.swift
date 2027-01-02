@@ -10,28 +10,34 @@ struct ChatComposer: View {
     let agent: AgentView
     let field: FocusState<ChatField?>.Binding
     @Binding var adding: ChatAdding?
+    /// A Member of a group chat, which is written to by its name.
+    var member: String?
     let open: (ChatPageSheet) -> Void
     @Environment(Preferences.self) private var preferences
     @State private var sends = 0
 
     var body: some View {
         VStack(spacing: 8) {
-            if let completion = writer.completion { listed(completion) }
             if let suggestion = writer.suggestion { suggested(suggestion) }
-            VStack(spacing: 0) {
-                if let edit = writer.editing { editing(edit) }
-                if !writer.draft.attached.isEmpty { attachments }
-                ComposerLayout {
-                    add
-                    text
-                    settings
-                    send
+            MessageBox(
+                room: room, writer: writer, prompt: prompt, sends: sends, field: field,
+                adding: $adding, command: choose
+            ) {
+                if let edit = writer.editing {
+                    Strip(
+                        symbol: "pencil",
+                        words: edit.filesStay
+                            ? "\(localized("Edit message")) · \(localized("File changes stay"))"
+                            : localized("Edit message"),
+                        cancel: "Cancel", id: "cancelEdit"
+                    ) { writer.stopEditing() }
                 }
+            } side: {
+                settings
+            } send: {
+                send
             }
-            // Interactive glass would take the taps on the `+` menu that opens over it.
-            .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous))
         }
-        .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: sends)
         .onChange(of: writer.editing?.id, initial: true) { _, edit in
             guard edit != nil else { return }
             Task {
@@ -69,83 +75,9 @@ struct ChatComposer: View {
         .accessibilityIdentifier("suggestion")
     }
 
-    /// Says that a message is being edited, and the way out.
-    private func editing(_ edit: ChatWriter.Edit) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "pencil").imageScale(.small)
-            Text(
-                verbatim: edit.filesStay
-                    ? "\(localized("Edit message")) · \(localized("File changes stay"))"
-                    : localized("Edit message")
-            )
-            .padding(.vertical, 8)
-            Spacer(minLength: 0)
-            Button {
-                writer.stopEditing()
-            } label: {
-                Image(systemName: "xmark").fontWeight(.semibold)
-                    .frame(width: 48, height: 44).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cancel")
-            .accessibilityIdentifier("cancelEdit")
-        }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .padding(.leading, 16)
-    }
-
-    private var add: some View {
-        Menu {
-            let images = room.now?.takesImages != false
-            Section {
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("Take Photo", systemImage: "camera") { adding = .camera }
-                        .disabled(!images)
-                }
-                Button("Photos", systemImage: "photo.on.rectangle") { adding = .photos }
-                    .disabled(!images)
-            } header: {
-                if !images { Text("This model takes no images") }
-            }
-            Button("Files", systemImage: "folder") { adding = .files }
-            Button("Commands and Skills", systemImage: "command") {
-                writer.draft.text = "/" + writer.draft.text
-                let at = writer.draft.text.index(after: writer.draft.text.startIndex)
-                writer.selection = TextSelection(insertionPoint: at)
-                field.wrappedValue = .message
-                writer.complete()
-            }
-        } label: {
-            Image(systemName: "plus")
-                .font(.body.weight(.semibold))
-                .frame(width: 44, height: 48)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .menuOrder(.fixed)
-        .disabled(room.updating)
-        .accessibilityLabel("Add")
-        .accessibilityIdentifier("add")
-    }
-
-    private var text: some View {
-        TextField(
-            "Message", text: $writer.draft.text, selection: $writer.selection, prompt: prompt,
-            axis: .vertical
-        )
-        .lineLimit(1...8)
-        .font(.body)
-        .focused(field, equals: .message)
-        .padding(.vertical, 13)
-        .onChange(of: writer.draft.text) { old, _ in writer.typed(from: old) }
-        .onChange(of: writer.selection) { writer.complete() }
-        .accessibilityLabel("Message")
-        .accessibilityIdentifier("message")
-    }
-
     /// What a message does now; in a conversation that waits for none there is nothing to say.
     private var prompt: Text {
+        if let member { return Text("To \(member)") }
         guard room.queuesMessages, writer.editing == nil else {
             return room.now?.empty == true ? Text("How can I help you?") : Text(verbatim: "")
         }
@@ -200,37 +132,17 @@ struct ChatComposer: View {
             .disabled(room.updating)
             .accessibilityLabel("Interrupt")
             .accessibilityIdentifier("interrupt")
-        } else if room.now?.steers == true, writer.isReady, !editing {
-            Menu {
-                Button("Queue", systemImage: "clock") { submit(steer: false) }
-                Button("Steer", systemImage: "bolt") { submit(steer: true) }
-            } label: {
-                SendMark(symbol: "arrow.up", ready: true)
-            } primaryAction: {
-                submit()
-            }
-            .buttonStyle(.plain)
-            .menuOrder(.fixed)
-            .accessibilityLabel("Send")
-            .accessibilityIdentifier("send")
         } else {
-            Button {
-                submit()
-            } label: {
-                SendMark(symbol: "arrow.up", ready: writer.isReady)
-            }
-            .buttonStyle(.plain)
-            .disabled(!writer.isReady)
-            .accessibilityLabel("Send")
-            .accessibilityIdentifier("send")
+            SendButton(
+                ready: writer.isReady, steers: room.now?.steers == true && !editing, send: submit)
         }
     }
 
     /// Sends what is written, into the Turn under way or not; as Settings has it without a word.
-    private func submit(steer: Bool? = nil) {
+    private func submit(steer: Bool?) {
         if writer.opensMenu() { return openAgent() }
         // The first message fixes the Agent, which a new Chat gets from now on.
-        if room.now?.empty == true { preferences.lastAgent = agent.kind }
+        if room.now?.empty == true, member == nil { preferences.lastAgent = agent.kind }
         sends += 1
         writer.send(steer: steer ?? preferences.steers)
     }
@@ -238,6 +150,100 @@ struct ChatComposer: View {
     private func openAgent() {
         field.wrappedValue = nil
         open(.agent)
+    }
+
+    private func choose(_ command: ChatCommand) {
+        guard command.fromCondr, command.name != "clear" else { return writer.choose(command) }
+        writer.clearCommand()
+        openAgent()
+    }
+}
+
+/// The capsule a message is written in, in a Chat or a group chat: what `/` and `@` list above
+/// it, and in it what goes with the text, and the text between what adds to it, `side`, and
+/// `send`.
+struct MessageBox<Top: View, Side: View, Send: View>: View {
+    let room: Room
+    @Bindable var writer: ChatWriter
+    let prompt: Text
+    /// Each time something is sent, which is felt.
+    let sends: Int
+    let field: FocusState<ChatField?>.Binding
+    @Binding var adding: ChatAdding?
+    /// Takes one of the commands; there are none in a group chat.
+    var command: ((ChatCommand) -> Void)?
+    @ViewBuilder let top: Top
+    @ViewBuilder let side: Side
+    @ViewBuilder let send: Send
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let completion = writer.completion { listed(completion) }
+            VStack(spacing: 0) {
+                top
+                if !writer.draft.attached.isEmpty { attachments }
+                ComposerLayout {
+                    add
+                    text
+                    side
+                    send
+                }
+            }
+            // Interactive glass would take the taps on the `+` menu that opens over it.
+            .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous))
+        }
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: sends)
+    }
+
+    private var add: some View {
+        Menu {
+            let images = room.takesImages
+            Section {
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button("Take Photo", systemImage: "camera") { adding = .camera }
+                        .disabled(!images)
+                }
+                Button("Photos", systemImage: "photo.on.rectangle") { adding = .photos }
+                    .disabled(!images)
+            } header: {
+                if !images { Text("This model takes no images") }
+            }
+            Button("Files", systemImage: "folder") { adding = .files }
+            if command != nil {
+                Button("Commands and Skills", systemImage: "command") {
+                    writer.draft.text = "/" + writer.draft.text
+                    let at = writer.draft.text.index(after: writer.draft.text.startIndex)
+                    writer.selection = TextSelection(insertionPoint: at)
+                    field.wrappedValue = .message
+                    writer.complete()
+                }
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 48)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .menuOrder(.fixed)
+        .disabled(room.updating)
+        .accessibilityLabel("Add")
+        .accessibilityIdentifier("add")
+    }
+
+    private var text: some View {
+        TextField(
+            "Message", text: $writer.draft.text, selection: $writer.selection, prompt: prompt,
+            axis: .vertical
+        )
+        .lineLimit(1...8)
+        .font(.body)
+        .focused(field, equals: .message)
+        .padding(.vertical, 13)
+        .onChange(of: writer.draft.text) { old, _ in writer.typed(from: old) }
+        .onChange(of: writer.selection) { writer.complete() }
+        .accessibilityLabel("Message")
+        .accessibilityIdentifier("message")
     }
 
     // MARK: What goes with the text
@@ -290,14 +296,30 @@ struct ChatComposer: View {
     @ViewBuilder
     private func listed(_ completion: ChatCompletion) -> some View {
         let commands = completion.sign == "/" ? writer.commands(completion.query) : []
+        let people = completion.sign == "@" ? room.people(completion.query) : []
         let files = completion.sign == "@" ? writer.files : []
-        if !commands.isEmpty || !files.isEmpty {
+        if !commands.isEmpty || !people.isEmpty || !files.isEmpty {
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    ForEach(people) { person in
+                        Button {
+                            writer.choose(person)
+                        } label: {
+                            HStack(spacing: 10) {
+                                PersonMark(kind: person.kind)
+                                Text(verbatim: person.name).layoutPriority(1)
+                                Text(verbatim: person.says).font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .lineLimit(1)
+                            .modifier(Listed())
+                        }
+                        .accessibilityIdentifier("person")
+                    }
                     // An Agent may have two of one name.
                     ForEach(Array(commands.enumerated()), id: \.offset) { _, command in
                         Button {
-                            choose(command)
+                            self.command?(command)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
@@ -343,10 +365,79 @@ struct ChatComposer: View {
         }
     }
 
-    private func choose(_ command: ChatCommand) {
-        guard command.fromCondr, command.name != "clear" else { return writer.choose(command) }
-        writer.clearCommand()
-        openAgent()
+}
+
+/// One whom a message can go to, or everyone at once.
+struct PersonMark: View {
+    let kind: String?
+
+    var body: some View {
+        Group {
+            if let kind { AgentMark(kind: kind) } else { Image(systemName: "person.2") }
+        }
+        .frame(width: 20, height: 18)
+    }
+}
+
+/// Says above the text what the message is beside a new one, and the way out.
+struct Strip: View {
+    let symbol: String
+    let words: String
+    let cancel: LocalizedStringKey
+    let id: String
+    let stop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).imageScale(.small)
+            Text(verbatim: words).lineLimit(1).padding(.vertical, 8)
+            Spacer(minLength: 0)
+            Button(action: stop) {
+                Image(systemName: "xmark").fontWeight(.semibold)
+                    .frame(width: 48, height: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(cancel)
+            .accessibilityIdentifier(id)
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 16)
+    }
+}
+
+/// Sends what is written, as Settings has it; held, it asks whether that waits or joins the
+/// Turn under way, where it can.
+struct SendButton: View {
+    let ready: Bool
+    let steers: Bool
+    /// None is as Settings has it.
+    let send: (_ steer: Bool?) -> Void
+
+    var body: some View {
+        Group {
+            if steers, ready {
+                Menu {
+                    Button("Queue", systemImage: "clock") { send(false) }
+                    Button("Steer", systemImage: "bolt") { send(true) }
+                } label: {
+                    SendMark(symbol: "arrow.up", ready: true)
+                } primaryAction: {
+                    send(nil)
+                }
+                .menuOrder(.fixed)
+            } else {
+                Button {
+                    send(nil)
+                } label: {
+                    SendMark(symbol: "arrow.up", ready: ready)
+                }
+                .disabled(!ready)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Send")
+        .accessibilityIdentifier("send")
     }
 }
 

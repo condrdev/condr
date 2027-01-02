@@ -178,7 +178,7 @@ impl Markdown {
 }
 
 /// The blocks of a text that does not grow.
-pub(super) fn blocks(text: &str) -> Vec<ChatBlock> {
+pub(in crate::companion) fn blocks(text: &str) -> Vec<ChatBlock> {
     parse(text, 0).blocks
 }
 

@@ -35,17 +35,22 @@ nonisolated extension LocalizedStringResource {
         Self("chat.dismiss_question", defaultValue: "Dismiss")
     }
     static var previousQuestion: Self { Self("chat.previous_question", defaultValue: "Back") }
+    static var groupChat: Self { "Group Chat" }
 }
 
 extension ChatSender {
     var title: String {
-        if let name, !name.isEmpty { return name }
+        if let name, !name.isEmpty {
+            // Who wrote it in the group chat, which gave it.
+            return kind == .group ? localized("From \(name) · group chat") : name
+        }
         return switch kind {
         case .user where origin == .cli: localized("condr command")
         case .user: localized("You, on another device")
         case .agent: localized("Agent")
         case .teamMember: localized("Team member")
         case .condr: "Condr"
+        case .group: localized("From you · group chat")
         case .unknown: localized("Unknown sender")
         }
     }
@@ -325,11 +330,37 @@ extension [ChatPart] {
     nonisolated var text: String {
         compactMap { part in
             switch part {
-            case .text(let text): text
+            case .text(let text), .mention(let text): text
             case .reference(let path, _): "@" + path
             case .file, .image: nil
             }
         }.joined()
+    }
+
+    /// What its bubble shows of the text, each Member it names a link, and whether that is only
+    /// the beginning.
+    nonisolated var bubble: (text: AttributedString, isCut: Bool) {
+        var all = AttributedString()
+        for part in self {
+            var run = AttributedString([part].text)
+            if case .mention(let name) = part {
+                var link = URLComponents()
+                (link.scheme, link.path) = (memberScheme, String(name.dropFirst()))
+                run.link = link.url
+            }
+            all += run
+        }
+        let letters = all.characters
+        guard let first = letters.firstIndex(where: { !$0.isWhitespace }),
+            let last = letters.lastIndex(where: { !$0.isWhitespace })
+        else { return (AttributedString(), false) }
+        let text = String(letters[first...last])
+        guard let start = beginning(of: text) else {
+            return (AttributedString(all[first...last]), false)
+        }
+        // Its last letter is the sign that there is more.
+        let end = letters.index(first, offsetBy: start.count - 1)
+        return (AttributedString(all[first..<end]) + AttributedString("…"), true)
     }
 
     /// A message in one run of words, the files with it by their names.

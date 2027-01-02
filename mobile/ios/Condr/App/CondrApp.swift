@@ -110,7 +110,7 @@ struct Stores {
             AppLanguage.shared.chosen = nil
             return demo(scene)
         }
-        ChatRoom.sweep()
+        Room.sweep()
         let preferences = Preferences()
         let router = Router()
         let alerts = Alerts()
@@ -148,7 +148,8 @@ struct Stores {
         let listener = SessionListener()
         let session = Session(
             client: DemoClient(
-                scene: scene, chat: scene == .chat ? .launched : .asks, listener: listener),
+                scene: scene, chat: scene == .chat ? .launched : .asks,
+                group: .launched ?? (scene == .group ? .working : nil), listener: listener),
             fingerprint: DemoWorld.fingerprint, saved: saved,
             alerts: alerts, router: router, drafts: ChatDrafts(defaults: defaults),
             findDevice: { _ in DemoWorld.jpdev })
@@ -182,6 +183,10 @@ struct Stores {
             if DemoChatState.launched == .editing {
                 session.enter(ref)?.writer.edit(DemoChat.second, DemoChat.secondParts)
             }
+        case .group:
+            router.agentsPath = [
+                .pane(PaneRef(address: DemoWorld.macmini, pane: DemoGroup.pane))
+            ]
         case .codex: router.agentsPath = [.pane(PaneRef(address: DemoWorld.macmini, pane: 2))]
         case .computer: router.agentsPath = [.device(DemoWorld.macmini)]
         case .crowdDevice: router.agentsPath = [.device(DemoWorld.buildbox)]

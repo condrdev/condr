@@ -100,6 +100,28 @@ class ChatDraftTest {
     assertEquals("s", completing("@src", 2)?.query)
   }
 
+  /** Whom it goes to is chosen by writing an `@` where the cursor is (ADR 0120). */
+  @Test
+  fun anAtToChooseAMemberIsWrittenAsAWordAndNotTwice() {
+    val writing = Writing(Draft()) {}
+    fun after(text: String, cursor: Int = text.length): String {
+      writing.type(TextFieldValue(text, TextRange(cursor)))
+      writing.name()
+      assertEquals('@', completing(writing.typed.text, writing.typed.selection.end)?.sign)
+      return writing.typed.text
+    }
+    assertEquals("@", after(""))
+    assertEquals("fix it @", after("fix it"))
+    assertEquals("fix @it", after("fix it", cursor = 4))
+    assertEquals("fix it @de", after("fix it @de"))
+  }
+
+  @Test
+  fun aMemberNamedInAMessageTakenBackIsPartOfItsText() {
+    val parts = listOf(ChatPart.Mention("@dev"), ChatPart.Text(" commit it"))
+    assertEquals("@dev commit it", Draft.of(parts).text)
+  }
+
   @Test
   fun aChosenFileReplacesWhatAskedForIt() {
     val writing = Writing(Draft()) {}

@@ -1,6 +1,5 @@
 package dev.condr.companion.ui.chat
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,7 +32,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -50,17 +47,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.condr.companion.R
 import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.OpenRoom
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.LocalStores
 import kotlinx.coroutines.launch
@@ -75,7 +76,7 @@ class RowActions(
   val steps: (row: String) -> Unit,
   val step: (id: String) -> Unit,
   val file: (turn: String, path: String) -> Unit,
-  val hold: (key: String, row: String, at: Offset) -> Unit,
+  val hold: (Held) -> Unit,
 )
 
 @Composable
@@ -114,6 +115,16 @@ private fun messageText(parts: List<ChatPart>, names: Color): AnnotatedString =
     for (part in parts) {
       when (part) {
         is ChatPart.Text -> append(part.text)
+        // A tap opens that Member's Chat (ADR 0120).
+        is ChatPart.Mention ->
+          withLink(
+            LinkAnnotation.Url(
+              MEMBER_LINK + part.text.drop(1),
+              TextLinkStyles(SpanStyle(color = names)),
+            ),
+          ) {
+            append(part.text)
+          }
         is ChatPart.Reference -> withStyle(SpanStyle(color = names)) { append("@${part.path}") }
         is ChatPart.File ->
           withStyle(SpanStyle(color = names)) {
@@ -132,37 +143,20 @@ private fun MessageRow(
   chat: OpenChat,
   actions: RowActions,
 ) {
-  val label = stringResource(R.string.actions)
-  MessageColumn(
-    Modifier.pointerInput(line.key) {
-      detectTapGestures(onLongPress = { actions.hold(line.key, line.row.id, it) })
-    },
+  MessageRow(
+    line,
+    line.row.id,
+    message.parts,
+    chat,
+    actions.hold,
+    over = { message.sender?.let { MessageLabel(senderName(it)) } },
   ) {
-    message.sender?.let {
-      Text(
-        senderName(it),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-    MessageParts(
-      message.parts,
-      chat,
-      Modifier.semantics {
-        onLongClick(label) {
-          actions.hold(line.key, line.row.id, Offset.Zero)
-          true
-        }
-      },
-      hold = { actions.hold(line.key, line.row.id, Offset.Zero) },
-    )
     val id = message.message
     if (message.unconfirmed) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
+        MessageLabel(
           stringResource(R.string.message_unconfirmed),
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.error,
+          MaterialTheme.colorScheme.error,
         )
         if (id != null)
           TextButton(onClick = { chat.sendAgain(id) }) {
@@ -173,10 +167,54 @@ private fun MessageRow(
   }
 }
 
+/** A message with what stands over and under it, which a long press offers its menu for. */
+@Composable
+fun MessageRow(
+  line: Line,
+  row: String,
+  parts: List<ChatPart>,
+  room: OpenRoom,
+  hold: (Held) -> Unit,
+  over: @Composable ColumnScope.() -> Unit,
+  under: @Composable ColumnScope.() -> Unit,
+) {
+  val label = stringResource(R.string.actions)
+  MessageColumn(
+    Modifier.pointerInput(line.key) {
+      detectTapGestures(onLongPress = { hold(Held(line.key, row, it)) })
+    },
+  ) {
+    over()
+    MessageParts(
+      parts,
+      room,
+      Modifier.semantics {
+        onLongClick(label) {
+          hold(Held(line.key, row, Offset.Zero))
+          true
+        }
+      },
+      hold = { hold(Held(line.key, row, Offset.Zero)) },
+    )
+    under()
+  }
+}
+
+@Composable
+fun MessageLabel(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+  Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+
 /** A message the computer has not answered yet. */
 @Composable
-fun SendingRow(parts: List<ChatPart>, chat: OpenChat) =
-  MessageColumn(Modifier.sending(stringResource(R.string.sending))) { MessageParts(parts, chat) }
+fun SendingRow(
+  parts: List<ChatPart>,
+  room: OpenRoom,
+  over: @Composable ColumnScope.() -> Unit = {},
+) =
+  MessageColumn(Modifier.sending(stringResource(R.string.sending))) {
+    over()
+    MessageParts(parts, room)
+  }
 
 @Composable
 private fun MessageColumn(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) =
@@ -191,12 +229,12 @@ private fun MessageColumn(modifier: Modifier, content: @Composable ColumnScope.(
 @Composable
 private fun MessageParts(
   parts: List<ChatPart>,
-  chat: OpenChat,
+  room: OpenRoom,
   modifier: Modifier = Modifier,
   hold: (() -> Unit)? = null,
 ) {
   val images = parts.filterIsInstance<ChatPart.Image>().map { it.image }
-  ImageStrip(images, chat, widest = 92.dp, atEnd = true, hold = hold)
+  ImageStrip(images, room, widest = 92.dp, atEnd = true, hold = hold)
   val text = messageText(parts, MaterialTheme.colorScheme.primary)
   if (text.isNotBlank()) MessageText(text, textModifier = modifier)
 }
@@ -245,27 +283,7 @@ private const val MOST_FILES = 8
 @Composable
 private fun FilesCard(content: ChatRowContent.Files, actions: RowActions) {
   var all by rememberSaveable { mutableStateOf(false) }
-  Card(
-    shape = RoundedCornerShape(16.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    modifier = Modifier.fillMaxWidth().padding(horizontal = MARGIN).padding(top = 14.dp),
-  ) {
-    FileRow(
-      name = {
-        Icon(
-          painterResource(R.drawable.ic_diff),
-          contentDescription = null,
-          modifier = Modifier.size(18.dp),
-        )
-        Text(
-          pluralStringResource(R.plurals.files_changed, content.files.size, content.files.size),
-          style = MaterialTheme.typography.titleSmall,
-          modifier = Modifier.weight(1f),
-        )
-      },
-      content.added,
-      content.deleted,
-    )
+  ChangedCard(content.files.size, content.added, content.deleted) {
     val shown = if (all) content.files else content.files.take(MOST_FILES)
     for (file in shown) {
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -293,6 +311,41 @@ private fun FilesCard(content: ChatRowContent.Files, actions: RowActions) {
         Text(stringResource(R.string.and_more, content.files.size - shown.size))
       }
     }
+  }
+}
+
+/** How much was changed, which opens what there is to see of it, over `files`. */
+@Composable
+fun ChangedCard(
+  count: Int,
+  added: UInt,
+  deleted: UInt,
+  open: (() -> Unit)? = null,
+  files: @Composable ColumnScope.() -> Unit = {},
+) {
+  Card(
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = MARGIN).padding(top = 14.dp),
+  ) {
+    FileRow(
+      name = {
+        Icon(
+          painterResource(R.drawable.ic_diff),
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Text(
+          pluralStringResource(R.plurals.files_changed, count, count),
+          style = MaterialTheme.typography.titleSmall,
+          modifier = Modifier.weight(1f),
+        )
+      },
+      added,
+      deleted,
+      open,
+    )
+    files()
   }
 }
 
@@ -448,7 +501,6 @@ fun MarkerRow(text: String) {
 fun AnswerEndRow(line: AnswerEnd, chat: OpenChat) {
   val session = LocalStores.current.session
   val scope = rememberCoroutineScope()
-  val context = LocalContext.current
   Column(Modifier.padding(start = 4.dp, top = 2.dp)) {
     line.cut?.let {
       Text(
@@ -468,14 +520,7 @@ fun AnswerEndRow(line: AnswerEnd, chat: OpenChat) {
           modifier = Modifier.size(18.dp),
         )
       }
-      val time =
-        remember(foot.endedAt, context) {
-          foot.endedAt?.toLong()?.let {
-            val day = if (DateUtils.isToday(it)) 0 else DateUtils.FORMAT_SHOW_DATE
-            val style = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH or day
-            DateUtils.formatDateTime(context, it, style)
-          }
-        }
+      val time = foot.endedAt?.let { timeText(it) }
       val end = listOfNotNull(foot.took?.let { durationText(it) }, time).joinToString(" · ")
       if (end.isNotEmpty())
         Text(

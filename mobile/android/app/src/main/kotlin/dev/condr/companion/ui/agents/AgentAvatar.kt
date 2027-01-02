@@ -1,5 +1,6 @@
 package dev.condr.companion.ui.agents
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
@@ -19,6 +20,7 @@ import dev.condr.companion.R
 import dev.condr.companion.ui.theme.StatusGlyph
 import dev.condr.companion.ui.theme.tint
 import uniffi.condr_mobile.AgentStatus
+import uniffi.condr_mobile.PaneView
 
 /** The marks from `assets/agents`, as `cargo xtask agent-marks` drew them. */
 object AgentMarks {
@@ -49,6 +51,16 @@ object AgentMarks {
   fun resource(kind: String?): Int? = kind?.let { marks[it] }
 }
 
+/** What stands for the Pane: its Agent's mark, or that several are at work in it (ADR 0120). */
+@get:DrawableRes
+val PaneView.mark: Int
+  get() =
+    when {
+      group -> R.drawable.ic_group
+      else ->
+        AgentMarks.resource(agent?.kind) ?: if (chat) R.drawable.ic_chat else R.drawable.ic_terminal
+    }
+
 /**
  * A mark on a soft tile with its status glyph on a disc of the surface's colour, so a row reads by
  * Agent first and by state second, as the desktop sidebar does. The tile is a tint over whatever it
@@ -62,6 +74,8 @@ fun AgentAvatar(
   side: Dp,
   shell: Boolean = false,
   surface: Color = MaterialTheme.colorScheme.surface,
+  /** It stands for a group chat and not for one Agent (ADR 0120). */
+  group: Boolean = false,
   /** A Blocked glyph pulses where one wait is the subject: a banner. */
   ripple: Boolean = false,
 ) {
@@ -74,7 +88,12 @@ fun AgentAvatar(
         ),
       contentAlignment = Alignment.Center,
     ) {
-      val mark = if (shell) null else AgentMarks.resource(kind)
+      val mark =
+        when {
+          shell -> null
+          group -> R.drawable.ic_group
+          else -> AgentMarks.resource(kind)
+        }
       Icon(
         painterResource(mark ?: R.drawable.ic_terminal),
         contentDescription = null,

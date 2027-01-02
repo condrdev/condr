@@ -16,6 +16,8 @@ nonisolated enum DemoChatState: String {
     case images
     /// A Turn of a great many steps.
     case many
+    /// A Member of the sample group chat, at work or with a command that is asked about.
+    case member, migrate, fixture
     case empty, trust, missing, signin, old, held, gone, failedstart, updating, restoring
 
     static var launched: DemoChatState {
@@ -36,6 +38,7 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
         var steps: [String: [ChatStep]] = [:]
         var images: [String: Data] = [:]
         var said: Set<String> = []
+        var isMember = false
         var count = 0
 
         /// A row of `steps`, told by the one there is to tell of or by `counts`.
@@ -219,7 +222,8 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
                 state.next = []
             }
             if state.next.isEmpty {
-                Self.finish(&state)
+                // A Member goes on with what it was at.
+                if !state.isMember { Self.finish(&state) }
             } else {
                 state.requests = [state.next.removeFirst()]
             }
@@ -497,7 +501,7 @@ nonisolated extension DemoChat {
     }
 
     /// `text` with its `code` and **bold** parts.
-    private static func rich(_ text: String) -> RichText {
+    static func rich(_ text: String) -> RichText {
         var plain = ""
         var spans: [TextSpan] = []
         for (index, part) in text.split(separator: "`", omittingEmptySubsequences: false)
@@ -769,6 +773,41 @@ nonisolated extension DemoChat {
             fillsPage: fills, canWrite: !stuck)
     }
 
+    private static func member(_ said: String, _ asks: ChatRequest? = nil) -> State {
+        var state = State(now: now())
+        state.isMember = true
+        state.add(
+            message(
+                [.text(text: said)],
+                sender: ChatSender(kind: .group, name: "lead", origin: .server),
+                editing: .no))
+        let step = step("present", .edit, "auth/session.rs", status: .running)
+        state.add([DemoChat.step("found", .search, "return_to")])
+        state.add([step], atWork: .step(step: step))
+        state.add(.running(startedAt: start, held: asks != nil), id: present)
+        (state.now.running, state.now.working, state.now.handsOver) = (true, true, false)
+        state.requests = [asks].compactMap(\.self)
+        return state
+    }
+
+    private static func command(
+        _ id: String, _ input: String, rule: String, at: UInt64
+    ) -> ChatRequest {
+        var request = request(
+            id,
+            .permission(
+                kind: .run, tool: "Bash", title: input, reason: nil, input: input, diffs: [],
+                options: [
+                    option("yes", .allowOnce),
+                    option(
+                        "always", .allowAlways, nil,
+                        ChatRule(text: rule, reach: .folder, inTerminal: true)),
+                    option("no", .denyOnce),
+                ]))
+        request.at = start + at
+        return request
+    }
+
     private static func state(_ shown: DemoChatState) -> State {
         let empty = { (phase: ChatPhase) in State(now: now(phase, empty: true)) }
         switch shown {
@@ -882,6 +921,18 @@ nonisolated extension DemoChat {
             }
             finish(&state)
             return state
+        case .member: return member(DemoGroup.found)
+        case .migrate:
+            return member(
+                DemoGroup.found,
+                command(
+                    "migrate", "sqlx migrate run --database-url postgres://localhost/app_dev",
+                    rule: "sqlx migrate:*", at: 1000))
+        case .fixture:
+            return member(
+                DemoGroup.found,
+                command(
+                    "fixture", "docker compose up -d database", rule: "docker compose:*", at: 2000))
         case .empty: return empty(.ready)
         case .trust: return empty(trouble(.folderNotTrusted))
         case .missing: return empty(trouble(.notInstalled))
@@ -949,7 +1000,7 @@ nonisolated extension DemoChat {
 }
 
 nonisolated extension ChatBlock {
-    fileprivate var plain: String {
+    var plain: String {
         switch content {
         case .paragraph(let text), .heading(_, let text): text.text
         case .code(_, let text): text

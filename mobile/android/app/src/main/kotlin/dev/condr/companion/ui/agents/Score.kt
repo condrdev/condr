@@ -375,7 +375,7 @@ private fun ScrubCaption(shown: PaneRef?, touching: Boolean) {
       val device = shown?.let { session.device(it.address) }
       if (pane != null && agent != null && device != null) {
         Icon(
-          painterResource(AgentMarks.resource(agent.kind) ?: R.drawable.ic_terminal),
+          painterResource(pane.mark),
           contentDescription = null,
           modifier = Modifier.size(16.dp),
         )

@@ -8,6 +8,7 @@ import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.Event
 import uniffi.condr_mobile.Folder
 import uniffi.condr_mobile.FolderListing
+import uniffi.condr_mobile.Group
 import uniffi.condr_mobile.Key
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.NeedsYouItem
@@ -15,6 +16,7 @@ import uniffi.condr_mobile.NewWorkspace
 import uniffi.condr_mobile.PastConversation
 import uniffi.condr_mobile.PastConversations
 import uniffi.condr_mobile.SavedDevice
+import uniffi.condr_mobile.TeamChoice
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
 import uniffi.condr_mobile.WorktreeOptions
@@ -122,6 +124,14 @@ open class FakeClient(private val onPush: (Boolean) -> Unit = {}) : CompanionInt
   override fun createTerminal(address: String, workspace: ULong, agent: String?): ULong = 1u
 
   override fun openChat(address: String, pane: ULong): Chat =
+    throw MobileException.ChatsUnsupported("none")
+
+  override fun openGroup(address: String, pane: ULong): Group =
+    throw MobileException.ChatsUnsupported("none")
+
+  override fun teams(address: String): List<TeamChoice> = emptyList()
+
+  override fun startGroup(address: String, workspace: ULong, team: String): ULong =
     throw MobileException.ChatsUnsupported("none")
 
   override fun createChat(address: String, workspace: ULong, agent: String): ULong =

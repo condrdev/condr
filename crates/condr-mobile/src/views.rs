@@ -23,6 +23,11 @@ pub enum Change {
         address: String,
         pane: u64,
     },
+    /// An open group chat, as [`crate::Group::take`] says (ADR 0120).
+    Group {
+        address: String,
+        pane: u64,
+    },
 }
 
 /// A result that is not state: each is delivered once, in order, and none survives a
@@ -70,6 +75,9 @@ pub struct DeviceView {
     /// Whether its Condr has Chats (ADR 0115), as it was last connected.
     #[uniffi(default = false)]
     pub chats: bool,
+    /// Whether it has group chats (ADR 0120).
+    #[uniffi(default = false)]
+    pub groups: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -85,6 +93,9 @@ pub struct WorkspaceView {
     /// A worktree Condr made, which Remove Worktree may delete.
     pub managed_worktree: bool,
     pub panes: Vec<PaneView>,
+    /// The Chats of its group chats' Members, which no list shows.
+    #[uniffi(default = [])]
+    pub members: Vec<PaneView>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -112,6 +123,16 @@ pub struct PaneView {
     /// It moves between a terminal and a Chat.
     #[uniffi(default = None)]
     pub handover: Option<crate::HandoverStep>,
+    /// It holds a group chat (ADR 0120), whose Team is its title; `agent` is the Leader's, and
+    /// says how the whole group is. One that is Blocked on nothing is paused.
+    #[uniffi(default = false)]
+    pub group: bool,
+    /// The Members at work in the group chat it holds, while that is Working.
+    #[uniffi(default = [])]
+    pub at_work: Vec<String>,
+    /// The group chat whose Member it is.
+    #[uniffi(default = None)]
+    pub member_of: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -159,8 +180,12 @@ pub struct NeedsYouItem {
     pub pane: u64,
     /// The Agent's stable id, as [`AgentView::kind`].
     pub kind: String,
+    /// The Agent's name, or a group chat's.
     pub agent: String,
     pub detail: Option<String>,
+    /// As [`PaneView::group`].
+    #[uniffi(default = false)]
+    pub group: bool,
 }
 
 /// A Pane's screen as the Server's grid has it, colours resolved to `0xRRGGBB`.

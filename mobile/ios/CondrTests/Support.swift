@@ -40,6 +40,7 @@ nonisolated final class FakeClient: CompanionProtocol {
         var asked: [String] = []
         /// The Chats that can be opened, and each Pane one was opened for.
         var chat: Chat?
+        var group: CondrKit.Group?
         var opened: [UInt64] = []
         /// What the next request that is waited on throws, if anything.
         var askFails: MobileError?
@@ -89,7 +90,7 @@ nonisolated final class FakeClient: CompanionProtocol {
                             address: device.address, device: device.label,
                             workspace: workspace.name,
                             pane: pane.id, kind: agent.kind, agent: agent.label,
-                            detail: agent.detail)
+                            detail: agent.detail, group: pane.group)
                     }
                 }
             }
@@ -241,6 +242,22 @@ nonisolated final class FakeClient: CompanionProtocol {
             state.opened.append(pane)
             return chat
         }
+    }
+    func openGroup(address: String, pane: UInt64) throws -> CondrKit.Group {
+        try state.withLock { state in
+            guard let group = state.group else {
+                throw MobileError.ChatsUnsupported(message: "none")
+            }
+            state.opened.append(pane)
+            return group
+        }
+    }
+    func teams(address: String) throws -> [TeamChoice] {
+        [TeamChoice(name: "web", kinds: ["claude", "codex"])]
+    }
+    func startGroup(address: String, workspace: UInt64, team: String) throws -> UInt64 {
+        try ask("group \(workspace) \(team)")
+        return 9
     }
     func createChat(address: String, workspace: UInt64, agent: String) throws -> UInt64 {
         try ask("chat \(workspace) \(agent)")

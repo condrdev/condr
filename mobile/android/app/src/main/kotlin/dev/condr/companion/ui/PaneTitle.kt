@@ -18,11 +18,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
+import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.name
 import dev.condr.companion.model.needsYou
 import dev.condr.companion.model.place
 import dev.condr.companion.model.title
-import dev.condr.companion.ui.agents.AgentMarks
+import dev.condr.companion.ui.agents.mark
 import dev.condr.companion.ui.theme.StatusGlyph
 import dev.condr.companion.ui.theme.tint
 import uniffi.condr_mobile.DeviceView
@@ -39,16 +40,16 @@ fun PaneTitle(
   updating: Boolean = false,
 ) {
   val agent = pane.agent
+  val session = LocalStores.current.session
+  // What a Member is at, its group chat says (ADR 0120).
+  val team = pane.memberOf?.let { session.pane(PaneRef(device.address, it))?.name }
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(9.dp),
     modifier = Modifier.semantics(mergeDescendants = true) {},
   ) {
     Icon(
-      painterResource(
-        AgentMarks.resource(agent?.kind)
-          ?: if (pane.chat) R.drawable.ic_chat else R.drawable.ic_terminal,
-      ),
+      painterResource(pane.mark),
       contentDescription = null,
       modifier = Modifier.size(18.dp),
     )
@@ -70,7 +71,7 @@ fun PaneTitle(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-        } else if (agent != null) {
+        } else if (agent != null && team == null) {
           StatusGlyph(agent.status, 6.dp, ripple = true)
           Text(
             stringResource(agent.status.title),
@@ -81,14 +82,15 @@ fun PaneTitle(
               else MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        if (updating || agent != null)
+        if (updating || agent != null && team == null)
           Text(
             "·",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.outline,
           )
         Text(
-          place(workspace.name, device.label),
+          if (team == null) place(workspace.name, device.label)
+          else listOfNotNull(agent?.label, team).joinToString(" · "),
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,

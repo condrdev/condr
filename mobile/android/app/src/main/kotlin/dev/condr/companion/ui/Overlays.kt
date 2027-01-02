@@ -102,6 +102,7 @@ fun BannerView(modifier: Modifier = Modifier) {
           kind = shown.kind,
           status = shown.status,
           side = 38.dp,
+          group = shown.group,
           surface = MaterialTheme.colorScheme.surfaceColorAtElevation(6.dp),
           ripple = true,
         )

@@ -1,14 +1,18 @@
 import CondrKit
 import SwiftUI
 
-/// A row of a Chat's pages that SwiftUI draws: none of them grows by the second (ADR 0115).
+/// A row of a Chat's pages, or a group chat's, that SwiftUI draws: none of them grows by the
+/// second (ADR 0115).
 struct ChatLineView: View {
     let id: String
     let line: ChatLine
-    let agent: String
-    let room: ChatRoom?
+    var agent = ""
+    let room: Room?
     var open: (ChatPageSheet) -> Void = { _ in }
     var fork: (String) -> Void = { _ in }
+    /// Opens a Member's page; all of them for none.
+    var member: (UInt64?) -> Void = { _ in }
+    private var chat: ChatRoom? { room as? ChatRoom }
 
     var body: some View {
         Group {
@@ -26,6 +30,12 @@ struct ChatLineView: View {
             case .todo(let todo): TodoRow(todo: todo)
             case .images(let images):
                 if let room { Pictures(images: images, room: room, size: .large) }
+            case .group(let line):
+                if let room = room as? GroupRoom {
+                    GroupLineView(
+                        id: id, line: line, room: room, member: member,
+                        all: { open(.text(id)) })
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -40,7 +50,7 @@ struct ChatLineView: View {
             MessageRow(
                 id: id, parts: parts, sender: sender, unconfirmed: unconfirmed,
                 sending: sending, allImages: allImages, room: room,
-                again: message.map { id in { room?.sendAgain(id) } }, all: { open(.text(id)) })
+                again: message.map { id in { chat?.sendAgain(id) } }, all: { open(.text(id)) })
         case .answer: EmptyView()
         case .steps(let line, let atWork, let status, let waits, let now, let only, let images):
             VStack(alignment: .leading, spacing: 4) {
@@ -88,10 +98,10 @@ struct ChatLineView: View {
 
     private func foot(_ answer: String, _ end: ChatFoot) -> some View {
         HStack(spacing: 0) {
-            CopyButton { room?.chat.text(row: answer) }
+            CopyButton { chat?.chat.text(row: answer) }
                 .buttonStyle(FootStyle())
             Menu {
-                Button("Copy", systemImage: "doc.on.doc") { room?.copy(answer) }
+                Button("Copy", systemImage: "doc.on.doc") { chat?.copy(answer) }
                 Button("Select Text", systemImage: "text.cursor") { open(.text(answer)) }
                 if end.forks {
                     Button("Fork from Here", systemImage: "arrow.triangle.branch") { fork(answer) }
@@ -138,11 +148,11 @@ struct ChatLineView: View {
             return name.map { localized("Model changed to \(text) by \($0)") }
                 ?? localized("Model changed to \(text)")
         case .modeChanged:
-            let mode = room?.offer?.modes.label(text) ?? text
+            let mode = chat?.offer?.modes.label(text) ?? text
             return name.map { localized("Mode changed to \(mode) by \($0)") }
                 ?? localized("Mode changed to \(mode)")
         case .effortChanged:
-            let effort = room?.offer?.models.flatMap(\.efforts).label(text) ?? text
+            let effort = chat?.offer?.models.flatMap(\.efforts).label(text) ?? text
             return name.map { localized("Effort changed to \(effort) by \($0)") }
                 ?? localized("Effort changed to \(effort)")
         case .folderTrusted:
@@ -240,8 +250,6 @@ extension [ChatChoice] {
 }
 
 extension ChatRoom {
-    func goOn() { act { try $0.goOn() } }
-
     func sendAgain(_ message: String) { act { _ = try $0.sendAgain(message: message) } }
 
     func copy(_ row: String) {
@@ -253,22 +261,27 @@ extension ChatRoom {
 // MARK: - Messages
 
 /// What someone sent: at the right, on a tint.
-private struct MessageRow: View {
+struct MessageRow: View {
     let id: String
     let parts: [ChatPart]
     let sender: ChatSender?
-    let unconfirmed: Bool
+    /// Whom it answers, in a group chat.
+    var reply: String?
+    var unconfirmed = false
     /// It is on its way.
-    let sending: Bool
+    var sending = false
     let allImages: Bool
-    let room: ChatRoom?
-    let again: (() -> Void)?
+    let room: Room?
+    var again: (() -> Void)?
     let all: () -> Void
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if let sender {
-                Text(sender.title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            let above = [sender?.title, reply.map { localized("Reply to \($0)") }]
+                .compactMap(\.self)
+            if !above.isEmpty {
+                Text(verbatim: above.joined(separator: " · ")).font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
                     .padding(.trailing, 4)
             }
             if !parts.images.isEmpty, let room {
@@ -285,12 +298,11 @@ private struct MessageRow: View {
                     .padding(.vertical, 8)
                     .background(Color.bubble, in: .rect(cornerRadius: 14, style: .continuous))
             }
-            let text = parts.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty {
+            let (text, isCut) = parts.bubble
+            if !text.characters.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    let shown = beginning(of: text)
-                    Text(verbatim: shown ?? text)
-                    if shown != nil {
+                    Text(text).tint(Color(.link))
+                    if isCut {
                         Button(action: all) { Text("Show All").reaches() }
                             .font(.subheadline.weight(.medium))
                     }
@@ -343,16 +355,7 @@ struct FilesCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "plus.forwardslash.minus").foregroundStyle(.secondary)
-                    .imageScale(.small)
-                Text("^[\(files.count) file](inflect: true) changed")
-                Spacer(minLength: 8)
-                Stat(added: added, deleted: deleted)
-            }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
+            FilesHead(count: files.count, added: added, deleted: deleted)
             // One left over takes no more room than saying so.
             let shown = files.count > Self.most + 1 ? Self.most : files.count
             ForEach(files.prefix(shown), id: \.path) { file in
@@ -382,6 +385,33 @@ struct FilesCard: View {
         }
         .buttonStyle(.plain)
         .background(Color.card, in: .rect(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// How many files changed, and by how much.
+struct FilesHead: View {
+    let count: Int
+    let added: UInt32
+    let deleted: UInt32
+    /// A tap leads to them.
+    var leads = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "plus.forwardslash.minus").foregroundStyle(.secondary)
+                .imageScale(.small)
+            Text("^[\(count) file](inflect: true) changed")
+            Spacer(minLength: 8)
+            Stat(added: added, deleted: deleted)
+            if leads {
+                Image(systemName: "chevron.right").imageScale(.small).font(.footnote)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .contentShape(.rect)
     }
 }
 

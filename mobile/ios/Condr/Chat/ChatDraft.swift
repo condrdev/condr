@@ -21,7 +21,7 @@ nonisolated struct ChatDraft: Codable, Equatable, Sendable {
             case .image(let image):
                 self = .image(id: image.id, mime: image.mime, name: image.name, bytes: image.bytes)
             case .file(let path): self = .file(path: path)
-            case .text, .reference: return nil
+            case .text, .reference, .mention: return nil
             }
         }
 
@@ -94,7 +94,7 @@ nonisolated struct ChatDraft: Codable, Equatable, Sendable {
         var draft = ChatDraft()
         for part in parts {
             switch part {
-            case .text(let text): draft.text += text
+            case .text(let text), .mention(let text): draft.text += text
             case .reference(let path, let folder):
                 draft.text += "@" + path
                 draft.named.append(Named(path: path, folder: folder))

@@ -439,6 +439,77 @@
     <string name="lost_phone_look">同時檢查每份清單中是否有不認識的裝置，並一併移除。</string>
     <string name="lost_phone_new">新手機是一台新裝置：像之前一樣透過邀請重新配對即可。</string>
     <string name="version">版本</string>
+
+    <!-- Group chats (ADR 0120), worded as the desktop words them. -->
+    <string name="new_group_chat">新增群組聊天</string>
+    <string name="close_group_chat">關閉群組聊天</string>
+    <string name="group_not_loaded">無法繼續顯示此群組聊天</string>
+    <string name="no_teams">沒有 Team</string>
+    <plurals name="team_members">
+        <item quantity="other">%1$d 位成員</item>
+    </plurals>
+    <string name="team_unfit">%1$s 不支援</string>
+    <string name="name_separator">、</string>
+    <string name="you">你</string>
+    <string name="everyone">所有人</string>
+    <string name="message_from">來自 %1$s · 群組聊天</string>
+    <string name="message_from_you">來自你 · 群組聊天</string>
+    <string name="say_something">說點什麼</string>
+    <string name="goes_to">傳給 %1$s</string>
+    <string name="goes_to_everyone">傳給所有人</string>
+    <string name="choose_recipient">傳給誰</string>
+    <string name="reply">回覆</string>
+    <string name="reply_to">回覆 %1$s</string>
+    <string name="cancel_reply">取消回覆</string>
+    <string name="not_delivered">未送達 %1$s</string>
+    <string name="waits_for">給 %1$s</string>
+    <string name="member_joined">%1$s 已加入</string>
+    <string name="member_left">%1$s 已被移除</string>
+    <string name="member_silent">%1$s 沒有回覆</string>
+    <string name="allowed_member">%1$s允許了 %2$s：%3$s</string>
+    <string name="always_allowed_member">%1$s以後都允許 %2$s：%3$s</string>
+    <string name="denied_member">%1$s拒絕了 %2$s：%3$s</string>
+    <string name="answered_member">%1$s回答了 %2$s：%3$s</string>
+    <string name="all_stopped_by">%1$s停止了所有成員</string>
+    <string name="all_stopped">所有成員已停止</string>
+    <string name="member_stopped_by">%1$s停止了 %2$s</string>
+    <string name="member_stopped">%1$s 已停止</string>
+    <string name="member_blocked">等你</string>
+    <string name="member_failed">發生錯誤</string>
+    <string name="member_thinking">正在思考</string>
+    <string name="member_writing">正在撰寫</string>
+    <string name="member_working">正在工作</string>
+    <string name="member_reading">正在讀取 %1$s</string>
+    <string name="member_editing">正在修改 %1$s</string>
+    <string name="member_running">正在執行 %1$s</string>
+    <string name="member_searching">正在搜尋 %1$s</string>
+    <string name="member_fetching">正在開啟 %1$s</string>
+    <string name="member_delegating">子 Agent：%1$s</string>
+    <plurals name="messages_waiting">
+        <item quantity="other">%1$d 則訊息等待中</item>
+    </plurals>
+    <string name="at_work_more">%1$s 等 %2$d 人</string>
+    <string name="group_idle">閒置</string>
+    <string name="members">成員</string>
+    <string name="add_member">新增成員</string>
+    <string name="members_full">最多 %1$d 位成員</string>
+    <string name="remove_member">移出群組聊天</string>
+    <string name="remove_member_title">移出 %1$s？</string>
+    <string name="remove_member_text">正在進行的工作會中斷。對話會保留在 %1$s 中。</string>
+    <string name="remove_member_now">移出</string>
+    <string name="stop_all">全部停止</string>
+    <string name="paused_wakes">成員已互相喚醒 %1$d 次，已暫停</string>
+    <string name="paused_restarted">Server 重新啟動過，已暫停</string>
+    <string name="paused_stopped">佇列已暫停</string>
+    <string name="group_paused">已暫停</string>
+    <string name="request_before">上一個</string>
+    <string name="request_next">下一個</string>
+    <string name="close_group_idle">群組聊天記錄將會刪除且無法復原。各成員自己的對話會保留。</string>
+    <string name="close_group_busy">有成員正在工作，將會中斷。群組聊天記錄將會刪除且無法復原。各成員自己的對話會保留。</string>
+    <plurals name="close_group_working">
+        <item quantity="other">%1$s 正在工作，將會中斷。群組聊天記錄將會刪除且無法復原。各成員自己的對話會保留。</item>
+    </plurals>
+
     <string name="push_finished">%1$s 已完成</string>
     <string name="push_failed">%1$s 執行失敗</string>
     <string name="push_blocked">%1$s 需要你輸入</string>

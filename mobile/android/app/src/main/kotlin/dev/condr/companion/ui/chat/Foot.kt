@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
 import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.Outgoing
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.theme.phrased
 import uniffi.condr_mobile.ChatNow
@@ -43,7 +45,6 @@ import uniffi.condr_mobile.ChatPhase
 import uniffi.condr_mobile.ChatProblem
 import uniffi.condr_mobile.ChatQueue
 import uniffi.condr_mobile.ChatQueued
-import uniffi.condr_mobile.ChatSender
 
 /** How long what took another's place under a finger takes no tap, in milliseconds. */
 const val SETTLES = 600L
@@ -92,40 +93,57 @@ fun QueueBox(chat: OpenChat, agent: String) {
   val queue = chat.queue ?: ChatQueue(emptyList(), null, false)
   val sending = chat.writing.sending.filter { it.queues }
   if (queue.messages.isEmpty() && sending.isEmpty()) return
+  val pause = queue.paused?.takeIf { queue.messages.isNotEmpty() }
+  QueueTray(
+    pause?.let { pauseText(it, agent) },
+    goOn = if (queue.goesOn) chat::goOn else null,
+    sending,
+  ) {
+    items(queue.messages, key = { it.id }) { message ->
+      QueuedRow(
+        message,
+        // It joins the Turn under way, which there has to be, and a command never does, nor what
+        // is to take another's place.
+        sendsNow = now?.steers == true && !message.command && message.edits == null,
+        chat,
+      )
+    }
+  }
+}
+
+/** What waits, under why it does where it is held; `sending` is on its way there. */
+@Composable
+fun QueueTray(
+  paused: String?,
+  goOn: (() -> Unit)?,
+  sending: List<Outgoing>,
+  /** Whether anything does, or it is only held. */
+  some: Boolean = true,
+  waiting: LazyListScope.() -> Unit,
+) {
   Surface(
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surfaceContainer,
     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("queue"),
   ) {
     Column {
-      queue.paused
-        ?.takeIf { queue.messages.isNotEmpty() }
-        ?.let { pause ->
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp),
-          ) {
-            Text(
-              pauseText(pause, agent),
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.weight(1f),
-            )
-            if (queue.goesOn)
-              TextButton(onClick = chat::goOn) { Text(stringResource(R.string.go_on)) }
-          }
-          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-      LazyColumn(Modifier.heightIn(max = 156.dp)) {
-        items(queue.messages, key = { it.id }) { message ->
-          QueuedRow(
-            message,
-            // It joins the Turn under way, which there has to be, and a command never does, nor
-            // what is to take another's place.
-            sendsNow = now?.steers == true && !message.command && message.edits == null,
-            chat,
+      if (paused != null) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp),
+        ) {
+          Text(
+            paused,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
           )
+          if (goOn != null) TextButton(onClick = goOn) { Text(stringResource(R.string.go_on)) }
         }
+        if (some) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      }
+      LazyColumn(Modifier.heightIn(max = 156.dp)) {
+        waiting()
         items(sending) { message ->
           QueueRow(null, message.parts, Modifier.sending(stringResource(R.string.sending)))
         }
@@ -138,8 +156,9 @@ fun QueueBox(chat: OpenChat, agent: String) {
 fun Modifier.sending(said: String): Modifier = alpha(0.6f).semantics { stateDescription = said }
 
 @Composable
-private fun QueueRow(
-  sender: ChatSender?,
+fun QueueRow(
+  /** Who wrote it, or whom it is for. */
+  label: String?,
   parts: List<ChatPart>,
   modifier: Modifier = Modifier,
   /** It is to take another's place. */
@@ -157,9 +176,9 @@ private fun QueueRow(
       modifier = Modifier.size(18.dp),
     )
     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-      sender?.let {
+      label?.let {
         Text(
-          senderName(it),
+          it,
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
@@ -178,7 +197,7 @@ private fun QueueRow(
 
 @Composable
 private fun QueuedRow(message: ChatQueued, sendsNow: Boolean, chat: OpenChat) {
-  QueueRow(message.sender, message.parts, edits = message.edits != null) {
+  QueueRow(message.sender?.let { senderName(it) }, message.parts, edits = message.edits != null) {
     if (sendsNow)
       IconButton(onClick = { chat.sendNow(message.id) }) {
         Icon(
@@ -187,15 +206,19 @@ private fun QueuedRow(message: ChatQueued, sendsNow: Boolean, chat: OpenChat) {
           modifier = Modifier.size(20.dp),
         )
       }
-    IconButton(onClick = { chat.takeBack(message) }) {
-      Icon(
-        painterResource(R.drawable.ic_undo),
-        contentDescription = stringResource(R.string.take_back),
-        modifier = Modifier.size(20.dp),
-      )
-    }
+    TakeBack { chat.takeBack(message) }
   }
 }
+
+@Composable
+fun TakeBack(take: () -> Unit) =
+  IconButton(onClick = take) {
+    Icon(
+      painterResource(R.drawable.ic_undo),
+      contentDescription = stringResource(R.string.take_back),
+      modifier = Modifier.size(20.dp),
+    )
+  }
 
 /** A message in one line. */
 fun queuedText(parts: List<ChatPart>, image: String): String =
@@ -203,6 +226,7 @@ fun queuedText(parts: List<ChatPart>, image: String): String =
     .joinToString(" ") { part ->
       when (part) {
         is ChatPart.Text -> part.text.trim().replace(Regex("\\s+"), " ")
+        is ChatPart.Mention -> part.text
         is ChatPart.Reference -> "@${part.path}"
         is ChatPart.File -> fileName(part.path)
         is ChatPart.Image -> part.image.name ?: image

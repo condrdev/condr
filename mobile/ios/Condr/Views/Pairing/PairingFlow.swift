@@ -1209,7 +1209,7 @@ struct ConnectingStep: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(item.pane.name)
                                     .font(.subheadline.weight(.semibold))
-                                agentStatusLine(item.agent, kind: true)
+                                agentStatusLine(item.agent, in: item.pane, kind: true)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

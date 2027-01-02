@@ -50,7 +50,8 @@ struct BannerView: View {
                 )
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .accessibilityHint(
-                    session.pane(banner.ref)?.chat == true ? "Opens the chat" : "Opens its terminal"
+                    session.pane(banner.ref).map { $0.chat || $0.group } == true
+                        ? "Opens the chat" : "Opens its terminal"
                 )
             }
         }

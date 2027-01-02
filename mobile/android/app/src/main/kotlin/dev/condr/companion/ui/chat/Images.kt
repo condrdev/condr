@@ -67,7 +67,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import dev.condr.companion.R
-import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.OpenRoom
 import dev.condr.companion.model.Viewing
 import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.MobileException
@@ -87,7 +87,7 @@ private const val NEAREST = 8f
 @Composable
 fun ImageStrip(
   images: List<ChatImage>,
-  chat: OpenChat,
+  room: OpenRoom,
   modifier: Modifier = Modifier,
   widest: Dp = 105.dp,
   atEnd: Boolean = false,
@@ -110,8 +110,8 @@ fun ImageStrip(
             continue
           }
           val more = if (index == shown - 1) images.size - shown else 0
-          Picture(images[index], chat, HEIGHT, widest, more, hold) {
-            if (more > 0) all = true else chat.viewing = Viewing(images, index)
+          Picture(images[index], room, HEIGHT, widest, more, hold) {
+            if (more > 0) all = true else room.viewing = Viewing(images, index)
           }
         }
       }
@@ -140,15 +140,15 @@ private fun Less(tap: () -> Unit) {
 @Composable
 private fun fetched(
   image: ChatImage,
-  chat: OpenChat,
+  room: OpenRoom,
   known: ImageBitmap?,
   decode: suspend (ByteArray) -> ImageBitmap?,
 ): State<Result<ImageBitmap>?> =
-  produceState(known?.let { Result.success(it) }, image.id, chat.catchUps) {
+  produceState(known?.let { Result.success(it) }, image.id, room.catchUps) {
     if (value?.isSuccess == true) return@produceState
     value =
       try {
-        decode(chat.image(image.id))?.let { Result.success(it) }
+        decode(room.image(image.id))?.let { Result.success(it) }
           ?: Result.failure(MobileException.Invalid(image.name ?: image.mime))
       } catch (failure: MobileException) {
         Result.failure(failure)
@@ -162,14 +162,14 @@ private fun fetched(
 @Composable
 fun Picture(
   image: ChatImage,
-  chat: OpenChat,
+  room: OpenRoom,
   height: Dp,
   widest: Dp = height,
   more: Int = 0,
   hold: (() -> Unit)? = null,
   tap: (() -> Unit)? = null,
 ) {
-  val shown by fetched(image, chat, Pictures.known(image.id)) { Pictures.decoded(image.id, it) }
+  val shown by fetched(image, room, Pictures.known(image.id)) { Pictures.decoded(image.id, it) }
   val picture = shown?.getOrNull()
   val failed = shown?.isFailure == true
   val width =
@@ -223,7 +223,7 @@ fun Picture(
 
 /** Images over the whole screen, one at a time: a swipe leads to those beside it. */
 @Composable
-fun ImageViewer(viewing: Viewing, chat: OpenChat, close: () -> Unit) {
+fun ImageViewer(viewing: Viewing, room: OpenRoom, close: () -> Unit) {
   Dialog(
     onDismissRequest = close,
     DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -241,7 +241,7 @@ fun ImageViewer(viewing: Viewing, chat: OpenChat, close: () -> Unit) {
     var near by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("images")) {
       HorizontalPager(pages, Modifier.fillMaxSize(), userScrollEnabled = !near) { page ->
-        Large(viewing.images[page], chat, page == pages.settledPage) { near = it }
+        Large(viewing.images[page], room, page == pages.settledPage) { near = it }
       }
       Row(
         Modifier.fillMaxWidth()
@@ -280,8 +280,8 @@ fun ImageViewer(viewing: Viewing, chat: OpenChat, close: () -> Unit) {
 
 /** One of them, which two fingers or a double tap bring near; `near` hears of it. */
 @Composable
-private fun Large(image: ChatImage, chat: OpenChat, onShow: Boolean, near: (Boolean) -> Unit) {
-  val shown by fetched(image, chat, null) { Pictures.large(it) }
+private fun Large(image: ChatImage, room: OpenRoom, onShow: Boolean, near: (Boolean) -> Unit) {
+  val shown by fetched(image, room, null) { Pictures.large(it) }
   var scale by remember { mutableFloatStateOf(1f) }
   var offset by remember { mutableStateOf(Offset.Zero) }
   var size by remember { mutableStateOf(IntSize.Zero) }

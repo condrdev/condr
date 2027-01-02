@@ -448,6 +448,11 @@ class Layouts(private val paper: Paper) {
 fun Piece.Text.markerAt(density: Density): Offset =
   with(density) { Offset(side.text - (marker?.size?.width ?: 0) - 8.dp.toPx(), above.toFloat()) }
 
-/** Whether the phone opens a link of an answer: a web or mail address, never a path. */
+/** A link to a Member of the group chat, whose name follows (ADR 0120). */
+const val MEMBER_LINK = "condr-member:"
+
+/** Whether the phone opens a link of an answer: a web or mail address or a Member, never a path. */
 fun opens(target: String): Boolean =
-  listOf("https://", "http://", "mailto:").any { target.startsWith(it, ignoreCase = true) }
+  listOf("https://", "http://", "mailto:", MEMBER_LINK).any {
+    target.startsWith(it, ignoreCase = true)
+  }

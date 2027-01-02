@@ -1,7 +1,5 @@
 package dev.condr.companion
 
-import android.content.ContextWrapper
-import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -11,8 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -248,7 +247,7 @@ class ChatRowsTest {
   /** A table with a link, as the preview of something to choose. */
   @Test
   fun aLinkInATableIsOpenedAndATapBesideItIsForWhatTheTableStandsIn() {
-    val opened = ArrayList<String?>()
+    val opened = ArrayList<String>()
     var chosen = 0
     val address = "https://condr.dev"
     val link = RichText("condr", listOf(TextSpan(0u, 5u, TextStyle.Link(address))))
@@ -258,15 +257,14 @@ class ChatRowsTest {
         listOf(RichText("Site", emptyList()), RichText("What", emptyList())),
         listOf(listOf(link, RichText("Docs", emptyList()))),
       )
-    show {
-      val context = LocalContext.current
-      val recording =
-        object : ContextWrapper(context) {
-          override fun startActivity(intent: Intent) {
-            opened += intent.dataString
-          }
+    val recording =
+      object : UriHandler {
+        override fun openUri(uri: String) {
+          opened += uri
         }
-      CompositionLocalProvider(LocalContext provides recording) {
+      }
+    show {
+      CompositionLocalProvider(LocalUriHandler provides recording) {
         val width = LocalWindowInfo.current.containerSize.width
         Column(Modifier.clickable { chosen += 1 }) {
           val blocks = listOf(ChatBlock(0u, emptyList(), null, table))

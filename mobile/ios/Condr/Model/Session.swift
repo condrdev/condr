@@ -35,6 +35,8 @@ final class Session {
     private(set) var screen: TerminalScreen?
     /// The Chat on screen, when that is what the shown Pane holds (ADR 0115).
     private(set) var chat: ChatRoom?
+    /// The group chat on screen, or under the page of one of its Members (ADR 0120).
+    private(set) var group: GroupRoom?
     private(set) var handovers: [PaneRef: PaneHandover] = [:]
     @ObservationIgnored private var forking = false
     /// What is written in each Chat and not sent, as it is stored and as it is at hand.
@@ -50,7 +52,7 @@ final class Session {
     /// The Device id showing a pairing code with a slot, from Condr Cloud (ADR 0098).
     private let findDevice: @Sendable (String) async throws -> String
     /// Every Agent's last seen status, to notice the changes worth a banner.
-    private var statuses: [PaneRef: AgentStatus] = [:]
+    private var statuses: [PaneRef: AgentView] = [:]
 
     init(
         client: any CompanionProtocol, fingerprint: String, saved: SavedDeviceStore,
@@ -67,11 +69,9 @@ final class Session {
         self.drafts = drafts
         self.findDevice = findDevice
         devices = client.devices()
-        for device in devices {
-            workspaces[device.address] = client.workspaces(address: device.address)
-        }
+        for device in devices { workspaces[device.address] = read(device.address) }
         needsYou = client.needsYou()
-        statuses = Dictionary(uniqueKeysWithValues: agents.map { ($0.ref, $0.agent.status) })
+        statuses = Dictionary(uniqueKeysWithValues: agents.map { ($0.ref, $0.agent) })
     }
 
     /// At least one Device is paired, so the app shows its tabs rather than the welcome.
@@ -86,7 +86,7 @@ final class Session {
             case .devices:
                 devices = client.devices()
                 for device in devices where workspaces[device.address] == nil {
-                    workspaces[device.address] = client.workspaces(address: device.address)
+                    workspaces[device.address] = read(device.address)
                 }
                 workspaces = workspaces.filter { address, _ in
                     devices.contains { $0.address == address }
@@ -94,7 +94,7 @@ final class Session {
             case .needsYou:
                 needsYou = client.needsYou()
             case .device(let address):
-                workspaces[address] = client.workspaces(address: address)
+                workspaces[address] = read(address)
                 forgetDrafts(address)
             case .terminal(let address, let pane):
                 if shown == PaneRef(address: address, pane: pane) {
@@ -102,6 +102,9 @@ final class Session {
                 }
             case .chat(let address, let pane):
                 if chat?.ref == PaneRef(address: address, pane: pane) { chat?.refresh() }
+                if group?.ref.address == address { group?.refresh(pane) }
+            case .group(let address, let pane):
+                if group?.ref == PaneRef(address: address, pane: pane) { group?.refresh() }
             }
         }
         for event in client.takeEvents() {
@@ -116,15 +119,28 @@ final class Session {
         noticeChanges()
     }
 
+    /// The Device's Workspaces. To the lists a group chat is one Agent, as which it goes by its
+    /// own mark and its Team's name.
+    private func read(_ address: String) -> [WorkspaceView] {
+        var all = client.workspaces(address: address)
+        for at in all.indices {
+            for pane in all[at].panes.indices where all[at].panes[pane].group {
+                let team = all[at].panes[pane].title
+                all[at].panes[pane].agent?.kind = AgentMarks.group
+                all[at].panes[pane].agent?.label = team ?? localized(.groupChat)
+            }
+        }
+        return all
+    }
+
     /// An Agent elsewhere that came to need you or finished since the last look earns a
     /// banner (ADR 0024); one first seen in that state does not, the list shows it.
     private func noticeChanges() {
-        var seen: [PaneRef: AgentStatus] = [:]
+        var seen: [PaneRef: AgentView] = [:]
         for item in agents {
-            seen[item.ref] = item.agent.status
-            guard let before = statuses[item.ref], before != item.agent.status,
-                item.agent.status.needsYou || item.agent.status == .done,
-                shown != item.ref
+            seen[item.ref] = item.agent
+            guard let before = statuses[item.ref],
+                item.agent.calls(since: before, inGroup: item.pane.group), !shows(item)
             else { continue }
             let title =
                 switch item.agent.status {
@@ -136,8 +152,7 @@ final class Session {
                 Banner(
                     ref: item.ref, status: item.agent.status, kind: item.agent.kind,
                     title: title,
-                    detail:
-                        "\(item.pane.name(fallback: item.agent.label)) · \(place(item.workspace, item.device))",
+                    detail: item.pane.place(in: item.workspace, on: item.device),
                     quiet: router.showsHome))
         }
         statuses = seen
@@ -189,7 +204,7 @@ final class Session {
         }.value
         saved.add(device)
         devices = client.devices()
-        workspaces[device.address] = client.workspaces(address: device.address)
+        workspaces[device.address] = read(device.address)
         return device
     }
 
@@ -221,6 +236,7 @@ final class Session {
             shown = nil
             screen = nil
             chat = nil
+            group = nil
         }
         client.forget(address: address)
         saved.remove(address)
@@ -246,15 +262,29 @@ final class Session {
     /// a connected one's change already raises a `Banner`, and the Pane on screen none.
     func presents(_ pushed: PushedPane) -> Bool {
         guard let ref = ref(pushed) else { return true }
-        return device(ref.address)?.status != .connected && shown != ref
+        return device(ref.address)?.status != .connected && !shows(ref)
     }
 
+    /// The person looks at it; at a group chat on the page of one of its Members too.
+    func shows(_ ref: PaneRef) -> Bool { shown == ref || group?.ref == ref }
+
+    /// Whether the person sees there what it calls for. On a Member's page that is what the
+    /// Member needs itself, and what its group answers.
+    private func shows(_ item: AgentItem) -> Bool {
+        guard shown != item.ref, item.agent.status.needsYou, let shown,
+            isMember(shown, of: item.ref)
+        else { return shows(item.ref) }
+        let asker = item.agent.detail.flatMap { BlockedOn($0, inGroup: true).member }
+        return asker != nil && asker == pane(shown)?.title
+    }
+
+    /// A Member's Chat too, which no list has.
     func pane(_ ref: PaneRef) -> PaneView? {
-        workspaces[ref.address]?.lazy.flatMap(\.panes).first { $0.id == ref.pane }
+        workspaces[ref.address]?.lazy.flatMap { $0.panes + $0.members }.first { $0.id == ref.pane }
     }
 
     func workspace(of ref: PaneRef) -> WorkspaceView? {
-        workspaces[ref.address]?.first { $0.panes.contains { $0.id == ref.pane } }
+        workspaces[ref.address]?.first { ($0.panes + $0.members).contains { $0.id == ref.pane } }
     }
 
     // MARK: Workspaces (ADR 0112)
@@ -294,6 +324,18 @@ final class Session {
             }
             return try client.createChat(
                 address: address, workspace: workspace, agent: agent.kind)
+        }
+        return PaneRef(address: address, pane: pane)
+    }
+
+    func teams(_ address: String) async throws -> [TeamChoice] {
+        try await ask { try $0.teams(address: address) }
+    }
+
+    /// Opens a group chat with the Team in the Workspace (ADR 0120).
+    func startGroup(_ address: String, _ workspace: UInt64, team: String) async throws -> PaneRef {
+        let pane = try await ask {
+            try $0.startGroup(address: address, workspace: workspace, team: team)
         }
         return PaneRef(address: address, pane: pane)
     }
@@ -457,9 +499,8 @@ final class Session {
         _ ref: PaneRef, rows: UInt16, columns: UInt16, cellWidth: UInt16, cellHeight: UInt16
     ) {
         // The Pane may have been a Chat a moment ago.
-        if shown != ref || chat != nil {
-            chat?.leave()
-            chat = nil
+        if shown != ref || chat != nil || group != nil {
+            giveWay()
             shown = ref
             screen = client.terminal(address: ref.address, pane: ref.pane)
             alerts.dismissBanner(for: ref)
@@ -471,7 +512,7 @@ final class Session {
 
     /// The Pane left the screen or the app went inactive: focus and sizing go back.
     func hide(_ ref: PaneRef) {
-        guard shown == ref, chat == nil else { return }
+        guard shown == ref, chat == nil, group == nil else { return }
         hideTerminal(ref)
         shown = nil
     }
@@ -482,20 +523,37 @@ final class Session {
         screen = nil
     }
 
-    // MARK: The Chat on screen (ADR 0115)
+    // MARK: The Chat or group chat on screen (ADR 0115, ADR 0120)
+
+    /// What was on screen goes, but for the group chat `member` is of, which its page is over.
+    private func giveWay(to member: PaneRef? = nil) {
+        if let shown, chat == nil, group == nil { hideTerminal(shown) }
+        chat?.leave()
+        chat = nil
+        if let group, member.map({ isMember($0, of: group.ref) }) != true {
+            group.leave()
+            self.group = nil
+        }
+    }
+
+    private func isMember(_ ref: PaneRef, of group: PaneRef) -> Bool {
+        ref.address == group.address && pane(ref)?.memberOf == group.pane
+    }
+
+    private func writer(_ ref: PaneRef) -> ChatWriter {
+        let writer = writers[ref] ?? ChatWriter(ref, drafts: drafts, alerts: alerts)
+        writers[ref] = writer
+        return writer
+    }
 
     /// The Chat in `ref` is now on screen: its watch begins, and it is seen.
     @discardableResult
     func enter(_ ref: PaneRef) -> ChatRoom? {
         if let chat, chat.ref == ref { return chat }
-        if let shown, chat == nil { hideTerminal(shown) }
-        chat?.leave()
-        chat = nil
+        giveWay(to: ref)
         do {
             let opened = try client.openChat(address: ref.address, pane: ref.pane)
-            let writer = writers[ref] ?? ChatWriter(ref, drafts: drafts, alerts: alerts)
-            writers[ref] = writer
-            chat = ChatRoom(ref, chat: opened, writer: writer, alerts: alerts)
+            chat = ChatRoom(ref, chat: opened, writer: writer(ref), alerts: alerts)
             shown = ref
             alerts.dismissBanner(for: ref)
         } catch {
@@ -504,20 +562,61 @@ final class Session {
         return chat
     }
 
+    /// The group chat in `ref` is now on screen, or again once a Member's page is gone.
+    @discardableResult
+    func enterGroup(_ ref: PaneRef) -> GroupRoom? {
+        if let group, group.ref == ref {
+            chat?.leave()
+            chat = nil
+            shown = ref
+            return group
+        }
+        giveWay()
+        do {
+            let opened = try client.openGroup(address: ref.address, pane: ref.pane)
+            group = GroupRoom(
+                ref, group: opened, writer: writer(ref), drafts: drafts, alerts: alerts)
+            shown = ref
+            alerts.dismissBanner(for: ref)
+        } catch {
+            alerts.report(error.words)
+        }
+        return group
+    }
+
     /// Watches it anew, after its Server stopped showing it.
     func enterAgain(_ ref: PaneRef) {
-        let style = chat?.style
-        leave(ref)
-        let room = enter(ref)
+        let old: Room? = group?.ref == ref ? group : chat
+        let style = old?.style
+        let room: Room?
+        if old is GroupRoom {
+            giveWay()
+            room = enterGroup(ref)
+        } else {
+            leave(ref)
+            room = enter(ref)
+        }
         // Its page is as wide as before, and says so only when that changes.
         if let style { room?.lay(style) }
     }
 
+    /// Its page is gone, or another is over it.
     func leave(_ ref: PaneRef) {
-        guard let chat, chat.ref == ref else { return }
-        chat.leave()
-        self.chat = nil
-        shown = nil
+        if let chat, chat.ref == ref {
+            chat.leave()
+            self.chat = nil
+            shown = nil
+            // The pages under it may have gone with it.
+            guard let group, !router.holds(group.ref) else { return }
+            group.leave()
+            self.group = nil
+        } else if let group, group.ref == ref,
+            router.over(ref).map({ isMember($0, of: ref) }) != true
+        {
+            group.leave()
+            self.group = nil
+            if shown == ref { shown = nil }
+        }
     }
 
     /// Opens another Chat that begins as the one on screen, up to the answer in `row`.
@@ -539,7 +638,7 @@ final class Session {
         guard device(address)?.connected == true, let workspaces = workspaces[address],
             !workspaces.isEmpty
         else { return }
-        keepDrafts(workspaces.flatMap(\.panes).map(\.id), of: address)
+        keepDrafts(workspaces.flatMap { $0.panes + $0.members }.map(\.id), of: address)
     }
 
     /// Forgets what was written to the Device's Chats but these.

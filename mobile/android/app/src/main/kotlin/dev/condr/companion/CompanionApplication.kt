@@ -7,6 +7,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dev.condr.companion.demo.DemoChatState
+import dev.condr.companion.demo.DemoGroupState
 import dev.condr.companion.demo.DemoScene
 import dev.condr.companion.ui.chat.leftCopies
 import java.util.concurrent.atomic.AtomicBoolean
@@ -24,11 +25,21 @@ class CompanionApplication : Application() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   /** The stores for the scene the Activity was launched into, or the real ones. */
-  fun stores(scene: DemoScene?, chat: DemoChatState = DemoChatState.ASKS): Stores {
+  fun stores(
+    scene: DemoScene?,
+    chat: DemoChatState = DemoChatState.ASKS,
+    group: DemoGroupState? = null,
+  ): Stores {
     val current = stores
-    if (current != null && current.scene == scene && current.shownChat == chat) return current
+    if (
+      current != null &&
+        current.scene == scene &&
+        current.shownChat == chat &&
+        current.shownGroup == group
+    )
+      return current
     current?.client?.shutdown()
-    val built = if (scene == null) Stores.make(this) else Stores.demo(this, scene, chat)
+    val built = if (scene == null) Stores.make(this) else Stores.demo(this, scene, chat, group)
     stores = built
     return built
   }

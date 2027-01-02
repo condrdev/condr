@@ -32,6 +32,7 @@ import uniffi.condr_mobile.PaneView
 import uniffi.condr_mobile.PastConversation
 import uniffi.condr_mobile.PastConversations
 import uniffi.condr_mobile.SavedDevice
+import uniffi.condr_mobile.TeamChoice
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
 import uniffi.condr_mobile.WorktreeOptions
@@ -88,7 +89,11 @@ class Session(
   var chat: OpenChat? by mutableStateOf(null)
     private set
 
-  /** Why the shown Pane's Chat could not be opened. */
+  /** The group chat in the shown Pane, or whose Member's Chat is there (ADR 0120). */
+  var group: OpenGroup? by mutableStateOf(null)
+    private set
+
+  /** Why the shown Pane's Chat or group chat could not be opened. */
   var chatProblem: ChatEnded? by mutableStateOf(null)
     private set
 
@@ -99,11 +104,11 @@ class Session(
   private val givenUp = HashSet<PaneRef>()
 
   /** Every Agent's last seen status, to notice the changes worth a banner. */
-  private var statuses: Map<PaneRef, AgentStatus>
+  private var statuses: Map<PaneRef, AgentView>
 
   init {
     for (device in devices) workspaces[device.address] = client.workspaces(device.address)
-    statuses = agents.associate { it.ref to it.agent.status }
+    statuses = agents.associate { it.ref to it.agent }
   }
 
   /** At least one Device is paired, so the app shows its tabs rather than the welcome. */
@@ -133,7 +138,13 @@ class Session(
             screen = client.terminal(change.address, change.pane)
           }
         }
-        is Change.Chat -> chat?.takeIf { it.ref == PaneRef(change.address, change.pane) }?.changed()
+        is Change.Chat -> {
+          chat?.takeIf { it.ref == PaneRef(change.address, change.pane) }?.changed()
+          // A Member's Chat may be open for what it asks as well.
+          group?.takeIf { it.ref.address == change.address }?.memberChanged(change.pane)
+        }
+        is Change.Group ->
+          group?.takeIf { it.ref == PaneRef(change.address, change.pane) }?.changed()
       }
     }
     for (event in client.takeEvents()) {
@@ -160,26 +171,40 @@ class Session(
    * 0024); one first seen in that state does not, the list shows it.
    */
   private fun noticeChanges() {
-    val seen = HashMap<PaneRef, AgentStatus>()
+    val seen = HashMap<PaneRef, AgentView>()
     for (item in agents) {
-      seen[item.ref] = item.agent.status
+      seen[item.ref] = item.agent
       val before = statuses[item.ref] ?: continue
       val status = item.agent.status
-      if (before == status || !(status.needsYou || status == AgentStatus.DONE)) continue
-      if (shown == item.ref) continue
+      if (!item.agent.calls(before, item.pane.group) || shown == item.ref) continue
+      // A Member's Chat is its group's, and shows what that Member needs itself.
+      val member = shown?.takeIf { it.address == item.ref.address }?.let(::pane)
+      if (
+        member?.memberOf == item.ref.pane &&
+          (!status.needsYou || item.pane.said?.first == member.name)
+      )
+        continue
       val title =
         when (status) {
           AgentStatus.BLOCKED -> R.string.agent_needs_you
           AgentStatus.ERROR -> R.string.agent_failed
           else -> R.string.agent_done
         }
+      val group = item.pane.group
       alerts.raise(
         Banner(
           ref = item.ref,
           status = status,
           kind = item.agent.kind,
-          title = context.getString(title, item.agent.label),
-          detail = "${item.pane.name(item.agent.label)} · ${place(item.workspace, item.device)}",
+          group = group,
+          title = context.getString(title, if (group) item.pane.name else item.agent.label),
+          detail =
+            listOfNotNull(
+                if (item.pane.paused) context.getString(R.string.group_paused)
+                else item.pane.name(item.agent.label).takeIf { !group },
+                place(item.workspace, item.device),
+              )
+              .joinToString(" · "),
           quiet = router.showsHome,
         ),
       )
@@ -255,8 +280,8 @@ class Session(
   /** Stops using a Device here; revoking the phone is done on the Device (ADR 0040). */
   fun forget(address: String) {
     if (shown?.address == address) {
-      chat?.leave()
-      chat = null
+      leaveChat()
+      leaveGroup()
       shown = null
       screen = null
     }
@@ -286,11 +311,17 @@ class Session(
     return device(ref.address)?.connected != true && shown != ref
   }
 
+  /** A Pane in the lists, or a Member's of a group chat in them (ADR 0120). */
   fun pane(ref: PaneRef): PaneView? =
-    workspaces[ref.address]?.asSequence()?.flatMap { it.panes }?.firstOrNull { it.id == ref.pane }
+    workspaces[ref.address]
+      ?.asSequence()
+      ?.flatMap { it.everyPane }
+      ?.firstOrNull { it.id == ref.pane }
 
   fun workspace(ref: PaneRef): WorkspaceView? =
-    workspaces[ref.address]?.firstOrNull { workspace -> workspace.panes.any { it.id == ref.pane } }
+    workspaces[ref.address]?.firstOrNull { workspace ->
+      workspace.everyPane.any { it.id == ref.pane }
+    }
 
   // Workspaces (ADR 0112)
 
@@ -327,6 +358,11 @@ class Session(
 
   suspend fun createChat(address: String, workspace: ULong, agent: String): PaneRef =
     PaneRef(address, ask { createChat(address, workspace, agent) })
+
+  suspend fun teams(address: String): List<TeamChoice> = ask { teams(address) }
+
+  suspend fun startGroup(address: String, workspace: ULong, team: String): PaneRef =
+    PaneRef(address, ask { startGroup(address, workspace, team) })
 
   /** What the Agents' CLIs have recorded, in `workspace`'s folder or on the whole Device. */
   suspend fun pastConversations(
@@ -446,24 +482,28 @@ class Session(
   }
 
   /**
-   * The Pane now on screen is a Chat, which stays open under its own pages and through a rotation
-   * (ADR 0115).
+   * The Pane now on screen is a Chat or a group chat, which stays open under its own pages and
+   * through a rotation (ADR 0115), a group chat under its Members' Chats too (ADR 0120).
    */
   fun showChat(ref: PaneRef) {
     // A terminal shown till now gives its focus and size back.
     shown?.takeIf { it != ref }?.let(::hide)
     shown = ref
     alerts.dismissBanner(ref)
-    if (chat?.ref == ref) return
-    chat?.leave()
-    chat = null
+    if (chat?.ref != ref) leaveChat()
+    val pane = pane(ref)
+    if (group?.ref != ref && group?.ref != pane?.memberOf?.let { PaneRef(ref.address, it) })
+      leaveGroup()
+    if (chat?.ref == ref || group?.ref == ref) return
     chatProblem = null
     try {
       val writing =
         writings.getOrPut(ref) {
           Writing(preferences.draft(ref)) { preferences.keepDraft(ref, it) }
         }
-      chat = OpenChat(ref, client.openChat(ref.address, ref.pane), writing, alerts::report)
+      if (pane?.group == true)
+        group = OpenGroup(ref, client.openGroup(ref.address, ref.pane), writing, alerts::report)
+      else chat = OpenChat(ref, client.openChat(ref.address, ref.pane), writing, alerts::report)
     } catch (_: MobileException.ChatsUnsupported) {
       chatProblem = ChatEnded.Unsupported
     } catch (failure: MobileException) {
@@ -472,11 +512,32 @@ class Session(
   }
 
   fun leaveChat(ref: PaneRef) {
-    if (chat?.ref == ref) {
-      chat?.leave()
-      chat = null
-    }
+    if (chat?.ref == ref) leaveChat()
+    // Under a Member's Chat it is still open, and not under a terminal.
+    val top = router.path.lastOrNull()?.pane
+    if (group?.ref.let { it != top && it?.pane != top?.let(::pane)?.memberOf }) leaveGroup()
     if (shown == ref) shown = null
+  }
+
+  /** What is open in `ref`, a Chat or a group chat. */
+  fun room(ref: PaneRef): OpenRoom? =
+    chat?.takeIf { it.ref == ref } ?: group?.takeIf { it.ref == ref }
+
+  /** Once more, after the computer stopped showing it. */
+  fun openAgain(ref: PaneRef) {
+    if (chat?.ref == ref) leaveChat()
+    if (group?.ref == ref) leaveGroup()
+    showChat(ref)
+  }
+
+  private fun leaveChat() {
+    chat?.leave()
+    chat = null
+  }
+
+  private fun leaveGroup() {
+    group?.leave()
+    group = null
   }
 
   /** A terminal image's PNG once the library fetched it (ADR 0065). */

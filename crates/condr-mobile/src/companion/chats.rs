@@ -1,36 +1,34 @@
-//! The Chats on screen (ADR 0115). Each has a watch of its own on its Device's connection,
-//! opened again from where it was whenever the connection is made again, and what its
-//! updates add up to is kept here, apart from the Companion's one lock: an answer's
-//! Markdown is read on the connection's pump, never on the app's main thread.
+//! The Chats on screen (ADR 0115), each followed by a watch of its own ([`rooms`]): an
+//! answer's Markdown is read on the connection's pump, never on the app's main thread.
 
 use super::*;
 use condr_client::chat::RequestParts;
 use condr_core::chat::{
-    ChatUpdate, Entry, EntryContent, EntryId, FAST_SPEED, MAX_CHAT_IMAGE_BYTES,
-    MAX_PASTED_TEXT_BYTES, MessageId, Origin, QueuedMessage, RequestAnswer, STANDARD_SPEED, Sender,
-    plain_text,
+    ChatUpdate, Entry, EntryContent, EntryId, FAST_SPEED, MAX_PASTED_TEXT_BYTES, MessageId, Origin,
+    QueuedMessage, RequestAnswer, STANDARD_SPEED, Sender, plain_text,
 };
+use condr_core::group::said_parts;
 use condr_core::protocol::{
-    Caller, ChatActor, ChatChange, ChatFileQuery, ChatFork, ChatMessageRef, ChatOpen, ChatPlace,
+    Caller, ChatActor, ChatChange, ChatFork, ChatMessageRef, ChatOpen, ChatPlace,
     ChatRequest as Ask, ChatSend, ChatWatch, ConversationOpen, ConversationQuery, Failure,
     Handover, HandoverProgress,
 };
-use condr_core::{AgentKind, WorkspaceId, absolute_path};
+use condr_core::{AgentKind, WorkspaceId};
 
+mod content;
 mod handover;
-mod markdown;
+pub(super) mod markdown;
 mod past;
-mod room;
 mod rows;
-mod views;
+pub(super) mod views;
 
 pub use handover::HandoverStep;
 pub use markdown::*;
 pub use past::{PastConversation, PastConversationFailure, PastConversations};
 pub use views::*;
 
-use room::Received;
-pub(super) use room::Room;
+pub(super) use content::Content;
+use rows::RowContent;
 
 pub(super) const BY: Caller = Caller::app(Origin::Phone);
 
@@ -39,121 +37,9 @@ pub(super) const BY: Caller = Caller::app(Origin::Phone);
 /// the Device, so the app calls them off its main thread.
 #[derive(uniffi::Object)]
 pub struct Chat {
-    shared: Arc<Shared>,
-    address: String,
-    room: Arc<Room>,
-}
-
-impl Device {
-    /// Opens `room`'s watch from what it has, in place of the one before. A Server without
-    /// Chats is never asked for one.
-    fn open_watch(&mut self, room: &Room) {
-        let mut content = room.lock();
-        if let Some(id) = content.watch.take() {
-            self.send(ClientMessage::Cancel { id });
-        }
-        if !self.takes_chats {
-            drop(content);
-            return room.end(ChatEnded::Unsupported);
-        }
-        content.ended = None;
-        let position = content.model.position();
-        content.watch = self.call(Ask::WatchChat(ChatWatch {
-            pane: room.pane,
-            position,
-        }));
-    }
-
-    /// After every Bootstrap, as each watch is (ADR 0104).
-    pub(super) fn reopen_chats(&mut self) {
-        for room in self.chats.clone() {
-            self.open_watch(&room);
-        }
-    }
-
-    /// The Chat on screen, which is the one opened last.
-    pub(super) fn chat_in_front(&self) -> Option<PaneId> {
-        self.chats.last().map(|room| room.pane)
-    }
-
-    /// Says which Chat the person looks at, while the app is `active`: a terminal says so
-    /// by its focus.
-    pub(super) fn look(&mut self, active: bool) {
-        let pane = self.chat_in_front().filter(|_| active);
-        let (Some(server_id), Some(session_id)) = (self.model.server_id(), self.model.session_id())
-        else {
-            return;
-        };
-        if self.io.is_none() || !self.takes_chats || pane == self.looking {
-            return;
-        }
-        self.looking = pane;
-        self.send(ClientMessage::Looking {
-            server_id,
-            session_id,
-            pane,
-        });
-    }
-}
-
-impl Shared {
-    /// Applies an update of a Chat's watch with no lock but the Chat's own, since a long
-    /// one takes a while to read.
-    pub(super) fn chat_updated(
-        self: &Arc<Self>,
-        state: MutexGuard<'_, State>,
-        address: &str,
-        watch: u64,
-        outcome: Result<ChatUpdate, Failure>,
-    ) {
-        let rooms = state
-            .devices
-            .get(address)
-            .map(|device| device.chats.clone());
-        drop(state);
-        let mut rooms = rooms.into_iter().flatten();
-        let Some(room) = rooms.find(|room| room.lock().watch == Some(watch)) else {
-            return;
-        };
-        let received = room.receive(watch, outcome);
-        let mut state = self.lock();
-        if let Some(device) = state.devices.get_mut(address) {
-            match received {
-                Received::Stale => return,
-                Received::Applied => {}
-                Received::Reopen => {
-                    // Unless the connection ended meanwhile, or the Chat was left.
-                    if room.lock().watch == Some(watch) {
-                        device.open_watch(&room);
-                    }
-                }
-                Received::Ended => device.send(ClientMessage::Cancel { id: watch }),
-            }
-        }
-        state.mark(Change::Chat {
-            address: address.to_owned(),
-            pane: room.pane.as_u64(),
-        });
-        drop(state);
-        self.wake.notify_one();
-    }
-}
-
-impl State {
-    /// Every open Chat of the Device shows whether it is up to date.
-    pub(super) fn mark_chats(&mut self, address: &str) {
-        let panes: Vec<PaneId> = self
-            .devices
-            .get(address)
-            .map(|device| device.chats.iter().map(|room| room.pane).collect())
-            .unwrap_or_default();
-        for pane in panes {
-            self.mark(Change::Chat {
-                address: address.to_owned(),
-                pane: pane.as_u64(),
-            });
-        }
-    }
+    pub(super) shared: Arc<Shared>,
+    pub(super) address: String,
+    pub(super) room: Arc<Room<Content>>,
 }
 
 #[uniffi::export]
@@ -161,29 +47,7 @@ impl Companion {
     /// The Chat in `pane`, now on screen. It fills once its Device is connected and says
     /// what changed as [`Change::Chat`]; a Device whose Condr has no Chats refuses it.
     pub fn open_chat(&self, address: String, pane: u64) -> Result<Arc<Chat>, MobileError> {
-        let room = Arc::new(Room::new(PaneId::from_u64(pane)));
-        let mut state = self.shared.lock();
-        let active = !state.inactive;
-        let device = state
-            .devices
-            .get_mut(&address)
-            .ok_or_else(|| MobileError::Invalid("no such device".into()))?;
-        if device.status == DeviceStatus::Connected && !device.takes_chats {
-            return Err(MobileError::ChatsUnsupported(NO_CHATS.into()));
-        }
-        device.chats.push(Arc::clone(&room));
-        if device.io.is_some() {
-            device.open_watch(&room);
-            device.look(active);
-        }
-        device.model.mark_seen(room.pane);
-        state.mark(Change::Chat {
-            address: address.clone(),
-            pane,
-        });
-        state.mark_device(&address);
-        drop(state);
-        self.shared.wake.notify_one();
+        let room = self.shared.enter(&address, pane, true)?;
         Ok(Arc::new(Chat {
             shared: Arc::clone(&self.shared),
             address,
@@ -235,6 +99,11 @@ impl Chat {
     /// A row's text, for Copy and Select Text: an answer's as its Agent wrote it.
     pub fn text(&self, row: String) -> Option<String> {
         let content = self.room.lock();
+        let made = content.rows.iter().find(|made| made.id == row);
+        if let RowContent::Made(ChatRowContent::Message { parts, .. }) = &made?.content {
+            let parts: Vec<_> = parts.iter().cloned().map(Into::into).collect();
+            return Some(plain_text(&parts));
+        }
         match &content.model.entry(&rows::entry_of(&row)?)?.content {
             EntryContent::User(message) => Some(plain_text(&message.parts)),
             EntryContent::Answer { text } => Some(text.clone()),
@@ -318,7 +187,7 @@ impl Chat {
             &self.address,
             Ask::TakeBackChatMessage(message)
         )
-        .map(|draft| parts(&draft.parts))
+        .map(|draft| parts(&said_parts(&draft.parts)))
     }
 
     /// Puts a queued message into the Turn under way.
@@ -482,21 +351,8 @@ impl Chat {
 
     /// The Workspace's files and folders that fit `query`, best first.
     pub fn search_files(&self, query: String) -> Result<Vec<ChatFile>, MobileError> {
-        let found = ask!(
-            self.shared,
-            &self.address,
-            Ask::SearchChatFiles(ChatFileQuery {
-                pane: self.room.pane,
-                query,
-            })
-        )?;
-        Ok(found
-            .into_iter()
-            .map(|file| ChatFile {
-                path: file.path.to_string(),
-                folder: file.folder,
-            })
-            .collect())
+        let pane = self.room.pane;
+        self.shared.search_files(&self.address, pane, query)
     }
 
     /// Uploads an image as it is chosen, and returns the part of a message that names it.
@@ -506,76 +362,26 @@ impl Chat {
         mime: String,
         name: Option<String>,
     ) -> Result<ChatPart, MobileError> {
-        if image.len() > MAX_CHAT_IMAGE_BYTES {
-            return Err(MobileError::Invalid("The image is over 16 MiB.".into()));
-        }
-        let id = uuid::Uuid::now_v7().to_string();
-        let link = self.shared.stream_link(&self.address)?;
-        condr_client::upload_chat_image(link.opener()?, self.room.pane, id.clone(), &image)?;
-        Ok(ChatPart::Image {
-            image: ChatImage {
-                id,
-                mime,
-                name,
-                bytes: image.len() as u64,
-            },
-        })
+        let pane = self.room.pane;
+        self.shared
+            .upload_image(&self.address, pane, image, mime, name)
     }
 
     /// Uploads the file at `path` on this phone into the Workspace, and returns the part of
     /// a message that names it. Text [`chat_text_is_file`] says so of goes this way too.
     pub fn upload_file(&self, path: String) -> Result<ChatPart, MobileError> {
-        let place = {
-            let state = self.shared.lock();
-            let session = state
-                .devices
-                .get(&self.address)
-                .and_then(|device| device.model.session());
-            session.and_then(|session| {
-                let workspace = session.workspace_for_pane(self.room.pane)?;
-                Some((workspace.id(), workspace.root_directory().to_path_buf()))
-            })
-        };
-        let Some((workspace, root)) = place else {
-            return Err(MobileError::Connection("Not connected.".into()));
-        };
-        let link = self.shared.stream_link(&self.address)?;
-        let dropped = condr_client::drop_file(
-            link.opener()?,
-            path.as_ref(),
-            workspace,
-            &condr_client::TransferCancel::default(),
-            |_, _| {},
-        )?;
-        Ok(ChatPart::File {
-            path: absolute_path(&root, &dropped)
-                .to_string_lossy()
-                .into_owned(),
-        })
+        let pane = self.room.pane;
+        self.shared.upload_file(&self.address, pane, &path)
     }
 
     /// An image's bytes in its own format; the app keeps what it has decoded.
     pub fn image(&self, id: String) -> Result<Vec<u8>, MobileError> {
-        let link = self.shared.stream_link(&self.address)?;
-        Ok(condr_client::fetch_chat_image(
-            link.opener()?,
-            self.room.pane,
-            id,
-        )?)
+        self.shared.image(&self.address, self.room.pane, id)
     }
 
     /// The Chat is no longer on screen: its watch ends, and with it this object's use.
     pub fn leave(&self) {
-        let mut state = self.shared.lock();
-        let active = !state.inactive;
-        if let Some(device) = state.devices.get_mut(&self.address) {
-            device.chats.retain(|room| !Arc::ptr_eq(room, &self.room));
-            if let Some(id) = self.room.lock().watch.take() {
-                device.send(ClientMessage::Cancel { id });
-            }
-            device.look(active);
-        }
-        self.room.leave();
+        self.shared.leave(&self.address, &self.room);
     }
 }
 
@@ -612,26 +418,14 @@ impl Chat {
         ask!(self.shared, &self.address, Ask::SendChatMessage(message)).map(Into::into)
     }
 
-    /// Sends it, once more if the connection ends before the answer.
     fn send_message(&self, message: ChatSend) -> Result<ChatSent, MobileError> {
-        let mut cut_off = None;
-        loop {
-            let message = ChatSend {
-                steer: message.steer && !self.room.lock().model.is_held(),
+        self.shared.send_once_more(&self.room, || {
+            let steer = message.steer && !self.room.lock().model.is_held();
+            self.ask_to_send(ChatSend {
+                steer,
                 ..message.clone()
-            };
-            match self.ask_to_send(message) {
-                Err(error @ MobileError::Interrupted(_)) => cut_off = Some(error),
-                // The connection that came after it has ended too.
-                Err(MobileError::Connection(_)) if cut_off.is_some() => {}
-                sent => return sent,
-            }
-            if !self.room.wait_caught_up()
-                && let Some(error) = cut_off.take()
-            {
-                return Err(error);
-            }
-        }
+            })
+        })
     }
 
     fn nothing_changed(&self) -> ChatChange {

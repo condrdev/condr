@@ -1,9 +1,5 @@
 package dev.condr.companion.ui.chat
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -49,11 +45,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocaleList
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -210,12 +207,12 @@ private fun TextLayoutResult.linkAt(at: Offset): String? {
   return layoutInput.text.getStringAnnotations(LINK, offset, offset).firstOrNull()?.item
 }
 
-/** Opens a web or mail address; one no app takes does nothing. */
-private fun openLink(context: Context, link: String) {
+/** Opens a link of an answer; one that nothing takes does nothing. */
+private fun UriHandler.open(link: String) {
   if (!opens(link)) return
   try {
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
-  } catch (_: ActivityNotFoundException) {}
+    openUri(link)
+  } catch (_: IllegalArgumentException) {}
 }
 
 private val CORNER = 12.dp
@@ -331,7 +328,7 @@ private fun Modifier.held(
   texts: List<TextLayoutResult> = emptyList(),
   link: (Offset) -> String? = { null },
 ): Modifier {
-  val context = LocalContext.current
+  val uris = LocalUriHandler.current
   val label = stringResource(R.string.actions)
   val links =
     remember(piece) {
@@ -345,7 +342,7 @@ private fun Modifier.held(
     }
   val open = links.map { (target, name) ->
     CustomAccessibilityAction(stringResource(R.string.open_link, name)) {
-      openLink(context, target)
+      uris.open(target)
       true
     }
   }
@@ -353,7 +350,7 @@ private fun Modifier.held(
       if (hold != null)
         detectTapGestures(
           onLongPress = hold,
-          onTap = { at -> link(at)?.let { openLink(context, it) } },
+          onTap = { at -> link(at)?.let { uris.open(it) } },
         )
       else
         awaitEachGesture {
@@ -363,7 +360,7 @@ private fun Modifier.held(
           down.consume()
           waitForUpOrCancellation()?.let { up ->
             up.consume()
-            openLink(context, target)
+            uris.open(target)
           }
         }
     }

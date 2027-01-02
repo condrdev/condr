@@ -18,6 +18,15 @@ nonisolated extension PaneView: @retroactive Identifiable {
     }
 
     var name: String { name(fallback: agent?.label ?? "Shell") }
+
+    /// A group chat that waits only to be told to go on (ADR 0120).
+    var paused: Bool { group && agent?.status == .blocked && agent?.detail == nil }
+
+    /// Where it is, after its name; a group chat's stands elsewhere already.
+    func place(in workspace: String, on device: String) -> String {
+        let first = group ? (paused ? localized(.groupPaused) : nil) : name
+        return [first, workspace, device].compactMap(\.self).joined(separator: " · ")
+    }
 }
 
 nonisolated extension NeedsYouItem: @retroactive Identifiable {
@@ -30,9 +39,18 @@ extension AgentView {
     /// The mark from `assets/agents` for the Agent's kind, or none for a kind this build
     /// has no mark for.
     var mark: ImageResource? { AgentMarks.resource(for: kind) }
+
+    /// Whether it came to call for the person since `before`. In a group chat another Member may
+    /// need them while one does (ADR 0120).
+    func calls(since before: AgentView, inGroup: Bool) -> Bool {
+        let another = inGroup && status.needsYou && detail != nil && detail != before.detail
+        return (status.needsYou || status == .done) && (status != before.status || another)
+    }
 }
 
 enum AgentMarks {
+    /// Stands for a group chat's Members together (ADR 0120).
+    nonisolated static let group = "group"
     private static let marks: [String: ImageResource] = [
         "antigravity": .agentAntigravity, "claude": .agentClaude, "codebuddy": .agentCodebuddy,
         "codex": .agentCodex,
@@ -124,12 +142,20 @@ extension Array where Element == AgentItem {
 func place(_ workspace: String, _ device: String) -> String { "\(workspace) · \(device)" }
 
 /// A Blocked Agent's `detail` as the agent wrote it (ADR 0024): "Tool: command" for a
-/// permission, else a question or the notification's text.
+/// permission, else a question or the notification's text. In a group chat the Member's name
+/// comes first.
 struct BlockedOn {
+    var member: String?
     let tool: String?
     let text: String
 
-    init(_ raw: String) {
+    init(_ raw: String, inGroup: Bool = false) {
+        var raw = raw
+        if inGroup {
+            let parts = raw.split(separator: ": ", maxSplits: 1).map(String.init)
+            member = parts.first
+            raw = parts.count > 1 ? parts[1] : ""
+        }
         if let colon = raw.range(of: ": "),
             raw[..<colon.lowerBound].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" })
         {

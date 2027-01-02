@@ -19,6 +19,8 @@ data class Banner(
   val kind: String?,
   val title: String,
   val detail: String,
+  /** It is a group chat's (ADR 0120). */
+  val group: Boolean = false,
   /** Raised while the first screen is showing, which shows the change itself: felt, not shown. */
   val quiet: Boolean = false,
   val id: UUID = UUID.randomUUID(),

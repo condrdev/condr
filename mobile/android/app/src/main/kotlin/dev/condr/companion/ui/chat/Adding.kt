@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.condr.companion.R
 import dev.condr.companion.model.Attachment
-import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.OpenRoom
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.LocalStores
 import java.io.File
@@ -66,12 +66,12 @@ class Adding(
 
 /** Belongs to the page and not to the composer, which a Request may replace meanwhile. */
 @Composable
-fun rememberAdding(chat: OpenChat): Adding {
+fun rememberAdding(room: OpenRoom): Adding {
   val alerts = LocalStores.current.alerts
   val context = LocalContext.current.applicationContext
   val resources = LocalResources.current
   // Decoding and copying go on without the page.
-  val scope = chat.writing.scope
+  val scope = room.writing.scope
   /** Where the camera puts its photo; the system may end the app while it is open. */
   var taken by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -81,7 +81,7 @@ fun rememberAdding(chat: OpenChat): Adding {
       alerts.report(
         resources.getString(R.string.image_unreadable, name ?: resources.getString(R.string.image)),
       )
-    else chat.attach(Attachment(name, Attachment.Source.Picture(jpeg)))
+    else room.attach(Attachment(name, Attachment.Source.Picture(jpeg)))
   }
 
   val camera =
@@ -105,9 +105,9 @@ fun rememberAdding(chat: OpenChat): Adding {
     }
   val files =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { chosen ->
-      scope.attachFiles(chosen, context, chat, alerts::report)
+      scope.attachFiles(chosen, context, room, alerts::report)
     }
-  return remember(chat) {
+  return remember(room) {
     Adding(
       camera = {
         val file = File(photoDirectory(context), "${UUID.randomUUID()}.jpg")
@@ -130,7 +130,7 @@ fun rememberAdding(chat: OpenChat): Adding {
             withContext(Dispatchers.IO) {
               newFile(context, "pasted-text.txt").apply { writeText(text) }
             }
-          chat.attach(file(file))
+          room.attach(file(file))
         }
       },
     )
@@ -140,12 +140,12 @@ fun rememberAdding(chat: OpenChat): Adding {
 private fun CoroutineScope.attachFiles(
   chosen: List<Uri>,
   context: Context,
-  chat: OpenChat,
+  room: OpenRoom,
   report: (String) -> Unit,
 ) = launch {
   for (uri in chosen) {
     try {
-      chat.attach(
+      room.attach(
         withContext(Dispatchers.IO) { image(context, uri) ?: file(copied(context, uri)) },
       )
     } catch (failure: IOException) {
@@ -204,10 +204,10 @@ private fun ContentResolver.nameOf(uri: Uri): String? =
 fun plainName(name: String): String? =
   fileName(name).filterNot { it.isISOControl() }.takeIf { it.isNotBlank() && it.trim('.') != "" }
 
-/** Camera, photos, files, and the commands. */
+/** Camera, photos, files, and the commands where there are any. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddSheet(adding: Adding, commands: () -> Unit, dismiss: () -> Unit) {
+fun AddSheet(adding: Adding, commands: (() -> Unit)?, dismiss: () -> Unit) {
   fun then(action: () -> Unit) = {
     dismiss()
     action()
@@ -222,13 +222,16 @@ fun AddSheet(adding: Adding, commands: () -> Unit, dismiss: () -> Unit) {
       Tile(R.drawable.ic_image, stringResource(R.string.photos), then(adding.photos))
       Tile(R.drawable.ic_folder, stringResource(R.string.files), then(adding.files))
     }
-    ListItem(
-      headlineContent = { Text(stringResource(R.string.commands_and_skills)) },
-      leadingContent = { Text("/", style = MaterialTheme.typography.titleLarge) },
-      colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-      modifier =
-        Modifier.clickable(onClick = then(commands)).padding(horizontal = 8.dp).testTag("commands"),
-    )
+    if (commands != null)
+      ListItem(
+        headlineContent = { Text(stringResource(R.string.commands_and_skills)) },
+        leadingContent = { Text("/", style = MaterialTheme.typography.titleLarge) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier =
+          Modifier.clickable(onClick = then(commands))
+            .padding(horizontal = 8.dp)
+            .testTag("commands"),
+      )
     Spacer(Modifier.height(24.dp))
   }
 }

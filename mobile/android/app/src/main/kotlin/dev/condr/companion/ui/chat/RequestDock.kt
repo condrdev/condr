@@ -61,9 +61,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
+import dev.condr.companion.model.Asked
 import dev.condr.companion.model.OpenChat
+import dev.condr.companion.ui.agents.AgentMarks
 import dev.condr.companion.ui.theme.tint
 import kotlinx.coroutines.delay
 import uniffi.condr_mobile.AgentStatus
@@ -74,6 +77,7 @@ import uniffi.condr_mobile.ChatOptionMeaning
 import uniffi.condr_mobile.ChatRequest
 import uniffi.condr_mobile.ChatRequestContent
 import uniffi.condr_mobile.ChatStepKind
+import uniffi.condr_mobile.GroupMember
 import uniffi.condr_mobile.MobileException
 
 /** How far a Request that came cut has been fetched. */
@@ -89,11 +93,13 @@ private enum class Fetch {
 @Composable
 fun RequestDock(
   request: ChatRequest,
-  /** How many wait after it. */
-  more: Int,
   chat: OpenChat,
   agent: String,
   fold: () -> Unit,
+  /** The Member of a group chat that asks (ADR 0120). */
+  member: GroupMember? = null,
+  /** The others that wait. */
+  others: @Composable () -> Unit,
 ) {
   val content = request.content
   var fetch by remember(request.id) { mutableStateOf<Fetch?>(null) }
@@ -108,19 +114,73 @@ fun RequestDock(
       fetch = Fetch.FAILED
     }
   }
-  // It may take the place of another under a finger on its way down.
-  var settled by remember(request.id) { mutableStateOf(false) }
-  LaunchedEffect(request.id) {
-    delay(SETTLES)
-    settled = true
-  }
-  val busy = request.id in chat.answering || !settled
+  val busy = request.id in chat.answering || !settled(request.id)
   val focusManager = LocalFocusManager.current
   fun answer(answer: ChatAnswer) {
     // What was typed for it is said: the next one is not kept waiting by it.
     focusManager.clearFocus()
     chat.answer(request.id, answer)
   }
+  val squeezed = isSqueezed()
+  val form =
+    (content as? ChatRequestContent.Question)
+      ?.takeIf { request.whole && it.questions.isNotEmpty() }
+      ?.let { chat.form(request.id, it.questions) }
+  Dock(
+    content.icon(),
+    form?.question?.header?.takeIf { it.isNotBlank() } ?: requestTitle(content, agent),
+    member,
+    fold,
+    others = {
+      if (form != null && form.questions.size > 1)
+        Text(
+          "${form.at + 1} / ${form.questions.size}",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      others()
+    },
+  ) {
+    when (content) {
+      is ChatRequestContent.Permission -> {
+        val parts = remember(content) { inPieces(content.command()) }
+        val across = remember(request.id) { Across() }
+        // Only the reason for a refusal is typed here, and what is asked was seen by then.
+        Asked(
+          { permission(content, parts, wraps = true, across) },
+          least = if (squeezed) 0f else LEAST_ASKED,
+        ) {
+          FetchLine(fetch) { tries += 1 }
+          Options(request, content.options, plan = false, busy, ::answer)
+        }
+      }
+      is ChatRequestContent.Plan ->
+        Asked(planText(content.blocks), least = if (squeezed) 0f else LEAST_ASKED) {
+          FetchLine(fetch) { tries += 1 }
+          Options(request, content.options, plan = true, busy, ::answer)
+        }
+      is ChatRequestContent.Question ->
+        when {
+          form != null -> QuestionPage(content.message, form, busy, squeezed, ::answer)
+          !request.whole -> FetchLine(fetch) { tries += 1 }
+          else ->
+            Asked({ item { Said(content.message.orEmpty()) } }) { MessageAnswers(busy, ::answer) }
+        }
+      is ChatRequestContent.Unknown -> Asked({ item { Said(content.summary) } }) {}
+    }
+  }
+}
+
+/** What is asked, by `member` in a group chat, from edge to edge at the bottom. */
+@Composable
+private fun Dock(
+  @DrawableRes icon: Int,
+  title: String,
+  member: GroupMember?,
+  fold: () -> Unit,
+  others: @Composable () -> Unit,
+  content: @Composable ColumnScope.() -> Unit,
+) {
   val squeezed = isSqueezed()
   Surface(
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -134,24 +194,15 @@ fun RequestDock(
         .atMost(if (squeezed) 1f else FOOT_SHARE)
         .padding(bottom = 8.dp),
     ) {
-      val form =
-        (content as? ChatRequestContent.Question)
-          ?.takeIf { request.whole && it.questions.isNotEmpty() }
-          ?.let { chat.form(request.id, it.questions) }
       if (!squeezed)
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
           modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp),
         ) {
-          Icon(
-            painterResource(content.icon()),
-            contentDescription = null,
-            tint = AgentStatus.BLOCKED.tint,
-            modifier = Modifier.size(20.dp),
-          )
+          AskedIcon(icon, member, 20.dp)
           Text(
-            form?.question?.header?.takeIf { it.isNotBlank() } ?: requestTitle(content, agent),
+            listOfNotNull(member?.name, title).joinToString(" · "),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             modifier =
@@ -160,13 +211,7 @@ fun RequestDock(
                 liveRegion = LiveRegionMode.Polite
               },
           )
-          if (form != null && form.questions.size > 1)
-            Text(
-              "${form.at + 1} / ${form.questions.size}",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          MoreWait(more)
+          others()
           IconButton(onClick = fold) {
             Icon(
               Icons.Filled.KeyboardArrowDown,
@@ -174,32 +219,68 @@ fun RequestDock(
             )
           }
         }
-      when (content) {
-        is ChatRequestContent.Permission -> {
-          val parts = remember(content) { inPieces(content.command()) }
-          val across = remember(request.id) { Across() }
-          // Only the reason for a refusal is typed here, and what is asked was seen by then.
-          Asked(
-            { permission(content, parts, wraps = true, across) },
-            least = if (squeezed) 0f else LEAST_ASKED,
-          ) {
-            FetchLine(fetch) { tries += 1 }
-            Options(request, content.options, plan = false, busy, ::answer)
-          }
+      content()
+    }
+  }
+}
+
+/** Of a Member its Agent's mark, else `icon` for what is asked. */
+@Composable
+private fun AskedIcon(@DrawableRes icon: Int, member: GroupMember?, size: Dp) =
+  Icon(
+    painterResource(member?.let { AgentMarks.resource(it.kind) } ?: icon),
+    contentDescription = null,
+    tint = if (member == null) AgentStatus.BLOCKED.tint else MaterialTheme.colorScheme.onSurface,
+    modifier = Modifier.size(size),
+  )
+
+/** What is asked may take the place of something else under a finger on its way down. */
+@Composable
+private fun settled(asked: Any): Boolean {
+  var settled by remember(asked) { mutableStateOf(false) }
+  LaunchedEffect(asked) {
+    delay(SETTLES)
+    settled = true
+  }
+  return settled
+}
+
+/**
+ * Whether the folder the group chat works in is trusted, which a Member asks before anything else.
+ */
+@Composable
+fun TrustDock(
+  folder: String,
+  chat: OpenChat,
+  member: GroupMember,
+  fold: () -> Unit,
+  others: @Composable () -> Unit,
+) {
+  val settled = settled(member.pane)
+  Dock(R.drawable.ic_folder, stringResource(R.string.trust_title), member, fold, others) {
+    Asked(
+      {
+        item {
+          Text(
+            folder,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+          )
         }
-        is ChatRequestContent.Plan ->
-          Asked(planText(content.blocks), least = if (squeezed) 0f else LEAST_ASKED) {
-            FetchLine(fetch) { tries += 1 }
-            Options(request, content.options, plan = true, busy, ::answer)
-          }
-        is ChatRequestContent.Question ->
-          when {
-            form != null -> QuestionPage(content.message, form, busy, squeezed, ::answer)
-            !request.whole -> FetchLine(fetch) { tries += 1 }
-            else ->
-              Asked({ item { Said(content.message.orEmpty()) } }) { MessageAnswers(busy, ::answer) }
-          }
-        is ChatRequestContent.Unknown -> Asked({ item { Said(content.summary) } }) {}
+        item { Said(stringResource(R.string.trust_hooks)) }
+      },
+    ) {
+      Button(
+        onClick = chat::trustFolder,
+        enabled = settled,
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .heightIn(min = 48.dp)
+            .testTag("trust"),
+      ) {
+        Text(stringResource(R.string.trust_accept))
       }
     }
   }
@@ -474,7 +555,7 @@ private fun Denying(plan: Boolean, busy: Boolean, back: () -> Unit, deny: (Strin
 
 /** `+2`: how many Requests wait after the one on show. */
 @Composable
-private fun MoreWait(more: Int) {
+fun MoreWait(more: Int) {
   if (more < 1) return
   val said = stringResource(R.string.and_more, more)
   Text(
@@ -488,6 +569,39 @@ private fun MoreWait(more: Int) {
 /** A Request folded, or one that arrived while something was written: one line to tap. */
 @Composable
 fun RequestBar(request: ChatRequest, more: Int, agent: String, open: () -> Unit) {
+  val about =
+    (request.content as? ChatRequestContent.Permission)?.let {
+      (it.input.ifBlank { it.title }).trim().lineSequence().firstOrNull()
+    }
+  AskedBar(
+    request.content.icon(),
+    requestTitle(request.content, agent),
+    about.orEmpty(),
+    null,
+    more,
+    open,
+  )
+}
+
+/** What a Member of a group chat asks, folded: a Request, or without one its folder. */
+@Composable
+fun RequestBar(asked: Asked, more: Int, open: () -> Unit) {
+  val request = asked.request
+  val title =
+    request?.let { requestTitle(it.content, asked.member.agent) }
+      ?: stringResource(R.string.trust_title)
+  AskedBar(R.drawable.ic_folder, title, "", asked.member, more, open)
+}
+
+@Composable
+private fun AskedBar(
+  @DrawableRes icon: Int,
+  title: String,
+  about: String,
+  member: GroupMember?,
+  more: Int,
+  open: () -> Unit,
+) {
   val tint = AgentStatus.BLOCKED.tint
   Surface(
     onClick = open,
@@ -501,24 +615,15 @@ fun RequestBar(request: ChatRequest, more: Int, agent: String, open: () -> Unit)
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp),
     ) {
-      Icon(
-        painterResource(request.content.icon()),
-        contentDescription = null,
-        tint = tint,
-        modifier = Modifier.size(18.dp),
-      )
+      AskedIcon(icon, member, 18.dp)
       Text(
-        requestTitle(request.content, agent),
+        listOfNotNull(member?.name, title).joinToString(" · "),
         style = MaterialTheme.typography.labelLarge,
         maxLines = 1,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
       )
-      val about =
-        (request.content as? ChatRequestContent.Permission)?.let {
-          (it.input.ifBlank { it.title }).trim().lineSequence().firstOrNull()
-        }
       Text(
-        about.orEmpty(),
+        about,
         style = MaterialTheme.typography.bodySmall,
         fontFamily = FontFamily.Monospace,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

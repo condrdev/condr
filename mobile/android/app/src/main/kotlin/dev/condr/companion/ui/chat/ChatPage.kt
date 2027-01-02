@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +55,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -69,6 +72,7 @@ import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.connected
+import dev.condr.companion.model.name
 import dev.condr.companion.model.pane
 import dev.condr.companion.ui.HandoverItem
 import dev.condr.companion.ui.LocalStores
@@ -87,6 +91,7 @@ import uniffi.condr_mobile.ChatEnded
 import uniffi.condr_mobile.ChatPhase
 import uniffi.condr_mobile.ChatProblem
 import uniffi.condr_mobile.DeviceStatus
+import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.PaneView
 import uniffi.condr_mobile.WorkspaceView
@@ -109,7 +114,10 @@ private sealed interface Sheet : java.io.Serializable {
   data object Add : Sheet
 }
 
-/** Opens the Chat for as long as it or a page of its own is on screen, a rotation included. */
+/**
+ * Opens the Chat or group chat for as long as it or a page of its own is on screen, a rotation
+ * included.
+ */
 @Composable
 fun HoldChat(ref: PaneRef) {
   val stores = LocalStores.current
@@ -119,7 +127,8 @@ fun HoldChat(ref: PaneRef) {
     onDispose {
       val stays =
         activity?.isChangingConfigurations == true ||
-          router.path.lastOrNull()?.pane == ref && stores.session.pane(ref)?.chat == true
+          router.path.lastOrNull()?.pane == ref &&
+            stores.session.pane(ref)?.let { it.chat || it.group } == true
       if (!stays) stores.session.leaveChat(ref)
     }
   }
@@ -129,55 +138,117 @@ fun HoldChat(ref: PaneRef) {
 }
 
 /** A Pane's Chat (ADR 0115): the conversation, and at the bottom all that is done in it. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatPage(ref: PaneRef) {
+fun ChatPage(ref: PaneRef) =
+  KnownPane(ref) { pane, workspace, device ->
+    val session = LocalStores.current.session
+    val chat = session.chat?.takeIf { it.ref == ref }
+    val handOver = rememberHandover(ref, pane)
+    var closing by remember { mutableStateOf(false) }
+    if (closing) ClosePaneDialog(ref, pane) { closing = false }
+    RoomScaffold(
+      ref,
+      stringResource(R.string.chat_not_loaded),
+      title = { PaneTitle(pane, workspace, device, updating = chat?.now?.updating == true) },
+      // A Member's goes with its group chat, and stays one (ADR 0120).
+      menu =
+        if (pane.memberOf != null) null
+        else {
+          { dismiss ->
+            if (chat?.now?.handsOver == true)
+              HandoverItem(toChat = false) {
+                dismiss()
+                handOver()
+              }
+            ClosePaneItem(pane) {
+              dismiss()
+              if (pane.runsAgent) closing = true else session.closeTerminal(ref)
+            }
+          }
+        },
+    ) {
+      chat?.let { ChatBody(it, pane, workspace, handOver) }
+    }
+  }
+
+/**
+ * Holds what `ref` has open for its page, which goes once the Pane is closed or its computer
+ * forgotten, as a terminal's does (ADR 0047).
+ */
+@Composable
+fun KnownPane(
+  ref: PaneRef,
+  page: @Composable (PaneView, WorkspaceView, DeviceView) -> Unit,
+) {
   val stores = LocalStores.current
   val session = stores.session
-  val router = stores.router
   val pane = session.pane(ref)
   val device = session.device(ref.address)
   val workspace = session.workspace(ref)
   if (pane == null || device == null || workspace == null) {
-    // Closed or forgotten while this page was up, as for a terminal (ADR 0047).
-    LaunchedEffect(device?.connected) { if (device?.connected == true) router.close(ref) }
+    LaunchedEffect(device?.connected) { if (device?.connected == true) stores.router.close(ref) }
     Box(Modifier.fillMaxSize())
     return
   }
   HoldChat(ref)
-  val chat = session.chat?.takeIf { it.ref == ref }
-  val handOver = rememberHandover(ref, pane)
-  var closing by remember { mutableStateOf(false) }
-  if (closing) ClosePaneDialog(ref, pane) { closing = false }
+  CompositionLocalProvider(LocalUriHandler provides rememberLinks(ref)) {
+    page(pane, workspace, device)
+  }
+}
+
+/** Opens what a text links to: the Chat of a Member it names, and all else as elsewhere. */
+@Composable
+private fun rememberLinks(ref: PaneRef): UriHandler {
+  val stores = LocalStores.current
+  val elsewhere = LocalUriHandler.current
+  return remember(ref, elsewhere) {
+    object : UriHandler {
+      override fun openUri(uri: String) {
+        if (!uri.startsWith(MEMBER_LINK)) return elsewhere.openUri(uri)
+        val name = uri.removePrefix(MEMBER_LINK)
+        val member = stores.session.group?.members?.firstOrNull { it.name == name } ?: return
+        val chat = PaneRef(ref.address, member.pane)
+        if (chat != ref) stores.router.path.add(DeviceRoute.Pane(chat))
+      }
+    }
+  }
+}
+
+/** The page of a Chat or a group chat: its title and menu, and why it could not be opened. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RoomScaffold(
+  ref: PaneRef,
+  /** Said of one that could not be. */
+  notLoaded: String,
+  title: @Composable () -> Unit,
+  menu: (@Composable ColumnScope.(dismiss: () -> Unit) -> Unit)?,
+  body: @Composable ColumnScope.() -> Unit,
+) {
+  val stores = LocalStores.current
+  val session = stores.session
   val squeezed = isSqueezed()
   Scaffold(
     topBar = {
       if (squeezed) return@Scaffold
       TopAppBar(
         navigationIcon = {
-          IconButton(onClick = { router.path.removeLastOrNull() }) {
+          IconButton(onClick = { stores.router.path.removeLastOrNull() }) {
             Icon(
               Icons.AutoMirrored.Filled.ArrowBack,
               contentDescription = stringResource(R.string.back),
             )
           }
         },
-        title = { PaneTitle(pane, workspace, device, updating = chat?.now?.updating == true) },
+        title = title,
         actions = {
-          var menu by remember { mutableStateOf(false) }
-          IconButton(onClick = { menu = true }) {
+          if (menu == null) return@TopAppBar
+          var open by remember { mutableStateOf(false) }
+          IconButton(onClick = { open = true }) {
             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
           }
-          DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (chat?.now?.handsOver == true)
-              HandoverItem(toChat = false) {
-                menu = false
-                handOver()
-              }
-            ClosePaneItem(chat = true) {
-              menu = false
-              if (pane.runsAgent) closing = true else session.closeTerminal(ref)
-            }
+          DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            menu { open = false }
           }
         },
       )
@@ -194,37 +265,36 @@ fun ChatPage(ref: PaneRef) {
         ),
     ) {
       val problem = session.chatProblem
-      when {
-        chat != null -> ChatBody(chat, pane, workspace, handOver)
-        problem != null -> {
-          Column(Modifier.padding(horizontal = 12.dp)) {
-            NotLoaded(problem, device.label) { session.showChat(ref) }
-          }
-          Spacer(Modifier.weight(1f))
-          PageToasts()
-          Spacer(Modifier.navigationBarsPadding())
+      if (problem == null || session.room(ref) != null) body()
+      else {
+        Column(Modifier.padding(horizontal = 12.dp)) {
+          NotLoaded(notLoaded, problem, ref) { session.showChat(ref) }
         }
+        Spacer(Modifier.weight(1f))
+        PageToasts()
+        Spacer(Modifier.navigationBarsPadding())
       }
     }
   }
 }
 
-/** Why the computer does not show the Chat, or no longer. */
+/** `title`, and why the computer does not show what `ref` has, or no longer. */
 @Composable
-private fun NotLoaded(reason: ChatEnded, device: String, again: () -> Unit) {
+fun NotLoaded(title: String, reason: ChatEnded, ref: PaneRef, again: () -> Unit) {
+  val device = LocalStores.current.session.device(ref.address)?.label.orEmpty()
   val detail =
     when (reason) {
       is ChatEnded.Unsupported -> stringResource(R.string.update_condr_first, device)
       is ChatEnded.Failed -> reason.v1
     }
-  FootProblem(stringResource(R.string.chat_not_loaded), detail) {
+  FootProblem(title, detail) {
     TextButton(onClick = again) { Text(stringResource(R.string.retry)) }
   }
 }
 
 /** The connection was lost, and nothing here goes on before the computer is reached again. */
 @Composable
-private fun CannotReach(device: String, reason: String) {
+fun CannotReach(device: String, reason: String) {
   val session = LocalStores.current.session
   FootProblem(stringResource(R.string.cannot_reach, device), reason) {
     TextButton(onClick = session::resume) { Text(stringResource(R.string.try_again)) }
@@ -245,6 +315,7 @@ private fun ColumnScope.ChatBody(
   val ref = chat.ref
   val agent = pane.agent
   val label = agent?.label.orEmpty()
+  val member = pane.memberOf != null
   val device = session.device(ref.address)
   val computer = device?.label.orEmpty()
   val unreached = (device?.status as? DeviceStatus.Failed)?.reason
@@ -260,7 +331,8 @@ private fun ColumnScope.ChatBody(
     is Sheet.Steps -> StepsSheet(chat, { sheet = null }) { Steps(chat, open.row, it) }
     is Sheet.Step -> StepsSheet(chat, { sheet = null }, open.id) {}
     is Sheet.Now -> StepsSheet(chat, { sheet = null }) { Now(chat, it) }
-    is Sheet.Runs -> RunsWithSheet(chat, agent, open.at) { sheet = null }
+    is Sheet.Runs ->
+      RunsWithSheet(chat, agent, open.at, swaps = now?.empty == true && !member) { sheet = null }
     is Sheet.Add ->
       AddSheet(
         adding,
@@ -294,7 +366,7 @@ private fun ColumnScope.ChatBody(
     // Another Agent, chosen in a sheet, might ask for the folder first.
     LaunchedEffect(problem.kind) { if (sheet != agents) sheet = null }
     Box(Modifier.weight(1f)) {
-      ProblemPage(problem, agent, pane.directory ?: workspace.root, chat) { sheet = agents }
+      ProblemPage(problem, agent, pane.directory ?: workspace.root, chat, member) { sheet = agents }
     }
     PageToasts()
     if (unreached != null)
@@ -307,7 +379,7 @@ private fun ColumnScope.ChatBody(
       now == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
       now.empty && chat.conversation.rows.isEmpty() && chat.writing.sending.isEmpty() ->
         Text(
-          stringResource(R.string.chat_empty, label),
+          stringResource(R.string.chat_empty, if (member) pane.name else label),
           style = MaterialTheme.typography.headlineSmall.phrased,
           textAlign = TextAlign.Center,
           modifier = Modifier.align(Alignment.Center).padding(32.dp).semantics { heading() },
@@ -336,10 +408,7 @@ private fun ColumnScope.ChatBody(
   val problems: @Composable () -> Unit = {
     if (unreached != null) CannotReach(computer, unreached)
     now?.ended?.let { reason ->
-      NotLoaded(reason, computer) {
-        session.leaveChat(ref)
-        session.showChat(ref)
-      }
+      NotLoaded(stringResource(R.string.chat_not_loaded), reason, ref) { session.openAgain(ref) }
     }
     if (problem != null && unreached == null)
       ProblemLine(problem, chat, label, handOver) {
@@ -350,7 +419,7 @@ private fun ColumnScope.ChatBody(
     // What is edited goes before what the Agent asks, which it takes along.
     if (request != null && !folded && !chat.goesBack) {
       if (!squeezed) Column(Modifier.padding(horizontal = 12.dp)) { problems() }
-      RequestDock(request, more, chat, label) { folded = true }
+      RequestDock(request, chat, label, fold = { folded = true }) { MoreWait(more) }
       return@Column
     }
     Column(
@@ -378,6 +447,7 @@ private fun ColumnScope.ChatBody(
             attachText = adding.text,
           ),
           focus,
+          member = pane.name.takeIf { member },
         )
     }
   }
@@ -407,6 +477,8 @@ private fun ProblemPage(
   agent: AgentView?,
   folder: String,
   chat: OpenChat,
+  /** It is a Member's, which closes with its group chat and keeps its Agent. */
+  member: Boolean,
   chooseAgent: () -> Unit,
 ) {
   val ref = chat.ref
@@ -456,12 +528,13 @@ private fun ProblemPage(
       modifier = Modifier.widthIn(max = 420.dp).padding(top = 10.dp),
     ) {
       if (trust) {
-        FilledTonalButton(
-          onClick = { session.closeTerminal(ref) },
-          Modifier.weight(1f).heightIn(min = 48.dp),
-        ) {
-          Text(stringResource(R.string.trust_refuse), textAlign = TextAlign.Center)
-        }
+        if (!member)
+          FilledTonalButton(
+            onClick = { session.closeTerminal(ref) },
+            Modifier.weight(1f).heightIn(min = 48.dp),
+          ) {
+            Text(stringResource(R.string.trust_refuse), textAlign = TextAlign.Center)
+          }
         Button(onClick = chat::trustFolder, Modifier.weight(1f).heightIn(min = 48.dp)) {
           Text(stringResource(R.string.trust_accept))
         }
@@ -488,7 +561,7 @@ private fun ProblemPage(
       }
     }
     // Another Agent may know the folder, or be here.
-    if (chat.now?.empty == true)
+    if (chat.now?.empty == true && !member)
       TextButton(onClick = chooseAgent, Modifier.heightIn(min = 48.dp).testTag("agent")) {
         Icon(
           painterResource(AgentMarks.resource(agent?.kind) ?: R.drawable.ic_chat),

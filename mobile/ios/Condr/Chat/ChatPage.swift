@@ -7,17 +7,22 @@ struct PanePage: View {
     @Environment(Session.self) private var session
 
     var body: some View {
-        if let pane = session.pane(ref), pane.chat, let agent = pane.agent,
+        if let pane = session.pane(ref), pane.chat || pane.group, let agent = pane.agent,
             let device = session.device(ref.address), let workspace = session.workspace(of: ref)
         {
-            ChatPage(ref: ref, pane: pane, agent: agent, device: device, workspace: workspace)
+            if pane.group {
+                GroupPage(ref: ref, pane: pane, device: device, workspace: workspace)
+            } else {
+                ChatPage(ref: ref, pane: pane, agent: agent, device: device, workspace: workspace)
+            }
         } else {
             TerminalPage(ref: ref)
         }
     }
 }
 
-/// A Chat: what was said and done scrolls; what a hand does is below it.
+/// A Chat: what was said and done scrolls; what a hand does is below it. A Member's of a group
+/// chat (ADR 0120) neither becomes a terminal nor closes by itself.
 struct ChatPage: View {
     let ref: PaneRef
     let pane: PaneView
@@ -30,6 +35,7 @@ struct ChatPage: View {
     @State private var adding: ChatAdding?
     @State private var closing = false
     @FocusState private var field: ChatField?
+    private var isMember: Bool { pane.memberOf != nil }
 
     var body: some View {
         Group {
@@ -45,8 +51,7 @@ struct ChatPage: View {
         .toolbar { toolbar }
         .toolbarVisibility(.hidden, for: .tabBar)
         .overlay { HandoverVeil(ref: ref, step: pane.handover) }
-        .onAppear { session.enter(ref) }
-        .onDisappear { session.leave(ref) }
+        .modifier(RoomHold(ref: ref) { session.enter(ref) })
     }
 
     @ViewBuilder
@@ -56,20 +61,30 @@ struct ChatPage: View {
         Group {
             if let problem, problem.fills {
                 TroublePage(
-                    trouble: problem, room: room, ref: ref, workspace: workspace, agent: agent)
+                    trouble: problem, room: room, ref: ref, workspace: workspace, agent: agent,
+                    isMember: isMember)
             } else {
                 // The list is there from the start: when it came with the first message, the
                 // keyboard went.
-                Conversation(room: room, writer: room.writer, agent: agent.label) { sheet = $0 }
-                    .overlay {
-                        if room.now == nil {
-                            ProgressView()
-                        } else if room.now?.empty == true, room.isEmpty {
-                            empty
-                        } else if room.isRestoring {
-                            Restoring()
-                        }
+                Conversation(
+                    room: room, dimmed: room.writer.editing?.row,
+                    menu: { [room] in menu($0, room) },
+                    line: { [room, session, name = agent.label] id, line in
+                        AnyView(
+                            ChatLineView(
+                                id: id.row, line: line, agent: name, room: room,
+                                open: { sheet = $0 }, fork: { session.fork($0) }))
                     }
+                )
+                .overlay {
+                    if room.now == nil {
+                        ProgressView()
+                    } else if room.now?.empty == true, room.isEmpty {
+                        empty
+                    } else if room.isRestoring {
+                        Restoring()
+                    }
+                }
             }
         }
         .safeAreaBar(edge: .bottom) {
@@ -99,7 +114,7 @@ struct ChatPage: View {
         .modifier(AddsToMessage(writer: room.writer, adding: $adding))
         .sheet(item: $sheet) { sheet in
             if sheet == .agent {
-                AgentSheet(ref: ref, room: room, agent: agent)
+                AgentSheet(ref: ref, room: room, agent: agent, fixed: isMember)
             } else {
                 ChatSheetView(sheet: sheet, room: room, agent: agent.label)
             }
@@ -111,9 +126,45 @@ struct ChatPage: View {
         room.lay(ChatStyle(width: size.width, category: UIContentSizeCategory(typeSize)))
     }
 
+    /// For what someone wrote, unless it is on its way.
+    private func menu(_ item: ChatItem, _ room: ChatRoom) -> UIMenu? {
+        let row = item.id.row
+        let more: UIAction?
+        switch item.body {
+        case .text, .card: more = room.forks.contains(row) ? fork(row) : nil
+        case .line(.row(.message(_, let parts, _, _, _, _, false, let editing), _)):
+            more = editing != .no && room.takesMessages ? edit(room, row, parts, editing) : nil
+        case .line: return nil
+        }
+        let always: [UIAction] = [
+            .copies { room.copy(row) }, .selects { sheet = .text(row) },
+        ]
+        return UIMenu(children: always + [more].compactMap(\.self))
+    }
+
+    private func edit(
+        _ room: ChatRoom, _ row: String, _ parts: [ChatPart], _ editing: ChatEditing
+    ) -> UIAction {
+        let compacted = editing == .compacted
+        return UIAction(
+            title: localized("Edit"),
+            subtitle: compacted
+                ? localized("The conversation was compacted after this message. Fork it instead.")
+                : nil,
+            image: UIImage(systemName: "pencil"), attributes: compacted ? .disabled : []
+        ) { _ in room.writer.edit(row, parts) }
+    }
+
+    private func fork(_ row: String) -> UIAction {
+        UIAction(
+            title: localized("Fork from Here"),
+            image: UIImage(systemName: "arrow.triangle.branch")
+        ) { _ in session.fork(row) }
+    }
+
     private var empty: some View {
         VStack(spacing: 8) {
-            Text("Start a chat with \(agent.label)")
+            Text("Start a chat with \(isMember ? pane.name : agent.label)")
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
             Label(pane.directory ?? workspace.root, systemImage: "folder")
@@ -145,12 +196,13 @@ struct ChatPage: View {
         if queued {
             QueueCard(
                 // A Request needs the room more.
-                most: asked ? 1 : 3, room: room, writer: room.writer, agent: agent.label)
+                most: asked ? 1 : 3, room: room, agent: agent.label)
         }
         if let request {
             if folded {
                 RequestBar(
-                    request: request, behind: room.requests.count - 1, agent: agent.label
+                    symbol: request.symbol, title: request.title(agent.label),
+                    brief: request.brief, behind: room.requests.count - 1
                 ) {
                     field = nil
                     room.folded.remove(request.id)
@@ -170,7 +222,8 @@ struct ChatPage: View {
         // One place for it whatever stands above, so that what is typed goes on.
         if !asked, room.takesMessages {
             ChatComposer(
-                room: room, writer: room.writer, agent: agent, field: $field, adding: $adding
+                room: room, writer: room.writer, agent: agent, field: $field, adding: $adding,
+                member: isMember ? pane.name : nil
             ) { sheet = $0 }
         }
     }
@@ -182,34 +235,53 @@ struct ChatPage: View {
         ToolbarItem(placement: .principal) {
             PaneTitle(
                 pane: pane, agent: agent, workspace: workspace, device: device,
-                updating: session.chat?.ref == ref && session.chat?.now?.updating == true)
+                updating: session.chat?.ref == ref && session.chat?.now?.updating == true,
+                group: pane.memberOf.map { group in
+                    session.pane(PaneRef(address: ref.address, pane: group))?.name ?? ""
+                })
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                if session.chat?.ref == ref, session.chat?.now?.handsOver == true {
-                    Button("Continue in Terminal", systemImage: "terminal") {
-                        session.change(ref, toChat: false)
-                    }
+        if !isMember { ToolbarItem(placement: .topBarTrailing) { more } }
+    }
+
+    private var more: some View {
+        Menu {
+            if session.chat?.ref == ref, session.chat?.now?.handsOver == true {
+                Button("Continue in Terminal", systemImage: "terminal") {
+                    session.change(ref, toChat: false)
                 }
-                Button("Close Chat", systemImage: "xmark", role: .destructive) {
-                    if pane.runsAgent { closing = true } else { session.closeTerminal(ref) }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
             }
-            .asksToClose(ref, pane, asking: $closing)
-            .asksToHandOver(ref)
+            Button("Close Chat", systemImage: "xmark", role: .destructive) {
+                if pane.runsAgent { closing = true } else { session.closeTerminal(ref) }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .asksToClose(ref, pane, asking: $closing)
+        .asksToHandOver(ref)
+    }
+}
+
+extension UIAction {
+    /// What can be done with every message.
+    static func copies(_ copy: @escaping () -> Void) -> UIAction {
+        UIAction(title: localized("Copy"), image: UIImage(systemName: "doc.on.doc")) { _ in copy() }
+    }
+
+    static func selects(_ open: @escaping () -> Void) -> UIAction {
+        UIAction(title: localized("Select Text"), image: UIImage(systemName: "text.cursor")) {
+            _ in open()
         }
     }
 }
 
 /// The list alone reads what changes as text arrives, so nothing else is drawn again for it.
-private struct Conversation: View {
-    let room: ChatRoom
-    let writer: ChatWriter
-    let agent: String
-    let open: (ChatPageSheet) -> Void
-    @Environment(Session.self) private var session
+struct Conversation: View {
+    let room: Room
+    /// The row from which on everything is dimmed.
+    var dimmed: String?
+    let menu: (ChatItem) -> UIMenu?
+    var open: (URL) -> Void = { UIApplication.shared.open($0) }
+    let line: (ChatItem.ID, ChatLine) -> AnyView
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -222,16 +294,10 @@ private struct Conversation: View {
                     top: place.safeAreaInsets.top, leading: place.safeAreaInsets.leading,
                     bottom: place.safeAreaInsets.bottom + 12,
                     trailing: place.safeAreaInsets.trailing),
-                dimmed: writer.editing?.row, follow: room.follow,
+                dimmed: dimmed, follow: room.follow,
                 following: { room.following = $0 },
                 nearTop: { room.loadEarlier() },
-                menu: menu,
-                line: { [room, agent, open, session] id, line in
-                    AnyView(
-                        ChatLineView(
-                            id: id.row, line: line, agent: agent, room: room, open: open,
-                            fork: { session.fork($0) }))
-                }
+                menu: menu, open: open, line: line
             )
             .ignoresSafeArea()
             .accessibilityIdentifier("conversation")
@@ -254,45 +320,6 @@ private struct Conversation: View {
             }
         }
         .animation(.snappy, value: room.following)
-    }
-
-    /// For what someone wrote, unless it is on its way.
-    private func menu(_ item: ChatItem) -> UIMenu? {
-        let row = item.id.row
-        let more: UIAction?
-        switch item.body {
-        case .text, .card: more = room.forks.contains(row) ? fork(row) : nil
-        case .line(.row(.message(_, let parts, _, _, _, _, false, let editing), _)):
-            more = editing != .no && room.takesMessages ? edit(row, parts, editing) : nil
-        case .line: return nil
-        }
-        let always = [
-            UIAction(title: localized("Copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
-                room.copy(row)
-            },
-            UIAction(title: localized("Select Text"), image: UIImage(systemName: "text.cursor")) {
-                _ in open(.text(row))
-            },
-        ]
-        return UIMenu(children: always + [more].compactMap(\.self))
-    }
-
-    private func edit(_ row: String, _ parts: [ChatPart], _ editing: ChatEditing) -> UIAction {
-        let compacted = editing == .compacted
-        return UIAction(
-            title: localized("Edit"),
-            subtitle: compacted
-                ? localized("The conversation was compacted after this message. Fork it instead.")
-                : nil,
-            image: UIImage(systemName: "pencil"), attributes: compacted ? .disabled : []
-        ) { _ in writer.edit(row, parts) }
-    }
-
-    private func fork(_ row: String) -> UIAction {
-        UIAction(
-            title: localized("Fork from Here"),
-            image: UIImage(systemName: "arrow.triangle.branch")
-        ) { _ in session.fork(row) }
     }
 }
 
@@ -437,6 +464,8 @@ struct TroublePage: View {
     let ref: PaneRef
     let workspace: WorkspaceView
     let agent: AgentView
+    /// It neither closes by itself nor goes to another Agent.
+    var isMember = false
     @Environment(Session.self) private var session
     @Environment(Router.self) private var router
     @Environment(Alerts.self) private var alerts
@@ -464,14 +493,16 @@ struct TroublePage: View {
                     PrimaryButton(actions.title) { actions.perform() }
                         .disabled(room.updating)
                     if trouble.kind == .trust {
-                        Button("Don’t Trust") { session.closeTerminal(ref) }
+                        if !isMember { Button("Don’t Trust") { session.closeTerminal(ref) } }
                     } else if actions.terminal {
                         Button("Open Terminal") { actions.openTerminal(alerts) }
                     } else if trouble.kind == .handoverFailed {
                         Button("Go Back to Terminal") { session.change(ref, toChat: false) }
                     }
                     // Another Agent may know the folder, or be here.
-                    if room.now?.empty == true { AgentMenu(ref: ref, room: room, agent: agent) }
+                    if room.now?.empty == true, !isMember {
+                        AgentMenu(ref: ref, room: room, agent: agent)
+                    }
                 }
                 .padding(.top, 14)
                 .frame(maxWidth: 320)
@@ -505,5 +536,21 @@ private struct TroubleCard: View {
                 ? ("Go Back to Terminal", { session.change(ref, toChat: false) }) : nil
         ) { actions.perform() }
         .accessibilityIdentifier("trouble")
+    }
+}
+
+/// Has what is open in `ref` for as long as its page is on screen. One that is swiped off it
+/// uncovers it before it is gone, and may stay.
+struct RoomHold: ViewModifier {
+    let ref: PaneRef
+    let enter: () -> Void
+    @Environment(Session.self) private var session
+    @Environment(Router.self) private var router
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if router.shows(ref) { enter() } }
+            .onChange(of: router.shows(ref)) { _, shows in if shows { enter() } }
+            .onDisappear { session.leave(ref) }
     }
 }

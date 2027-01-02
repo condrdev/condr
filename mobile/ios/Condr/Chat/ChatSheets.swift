@@ -23,20 +23,36 @@ private enum ChatRoute: Hashable {
     case file(String, ChangedFile)
 }
 
-struct ChatSheetView: View {
-    let sheet: ChatPageSheet
-    let room: ChatRoom
-    let agent: String
+/// A sheet over a conversation: about half the screen or all of it, with the way back.
+struct OpensOver<Content: View>: View {
+    var half = PresentationDetent.medium
+    @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            root
+            content
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close", systemImage: "xmark") { dismiss() }
                     }
                 }
+        }
+        .saysErrors()
+        .presentationDetents([half, .large])
+        .presentationDragIndicator(.visible)
+        .inAppLanguage()
+    }
+}
+
+struct ChatSheetView: View {
+    let sheet: ChatPageSheet
+    let room: ChatRoom
+    let agent: String
+
+    var body: some View {
+        OpensOver {
+            root
                 .navigationDestination(for: ChatRoute.self) { route in
                     switch route {
                     case .step(let id): StepPage(id: id, room: room, agent: agent)
@@ -44,10 +60,6 @@ struct ChatSheetView: View {
                     }
                 }
         }
-        .saysErrors()
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .inAppLanguage()
     }
 
     @ViewBuilder
@@ -71,7 +83,8 @@ struct ChatSheetView: View {
             .navigationTitle(Text("^[\(files.count) file](inflect: true) changed"))
             .navigationBarTitleDisplayMode(.inline)
         case .file(let turn, let file): FilePage(turn: turn, file: file, room: room)
-        case .text(let row): SelectPage(room: room, row: row)
+        case .text(let row):
+            SelectPage { (try? await room.ask { $0.text(row: row) ?? "" }) ?? "" }
         case .agent: EmptyView()
         }
     }
@@ -252,9 +265,8 @@ private struct WrapToggle: ToolbarContent {
 
 // MARK: - Text to select in
 
-private struct SelectPage: View {
-    let room: ChatRoom
-    let row: String
+struct SelectPage: View {
+    let read: () async -> String
     @State private var text = ""
 
     var body: some View {
@@ -265,7 +277,7 @@ private struct SelectPage: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { CopyButton { text } }
             }
-            .task { text = (try? await room.ask { [row] in $0.text(row: row) ?? "" }) ?? "" }
+            .task { text = await read() }
     }
 }
 

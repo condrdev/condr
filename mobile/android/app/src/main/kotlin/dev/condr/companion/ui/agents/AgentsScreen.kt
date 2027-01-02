@@ -62,7 +62,9 @@ import dev.condr.companion.model.AgentItem
 import dev.condr.companion.model.BlockedOn
 import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.model.name
+import dev.condr.companion.model.paused
 import dev.condr.companion.model.place
+import dev.condr.companion.model.said
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.opensLabel
 import dev.condr.companion.ui.theme.tint
@@ -234,15 +236,18 @@ private fun NeedsYouCard(item: AgentItem, modifier: Modifier = Modifier, open: (
   ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       AgentHeading(item, side = 42.dp, titleStyle = MaterialTheme.typography.titleMedium)
-      val raw = item.agent.detail
-      if (raw != null) {
-        if (item.agent.status == AgentStatus.ERROR) Failed(raw) else BlockedOnView(BlockedOn(raw))
+      item.pane.said?.let { (member, text) ->
+        if (item.agent.status == AgentStatus.ERROR) Failed(member, text)
+        else BlockedOnView(member, BlockedOn(text))
       }
     }
   }
 }
 
-/** An Agent's avatar, its Pane's title, and "kind · workspace · computer" with a chevron. */
+/**
+ * An Agent's avatar, its Pane's title, and "kind · workspace · computer" with a chevron; a group
+ * chat has no kind of its own.
+ */
 @Composable
 fun AgentHeading(
   item: AgentItem,
@@ -258,11 +263,17 @@ fun AgentHeading(
       status = item.agent.status,
       side = side,
       surface = CardDefaults.cardColors().containerColor,
+      group = item.pane.group,
     )
+    val paused = if (item.pane.paused) stringResource(R.string.group_paused) else null
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(item.pane.name, style = titleStyle, maxLines = lines(), overflow = TextOverflow.Ellipsis)
       Text(
-        "${item.agent.label} · ${place(item.workspace, item.device)}",
+        listOfNotNull(
+            if (item.pane.group) paused else item.agent.label,
+            place(item.workspace, item.device),
+          )
+          .joinToString(" · "),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = lines(),
@@ -280,10 +291,10 @@ fun AgentHeading(
 
 /** Why an Error Agent halted, in its own words (ADR 0044). */
 @Composable
-private fun Failed(text: String) {
+private fun Failed(member: String?, text: String) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(
-      stringResource(R.string.label_failed),
+      listOfNotNull(member, stringResource(R.string.label_failed)).joinToString(" · "),
       style = MaterialTheme.typography.labelSmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -299,7 +310,7 @@ private fun Failed(text: String) {
 
 /** What a Blocked Agent waits for: a tool and its command, or a question. */
 @Composable
-private fun BlockedOnView(detail: BlockedOn) {
+private fun BlockedOnView(member: String?, detail: BlockedOn) {
   Column(Modifier.fillMaxWidth()) {
     // A well inset in the card: a shade over the card's colour, so it shows on it.
     androidx.compose.material3.Surface(
@@ -312,9 +323,13 @@ private fun BlockedOnView(detail: BlockedOn) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Text(
-          stringResource(
-            if (detail.tool == null) R.string.label_asks else R.string.label_wants_to_run,
-          ),
+          listOfNotNull(
+              member,
+              stringResource(
+                if (detail.tool == null) R.string.label_asks else R.string.label_wants_to_run,
+              ),
+            )
+            .joinToString(" · "),
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

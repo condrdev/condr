@@ -595,7 +595,7 @@ struct ChatWordsTests {
 }
 
 /// One the tests say what of it there is, and what becomes of what is asked of it.
-nonisolated private final class ScriptedChat: Chat, @unchecked Sendable {
+nonisolated final class ScriptedChat: Chat, @unchecked Sendable {
     struct State {
         var now = current(earlier: .nothing)
         var requests: [ChatRequest] = []
@@ -675,7 +675,7 @@ nonisolated private final class ScriptedChat: Chat, @unchecked Sendable {
     }
 }
 
-nonisolated private func current(earlier: ChatEarlier) -> ChatNow {
+nonisolated func current(earlier: ChatEarlier) -> ChatNow {
     ChatNow(
         updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, running: false,
         todo: [], subagents: [], mode: nil, model: nil, effort: nil, fast: false,
@@ -1220,14 +1220,11 @@ struct ChatSessionTests {
         let (session, _, _) = session(chat)
         let writer = try await open(session).writer
         writer.draft.text = "later"
-        let queued = { (edits: String?) in
-            ChatQueued(id: "q", parts: [], cut: false, sender: nil, command: false, edits: edits)
-        }
-        writer.takeBack(queued("entry:1"))
+        writer.takeBack("q", edits: "entry:1")
         try await until { writer.editing?.row == "entry:1" }
         #expect(writer.draft.parts == message)
         writer.stopEditing()
-        writer.takeBack(queued(nil))
+        writer.takeBack("q")
         try await until { writer.draft.text == "Look at @src/main.rs\nlater" }
         #expect(writer.editing == nil)
     }

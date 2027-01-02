@@ -463,7 +463,12 @@ impl Shared {
                 .get_mut(address)
                 .filter(|device| device.status == DeviceStatus::Connected)
                 .ok_or_else(|| MobileError::Connection("Not connected.".into()))?;
-            if matches!(request, Request::Chat(_)) && !device.takes_chats {
+            let offered = match request {
+                Request::Chat(_) => device.takes_chats,
+                Request::Group(_) | Request::Team(_) => device.takes_groups,
+                _ => true,
+            };
+            if !offered {
                 return Err(MobileError::ChatsUnsupported(chats::NO_CHATS.into()));
             }
             let id = device

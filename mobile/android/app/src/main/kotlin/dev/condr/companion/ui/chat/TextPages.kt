@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
 import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.model.OpenChat
+import dev.condr.companion.model.OpenRoom
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.fileName
 import dev.condr.companion.ui.LocalStores
@@ -45,18 +46,18 @@ import dev.condr.companion.ui.PageToasts
 import uniffi.condr_mobile.ChatDiff
 import uniffi.condr_mobile.ChatRowContent
 
-/** A page of the Chat's own over it, which reads the same open Chat. */
+/** A page of the Chat's or group chat's own over it, which reads the same open one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UnderChat(
+private fun UnderRoom(
   ref: PaneRef,
   title: String,
-  actions: @Composable (OpenChat) -> Unit,
-  content: @Composable BoxScope.(OpenChat) -> Unit,
+  actions: @Composable (OpenRoom) -> Unit,
+  content: @Composable BoxScope.(OpenRoom) -> Unit,
 ) {
   val stores = LocalStores.current
   HoldChat(ref)
-  val chat = stores.session.chat?.takeIf { it.ref == ref }
+  val room = stores.session.room(ref)
   Scaffold(
     topBar = {
       TopAppBar(
@@ -76,12 +77,12 @@ private fun UnderChat(
             overflow = TextOverflow.StartEllipsis,
           )
         },
-        actions = { chat?.let { actions(it) } },
+        actions = { room?.let { actions(it) } },
       )
     },
   ) { insets ->
     Column(Modifier.fillMaxSize().padding(insets)) {
-      Box(Modifier.weight(1f).fillMaxWidth()) { chat?.let { content(it) } }
+      Box(Modifier.weight(1f).fillMaxWidth()) { room?.let { content(it) } }
       PageToasts()
     }
   }
@@ -92,7 +93,7 @@ private fun UnderChat(
 fun ChatTextPage(route: DeviceRoute.ChatText) {
   val session = LocalStores.current.session
   var text by remember { mutableStateOf<String?>(null) }
-  UnderChat(
+  UnderRoom(
     route.ref,
     stringResource(R.string.select_text),
     actions = {
@@ -103,10 +104,10 @@ fun ChatTextPage(route: DeviceRoute.ChatText) {
         )
       }
     },
-  ) { chat ->
-    LaunchedEffect(chat, chat.conversation) {
+  ) { room ->
+    LaunchedEffect(room, room.conversation) {
       // It stays as it was read, so that a selection does too.
-      if (text == null) text = chat.text(route.row)
+      if (text == null) text = room.text(route.row)
     }
     SelectionContainer {
       Column(
@@ -128,11 +129,12 @@ fun ChatTextPage(route: DeviceRoute.ChatText) {
 @Composable
 fun ChatFilePage(route: DeviceRoute.ChatFile) {
   var wraps by rememberSaveable { mutableStateOf(true) }
-  UnderChat(
+  UnderRoom(
     route.ref,
     fileName(route.path),
     actions = { WrapButton(wraps) { wraps = it } },
   ) { chat ->
+    if (chat !is OpenChat) return@UnderRoom
     // Its own row alone says that they changed, not a later answer that grows.
     val row =
       remember(chat.conversation, route) {
@@ -147,7 +149,7 @@ fun ChatFilePage(route: DeviceRoute.ChatFile) {
     val shown = diffs
     if (shown == null) {
       CircularProgressIndicator(Modifier.align(Alignment.Center))
-      return@UnderChat
+      return@UnderRoom
     }
     val across = remember { Across() }
     LazyColumn(Modifier.fillMaxSize().testTag("diff")) {
