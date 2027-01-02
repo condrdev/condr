@@ -21,12 +21,12 @@ use condr_core::chat::{
     ChatHistory, ChatImage, ChatPhase, ChatPosition, ChatProblem, ChatProblemKind, ChatUpdate,
     EntryChange, EntryContent, EntryId, EntryStatus, MAX_PASTED_TEXT_BYTES, Marker, MarkerKind,
     MessageId, MessagePart, OptionMeaning, Origin, PauseReason, Question, QuestionFormat,
-    QueuedMessage, RequestAnswer, RequestKind, RequestOption, Sender, SenderKind, TodoItem,
-    TodoStatus, ToolCategory, ToolDiff, TurnOutcome, diff_stat, parse_unified_diff,
+    QueuedMessage, RequestAnswer, RequestKind, RequestOption, RunningStep, Sender, SenderKind,
+    TodoItem, TodoStatus, ToolCategory, ToolDiff, TurnOutcome, diff_stat, parse_unified_diff,
 };
 use condr_core::protocol::{
-    Answer, Call, ChatAnswer, ChatDraft, ChatMessageRef, ChatRequest, ChatRequestPart,
-    ChatRequestPartQuery, Failure, Request, encode_chat_request,
+    Answer, Call, Caller, ChatAnswer, ChatDraft, ChatMessageRef, ChatPage, ChatRequest,
+    ChatRequestPart, ChatRequestPartQuery, ChatStepRef, Failure, Request, encode_chat_request,
 };
 use gpui_kit::base::TextSelection;
 use gpui_kit::{ExternalPaths, FileDropEvent, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke};
@@ -739,6 +739,110 @@ fn the_conversation_keeps_clear_of_the_card_at_any_font_size() {
         widths.push(card.size.width);
     }
     assert!(widths[1] > widths[0]);
+}
+
+/// One with a command left running at its start, and a long answer after it.
+fn left_running() -> (Sample, EntryId) {
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Completed, 5);
+    sample.user("Start it");
+    sample.tool(ToolCategory::Read, "package.json", |_| {});
+    let step = sample.tool(ToolCategory::Run, "npm run dev", |tool| {
+        tool.output = "ready in 420 ms".into();
+    });
+    step.status = EntryStatus::Running;
+    let id = step.id.clone();
+    for index in 0..40 {
+        sample.answer(&paragraph(index));
+    }
+    sample.state.background = vec![RunningStep::new(id.clone(), "Run the dev server")];
+    (sample, id)
+}
+
+/// ADR 0121: a row of the card leads to its step, in the row it shares, and its button stops
+/// that one alone.
+#[test]
+fn a_background_task_leads_to_its_step_and_is_stopped_alone() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let (mut sample, step) = left_running();
+    window.simulate_resize(size(px(1800.), px(900.)));
+    show(window, &view, pane, &sample);
+    assert!(shows(window, "chat-aside") && !shows(window, "chat-background-tag"));
+    assert!(!shows(window, "chat-step"), "its step is far above");
+    _ = asked(&received);
+
+    click(window, "chat-stop-step");
+    let stop = ChatStepRef {
+        pane,
+        entry: step.clone(),
+        by: Caller::app(Origin::Desktop),
+    };
+    let stop = [ChatRequest::StopChatStep(stop)];
+    assert_eq!(asked(&received), stop);
+    assert!(!shows(window, "chat-step"), "its button leads nowhere");
+    sample.state.background[0].stopping = true;
+    show(window, &view, pane, &sample);
+    click(window, "chat-stop-step");
+    assert!(asked(&received).is_empty(), "it is on its way");
+    sample.offer.abilities.stop_steps = false;
+    show(window, &view, pane, &sample);
+    assert!(!shows(window, "chat-stop-step"));
+
+    click(window, "chat-running");
+    assert!(shows(window, "chat-part") && shows(window, "chat-given"));
+
+    // In a narrow Pane it is a tag, whose list goes as a row leads away from it.
+    window.simulate_resize(size(px(900.), px(700.)));
+    let (mut sample, _) = left_running();
+    show(window, &view, pane, &sample);
+    assert!(!shows(window, "chat-aside") && !shows(window, "chat-given"));
+    click(window, "chat-background-tag");
+    click(window, "chat-running");
+    assert!(!shows(window, "chat-running") && shows(window, "chat-given"));
+    sample.state.background.clear();
+    show(window, &view, pane, &sample);
+    assert!(!shows(window, "chat-background-tag"));
+}
+
+/// A step on an earlier page is shown once that is here.
+#[test]
+fn a_background_task_from_an_earlier_page_is_looked_for() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let (mut sample, _) = left_running();
+    let first = sample.entries.iter().position(|entry| entry.order > 3);
+    let earlier = sample.entries.drain(..first.unwrap()).collect();
+    sample.earlier = true;
+    window.simulate_resize(size(px(1800.), px(900.)));
+    show(window, &view, pane, &sample);
+    assert!(asked(&received).is_empty());
+    click(window, "chat-running");
+    let request = match &asked(&received)[..] {
+        [ChatRequest::GetChatEntries(page)] => *page,
+        other => panic!("one page, not {other:?}"),
+    };
+    let page = ChatPage {
+        entries: earlier,
+        turns: Vec::new(),
+        earlier: false,
+        void: false,
+    };
+    let page = Answer::GetChatEntries {
+        id: 0,
+        request,
+        outcome: Ok(page),
+    };
+    answered(window, &view, page);
+    assert!(shows(window, "chat-given"));
 }
 
 /// A record that cannot be read says why, in the words of who could not.

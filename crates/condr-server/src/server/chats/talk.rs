@@ -5,7 +5,7 @@ use super::adapter::{Event, ImageSource, Settings};
 use super::conversation::Conversation;
 use condr_core::chat::{
     ContextUse, Entry, EntryContent, EntryId, EntryStatus, MAX_CHAT_BYTES, MAX_CHAT_IMAGE_BYTES,
-    MessageId, MessagePart, RequestContent, RequestState, RunningSubagent, Sender, TodoItem,
+    MessageId, MessagePart, RequestContent, RequestState, RunningStep, Sender, TodoItem,
     ToolCategory, Turn, TurnId, TurnOutcome, Until, plain_text,
 };
 use std::collections::{HashMap, VecDeque};
@@ -29,7 +29,7 @@ pub(super) struct Talk {
     pub(super) turn: Option<TurnId>,
     /// The Requests that wait, oldest first.
     pub(super) requests: Vec<EntryId>,
-    pub(super) subagents: Vec<RunningSubagent>,
+    pub(super) subagents: Vec<RunningStep>,
     pub(super) todo: Vec<TodoItem>,
     pub(super) context: Option<ContextUse>,
     /// The message the CLI expects next; empty is none.
@@ -96,7 +96,8 @@ impl Talk {
                 outcome,
                 detail,
                 at,
-            } => self.end_turn(&id, outcome, detail, at.or(now)),
+                goes_on,
+            } => self.end_turn(&id, outcome, detail, at.or(now), &goes_on),
             Event::Put(entry) => self.put(*entry, actors),
             Event::Append { id, text } => self.conversation.append(&id, &text),
             Event::Image { id, mime, source } => self.keep_image(id, ToldImage { mime, source }),
@@ -107,7 +108,8 @@ impl Talk {
             | Event::Problem(_)
             | Event::Undelivered(_)
             | Event::Unread(_)
-            | Event::Background(_) => {}
+            | Event::Background(_)
+            | Event::NotStopped { .. } => {}
         }
     }
 
@@ -144,7 +146,7 @@ impl Talk {
         }
         // One whose end was never told.
         if let Some(open) = self.turn.clone() {
-            self.end_turn(&open, TurnOutcome::Unknown, None, at);
+            self.end_turn(&open, TurnOutcome::Unknown, None, at, &[]);
         }
         self.conversation.put_turn(Turn {
             id: id.clone(),
@@ -170,8 +172,9 @@ impl Talk {
         outcome: TurnOutcome,
         detail: Option<String>,
         at: Option<u64>,
+        goes_on: &[EntryId],
     ) {
-        self.conversation.end_turn(id, outcome, detail, at);
+        self.conversation.end_turn(id, outcome, detail, at, goes_on);
         if self.turn.as_ref() == Some(id) {
             self.turn = None;
         }
@@ -282,7 +285,7 @@ impl Talk {
                 .find(|running| running.entry == id)
             {
                 Some(running) => running.title = title,
-                None => self.subagents.push(RunningSubagent { entry: id, title }),
+                None => self.subagents.push(RunningStep::new(id, title)),
             }
         }
         self.conversation.put(entry);

@@ -192,6 +192,10 @@ _Avoid_: event, block
 What an Agent in a Chat does from a message reaching it, or from starting work on its own, until its CLI reports it idle, its background subagents included (ADR 0115). It ends completed, interrupted, failed, lost with its process, or unknown; its answer is its last answer Entry. Waiting for an answer does not end it.
 _Avoid_: round, run
 
+**Background task**:
+A command, or other work that is no subagent, which an Agent in a Chat left running while it goes on or rests (ADR 0121). It is its step in the conversation, which stays open until it ends; an interrupt leaves it, and it can be stopped alone. It does not make its Agent Working.
+_Avoid_: background process, job, Task (written work)
+
 **Queued message**:
 A message the Server holds for a Chat until the Agent's current Turn ends, each a Turn of its own (ADR 0115). Anyone may take it back until it is delivered. The queue pauses after an interrupt, a failed Turn, a lost process or a Server restart, until a new message or Continue. To **steer** is to send a message into the Turn under way instead.
 _Avoid_: pending message, draft (a message not sent yet)
@@ -336,6 +340,7 @@ Condr's interface, on the desktop and the phone, keeps its own concepts in Engli
 | Plan review | 计划确认 | 計畫確認 | プランの確認 |
 | Switch to Chat, Switch to Terminal (a Switch) | 切换到对话、切换到终端 | 切換到聊天、切換到終端機 | チャットに切り替え、ターミナルに切り替え |
 | Continue in Chat, Continue in Terminal (a Handover) | 使用对话继续会话、使用终端继续会话 | 使用聊天繼續對話、使用終端機繼續對話 | チャットで会話を続ける、ターミナルで会話を続ける |
+| Background task, Subagent (in the list of those at work) | 后台任务、子 Agent | 背景任務、子 Agent | バックグラウンドタスク、サブAgent |
 | Suggestion | 建议 | 建議 | 提案 |
 | Edit (of a message), Fork | 编辑、分叉 | 編輯、分叉 | 編集、分岐 |
 | Past conversations | 以前的会话 | 過去的對話 | 過去の会話 |

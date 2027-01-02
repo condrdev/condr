@@ -14,9 +14,9 @@ use condr_core::chat::{
 use condr_core::protocol::{
     AgentRequest, AgentStart, Answer, Call, Caller, ChatActor, ChatAnswer, ChatFork,
     ChatMessageRef, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery,
-    ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch, ConversationQuery, Failure,
-    Handover, HandoverProgress, PastConversation, Request, TaskCreate, TaskRequest, TaskResponse,
-    TaskStart, TaskStarted, decode_chat_request, kind,
+    ChatRequestQuery, ChatSend, ChatStepRef, ChatWait, ChatWaited, ChatWatch, ConversationQuery,
+    Failure, Handover, HandoverProgress, PastConversation, Request, TaskCreate, TaskRequest,
+    TaskResponse, TaskStart, TaskStarted, decode_chat_request, kind,
 };
 use condr_core::{
     AgentKind, AgentResume, AgentState, ProcessIdentity, SplitDirection, StartPlace, TaskId,
@@ -55,7 +55,7 @@ impl Chats {
         let script = fixture.root.join("agent");
         // It answers every message at once, but one that says `stay` never and one that says
         // `hold` once there is a file `go`, and says what the file `say` has to one that asks
-        // for it. One that says `serve` leaves something running after its Turn. With a file
+        // for it. One that says `serve` leaves something running after its Turn, until that is stopped. With a file
         // `deaf` it does not shake hands.
         let text = r#"#!/bin/sh
 echo $$ >> '{root}/pids'
@@ -74,10 +74,11 @@ while IFS= read -r line; do
         *'"text":"stay"'*) continue ;;
         *'"text":"hold"'*) until [ -e '{root}/go' ]; do sleep 0.05; done ;;
         *'"text":"say"'*) cat '{root}/say'; continue ;;
-        *'"text":"serve"'*) echo '{"type":"background","tasks":["npm run dev"]}' ;;
+        *'"text":"serve"'*) echo '{"type":"offer"}'; echo '{"type":"background","tasks":["npm run dev"]}' ;;
       esac
       echo '{"type":"says","id":"a-'$id'","turn":"t-'$id'","text":"done"}'
       echo '{"type":"ended","turn":"t-'$id'"}' ;;
+    *'"type":"stop"'*) echo '{"type":"background","tasks":[]}' ;;
   esac
 done
 "#;
@@ -884,6 +885,29 @@ fn what_an_agent_left_running_ends_with_its_chat_once_someone_said_so() {
 }
 
 /// A Chat in which three messages were answered.
+#[test]
+fn what_an_agent_left_running_is_told_of_and_stopped_alone() {
+    let mut chats = Chats::new("stop-step");
+    let pane = chats.open();
+    let served = chats.say(pane, "serve");
+    assert_eq!(chats.outcome(pane, served), TurnOutcome::Completed);
+    let running = |chats: &Chats| {
+        let state = chats.fixture.handle.state.lock().unwrap();
+        state.chats.listed(pane).unwrap().background
+    };
+    let step = |entry: EntryId| ChatStepRef {
+        pane,
+        entry,
+        by: me(),
+    };
+    let served = running(&chats).remove(0);
+    assert_eq!((&*served.title, served.stopping), ("npm run dev", false));
+    call!(chats.client, StopChatStep(step(served.entry))).unwrap();
+    assert!(running(&chats).is_empty());
+    let unknown = call!(chats.client, StopChatStep(step(EntryId::new("gone"))));
+    assert!(unknown.unwrap_err().is(kind::STEP_NOT_FOUND));
+}
+
 fn talked(chats: &mut Chats) -> (PaneId, [MessageId; 3]) {
     let pane = chats.open();
     let ids = ["one", "two", "three"].map(|text| {

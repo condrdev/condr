@@ -339,6 +339,11 @@ condr agent answer <目标> <请求 id> --answers '{"<问题 id>": ["<选项 id 
 condr agent interrupt <目标>
 condr agent continue <目标>
 
+# 列出正在工作的子 Agent（.subagents）与 Agent 留着运行的命令（.background），并按 .id 停止其中一项；
+# 当前这一轮与其他任务不受影响
+condr agent background <目标>
+condr agent stop <目标> <id>
+
 # 信任对话所询问的文件夹，Agent 会记住该选择
 condr agent trust <目标>
 
@@ -530,6 +535,8 @@ condr device list
 | `queue_full` | 该对话已有 100 条排队的消息 |
 | `waits_for_itself` | Agent 对自己所在的对话使用了 `--wait` |
 | `nothing_to_continue` | `agent continue` 没有找到被打断的一轮或暂停的队列 |
+| `step_not_found` | 会话中没有 `agent stop` 所指定的 ID |
+| `not_stopped` | 子 Agent 或后台任务仍在运行，或该 Agent 不支持单独停止；`message` 会说明原因 |
 | `request_closed` | 该请求已被回答或撤回，或对话并未询问文件夹信任时使用了 `agent trust` |
 | `agent_timeout` | 在 `agent start`、`agent prompt` 或 `agent wait` 指定的超时时间内未等到目标状态 |
 | `not_authorized` | 本机设备密钥不在目标设备的配对名单中，或配对已撤销 |

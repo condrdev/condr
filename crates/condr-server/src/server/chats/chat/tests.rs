@@ -156,7 +156,7 @@ impl Rig {
 
     fn after(&mut self, seconds: u64) {
         self.chat.now.awake += Duration::from_secs(seconds);
-        self.chat.tick(Some(Duration::from_secs(3600)));
+        self.chat.tick(Some(Duration::from_secs(3600)), false);
         self.settle();
     }
 
@@ -1360,6 +1360,7 @@ fn a_turn_cut_by_a_restart_is_lost_and_nothing_goes_on_by_itself() {
             outcome: TurnOutcome::Unknown,
             detail: None,
             at: None,
+            goes_on: Vec::new(),
         },
     ];
     rig.start_with(record, RecordRead::Whole);
@@ -1421,6 +1422,7 @@ fn a_failed_turn_goes_on_after_a_restart_and_in_a_past_conversation() {
                 outcome,
                 detail: None,
                 at: None,
+                goes_on: Vec::new(),
             },
         ];
         record.extend_from_slice(since);
@@ -1517,6 +1519,7 @@ fn a_turn_that_had_ended_before_a_restart_pauses_nothing() {
             outcome: TurnOutcome::Completed,
             detail: None,
             at: None,
+            goes_on: Vec::new(),
         },
     ];
     rig.start_with(record, RecordRead::Whole);
@@ -1602,6 +1605,7 @@ fn a_queued_message_the_agent_had_before_a_crash_is_not_sent_again() {
         outcome: TurnOutcome::Completed,
         detail: None,
         at: None,
+        goes_on: Vec::new(),
     };
     let restored = |record: Vec<Event>, read| {
         let mut rig = Rig::new(Some("s1"));
@@ -2399,4 +2403,106 @@ fn an_agent_is_asked_what_comes_next_only_when_nothing_waits_to_be_sent() {
     rig.finish(3, "failed");
     rig.after(20);
     assert_eq!(rig.suggests, 1);
+}
+
+/// One whose Agent is done, with a subagent's work and two commands left running.
+fn left_running() -> Rig {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    for (kind, id) in [("subagent", "s"), ("command", "dev"), ("command", "watch")] {
+        rig.say(json!({"type": kind, "id": id, "turn": "t1", "title": id}));
+    }
+    let on = json!(["s", "dev", "watch"]);
+    rig.say(json!({"type": "ended", "turn": "t1", "goes_on": on}));
+    rig.say(json!({"type": "background", "tasks": ["dev", "watch"]}));
+    rig
+}
+
+fn stopping(rig: &Rig) -> Vec<String> {
+    let (subagents, background) = rig.chat.steps_at_work();
+    let steps = subagents.into_iter().chain(background);
+    let stopping = steps.filter(|step| step.stopping);
+    stopping
+        .map(|step| step.entry.as_str().to_owned())
+        .collect()
+}
+
+#[test]
+fn what_an_agent_left_running_outlives_its_turn_and_ends_with_its_process() {
+    let mut rig = left_running();
+    let status = |rig: &Rig, id| {
+        let conversation = &rig.chat.talk.conversation;
+        conversation.entry(&EntryId::new(id)).unwrap().status
+    };
+    assert_eq!(status(&rig, "dev"), EntryStatus::Running);
+    // Only someone who looks at it has the CLI asked what it prints.
+    rig.chat.tick(None, false);
+    rig.settle();
+    assert_ne!(rig.told.last().unwrap()["type"], "watched");
+    rig.chat.tick(None, true);
+    rig.settle();
+    assert_eq!(rig.told.last().unwrap()["type"], "watched");
+    rig.chat.exited(rig.chat.generation(), "");
+    rig.settle();
+    assert_eq!(status(&rig, "dev"), EntryStatus::Failed);
+    assert!(rig.chat.steps_at_work().1.is_empty());
+}
+
+#[test]
+fn a_step_is_stopped_alone_and_says_who_did() {
+    let mut rig = left_running();
+    let dev = EntryId::new("dev");
+    rig.chat.stop_step(&dev, agent("dev-1")).unwrap();
+    rig.chat.stop_step(&dev, agent("dev-1")).unwrap();
+    rig.settle();
+    let stops = || json!({"type": "stop", "id": "dev"});
+    let told = rig.told.iter().filter(|line| **line == stops());
+    assert_eq!(told.count(), 1, "it is asked once");
+    assert_eq!(stopping(&rig), ["dev"]);
+    assert_eq!(rig.chat.stopped(&dev), None);
+    rig.say(json!({"type": "background", "tasks": ["watch"]}));
+    assert_eq!(rig.chat.stopped(&dev), Some(Ok(())));
+    assert_eq!(rig.said(), ["StepStopped dev dev-1"]);
+    // It is over, and another never was.
+    rig.chat.stop_step(&dev, user()).unwrap();
+    let unknown = rig.chat.stop_step(&EntryId::new("gone"), user());
+    assert_eq!(kind_of(unknown), kind::STEP_NOT_FOUND);
+
+    let subagent = EntryId::new("s");
+    rig.chat.stop_step(&subagent, user()).unwrap();
+    rig.settle();
+    assert_eq!(stopping(&rig), ["s"]);
+    rig.say(json!({"type": "subagent", "id": "s", "turn": "t1", "over": true}));
+    assert_eq!(rig.chat.stopped(&subagent), Some(Ok(())));
+}
+
+#[test]
+fn a_step_that_goes_on_all_the_same_says_why_and_can_be_stopped_again() {
+    let mut rig = left_running();
+    let dev = EntryId::new("dev");
+    let why = |rig: &Rig| rig.chat.stopped(&dev).unwrap().unwrap_err();
+    rig.chat.stop_step(&dev, user()).unwrap();
+    rig.say(json!({"type": "not_stopped", "id": "dev", "why": "it is not mine"}));
+    assert_eq!(why(&rig).kind, kind::NOT_STOPPED);
+    assert_eq!(why(&rig).message, "it is not mine");
+    assert!(stopping(&rig).is_empty());
+
+    rig.chat.stop_step(&dev, user()).unwrap();
+    rig.after(9);
+    assert_eq!(stopping(&rig), ["dev"]);
+    rig.after(1);
+    assert_eq!(why(&rig).kind, kind::NOT_STOPPED);
+    assert!(stopping(&rig).is_empty());
+    // It ends by itself later, which nobody did.
+    rig.say(json!({"type": "background", "tasks": ["watch"]}));
+    assert!(rig.said().is_empty());
+
+    let mut acp = Rig::running_of(AgentKind::OpenCode);
+    acp.say(json!({"type": "background", "tasks": ["dev"]}));
+    let mut offer = acp.chat.talk.conversation.offer().clone();
+    offer.abilities.stop_steps = false;
+    acp.chat.talk.conversation.set_offer(offer);
+    let refused = acp.chat.stop_step(&dev, user());
+    assert_eq!(kind_of(refused), kind::NOT_STOPPED);
 }

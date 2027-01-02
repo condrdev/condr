@@ -167,7 +167,7 @@ fn a_command_left_running_after_its_turn_is_told_until_it_ends() {
     chat.item("completed", "t1", command("a", "make", "completed"));
     chat.item("started", "t1", command("b", "npm run dev", "inProgress"));
     chat.completes("t1", "completed");
-    assert_eq!(chat.background, ["npm run dev"]);
+    assert_eq!(chat.background[0].title, "npm run dev");
     chat.item("completed", "t1", command("b", "npm run dev", "failed"));
     assert!(chat.background.is_empty());
 }

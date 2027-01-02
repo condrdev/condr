@@ -160,6 +160,12 @@ nonisolated func restNotShown(_ bytes: UInt64) -> String {
     return localized("The rest is not shown (\(size) in all)")
 }
 
+/// The same of what a command printed.
+nonisolated func onlyTheEnd(_ bytes: UInt64) -> String {
+    let size = Int64(clamping: bytes).formatted(.byteCount(style: .file))
+    return localized("Only the end is shown (\(size) in all)")
+}
+
 /// What was put into a Request's form so far.
 struct ChatForm {
     var denying = false

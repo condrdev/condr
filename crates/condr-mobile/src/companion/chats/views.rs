@@ -275,6 +275,8 @@ pub enum ChatMarker {
     UltracodeChanged,
     /// With the Agent's reason, which may be empty.
     FastUnavailable,
+    /// Someone stopped this subagent or background task alone.
+    StepStopped,
 }
 
 /// One file, every change a Turn made to it added up.
@@ -417,7 +419,7 @@ pub struct ChatStepContent {
     pub request: Option<ChatRequest>,
     /// A subagent's own.
     pub steps: Vec<ChatStep>,
-    /// How many bytes there were before it was cut.
+    /// How many bytes there were before it was cut, a command's output at its beginning.
     pub cut: Option<u64>,
 }
 
@@ -458,7 +460,11 @@ pub struct ChatNow {
     /// A Turn is under way.
     pub running: bool,
     pub todo: Vec<ChatTodo>,
-    pub subagents: Vec<ChatSubagent>,
+    pub subagents: Vec<ChatRunningStep>,
+    /// The commands and the like its Agent left running (ADR 0121).
+    pub background: Vec<ChatRunningStep>,
+    /// Whether [`super::Chat::stop_step`] stops one of either.
+    pub stops_steps: bool,
     /// What it uses, by id among the offer's.
     pub mode: Option<String>,
     pub model: Option<String>,
@@ -534,10 +540,22 @@ pub enum ChatProblem {
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct ChatSubagent {
+pub struct ChatRunningStep {
     /// Its step's id.
     pub step: String,
     pub title: String,
+    /// Someone stops it, and its CLI has not said that it is over.
+    pub stopping: bool,
+}
+
+impl From<&chat::RunningStep> for ChatRunningStep {
+    fn from(running: &chat::RunningStep) -> Self {
+        Self {
+            step: running.entry.to_string(),
+            title: running.title.clone(),
+            stopping: running.stopping,
+        }
+    }
 }
 
 /// In tokens.
@@ -868,6 +886,7 @@ impl From<chat::MarkerKind> for ChatMarker {
             chat::MarkerKind::SpeedChanged => Self::SpeedChanged,
             chat::MarkerKind::UltracodeChanged => Self::UltracodeChanged,
             chat::MarkerKind::FastUnavailable => Self::FastUnavailable,
+            chat::MarkerKind::StepStopped => Self::StepStopped,
         }
     }
 }

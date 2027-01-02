@@ -69,6 +69,7 @@ impl Rig {
                 outcome: turn.outcome,
                 detail: None,
                 at: None,
+                goes_on: Vec::new(),
             };
             std::iter::once(started).chain(put).chain([ended])
         });

@@ -15,7 +15,7 @@ pub(super) fn category(tool: &str) -> ToolCategory {
     match tool {
         "Read" | "NotebookRead" => ToolCategory::Read,
         "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => ToolCategory::Edit,
-        "Bash" | "PowerShell" => ToolCategory::Run,
+        "Bash" | "PowerShell" | "Monitor" => ToolCategory::Run,
         "Glob" | "Grep" | "LS" => ToolCategory::Search,
         "WebFetch" | "WebSearch" | "web_search" | "web_fetch" => ToolCategory::Fetch,
         "Agent" | "Task" => ToolCategory::Subagent,
@@ -165,9 +165,16 @@ impl<'a> ToolResult<'a> {
         }
     }
 
-    /// Whether it only says that a subagent was started.
+    /// Whether it only says that the call goes on in the background.
     pub(super) fn background(&self, call: &ToolCall) -> bool {
-        call.category == ToolCategory::Subagent && self.value["status"] == "async_launched"
+        match call.category {
+            ToolCategory::Subagent => self.value["status"] == "async_launched",
+            // A Monitor names its task in the second.
+            ToolCategory::Run => ["backgroundTaskId", "taskId"]
+                .iter()
+                .any(|task| self.value[*task].is_string()),
+            _ => false,
+        }
     }
 
     /// Adds what it says to its call.
@@ -177,7 +184,7 @@ impl<'a> ToolResult<'a> {
         call.output = if call.category == ToolCategory::Subagent && self.value["content"].is_array()
         {
             blocks_text(&self.value["content"])
-        } else if self.value["stdout"].is_string() && self.value["backgroundTaskId"].is_null() {
+        } else if self.value["stdout"].is_string() {
             let printed: Vec<_> = printed
                 .into_iter()
                 .filter(|text| !text.is_empty())
@@ -195,7 +202,7 @@ impl<'a> ToolResult<'a> {
         {
             call.output.clear();
         }
-        if call.category == ToolCategory::Run && self.value["backgroundTaskId"].is_null() {
+        if call.category == ToolCategory::Run {
             // A failed command starts with its code, and has it nowhere else.
             let code = call.output.strip_prefix("Exit code ").map(|rest| {
                 let (code, output) = rest.split_once('\n').unwrap_or((rest, ""));

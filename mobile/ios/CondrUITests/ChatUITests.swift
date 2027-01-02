@@ -204,6 +204,24 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(todo.firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// Its row opens its step, and the button on it stops that one alone.
+    @MainActor func testABackgroundTaskOpensItsStepAndIsStopped() {
+        let app = launch("working")
+        tap(app.buttons["nowTags"])
+        tap(app.staticTexts["Run the dev server"])
+        let output = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "ready in 420 ms"))
+        XCTAssertTrue(output.firstMatch.waitForExistence(timeout: 5))
+        tap(app.navigationBars["Run"].buttons.firstMatch)
+        // The row it is on is a button that has it, too.
+        let stop = app.buttons.matching(identifier: "stopStep")
+            .matching(NSPredicate(format: "label == %@", "Stop")).firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)).tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Run clippy"].exists, "the list is still open")
+    }
+
     @MainActor func testTheQueueIsTakenBackAndTheTurnInterrupted() {
         let app = launch("queued")
         tap(app.buttons.matching(identifier: "takeBack").firstMatch)

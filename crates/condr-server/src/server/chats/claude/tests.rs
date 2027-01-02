@@ -460,6 +460,7 @@ fn replay(scenario: &str) -> Live {
                     outcome: TurnOutcome::Lost,
                     detail: None,
                     at: None,
+                    goes_on: Vec::new(),
                 });
             }
             continue;
@@ -515,8 +516,20 @@ fn replay(scenario: &str) -> Live {
                         };
                         live.does(|adapter, out| adapter.change(&settings, out))
                     }
-                    "get_context_usage" => {
-                        let own = live.asked("get_context_usage");
+                    "stop_task" => {
+                        let step = live.chat.background[0].entry.clone();
+                        live.does(|adapter, out| adapter.stop_step(&step, out))
+                    }
+                    asked @ ("get_context_usage" | "get_task_output") => {
+                        // While someone looks, where it has not asked by itself.
+                        let task = &request["task_id"];
+                        let mut own = live.written.iter();
+                        if asked == "get_task_output"
+                            && !own.any(|line| line["request"]["task_id"] == *task)
+                        {
+                            live.does(|adapter, out| adapter.watched(out));
+                        }
+                        let own = live.asked(asked);
                         let mut asked = live.written.iter().rev();
                         vec![
                             asked

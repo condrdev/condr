@@ -106,7 +106,7 @@ private sealed interface Sheet : java.io.Serializable {
 
   data class Step(val id: String) : Sheet
 
-  /** The to-dos, and the subagents at work. */
+  /** The to-dos, and the subagents and background tasks at work. */
   data object Now : Sheet
 
   data class Runs(val at: RunsWith?) : Sheet
@@ -429,8 +429,8 @@ private fun ColumnScope.ChatBody(
         .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
     ) {
       problems()
-      if (!squeezed && now != null && (now.todo.isNotEmpty() || now.subagents.isNotEmpty()))
-        NowTags(now) { sheet = Sheet.Now }
+      val atWork = now?.let { it.todo + it.subagents + it.background }.orEmpty()
+      if (!squeezed && now != null && atWork.isNotEmpty()) NowTags(now) { sheet = Sheet.Now }
       if (!squeezed) QueueBox(chat, label)
       if (request != null && !chat.goesBack)
         RequestBar(request, more, label) {

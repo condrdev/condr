@@ -189,6 +189,7 @@
     <string name="retry">Retry</string>
     <string name="go_on">Continue</string>
     <string name="chat_cut">The rest is not shown (%1$s in all)</string>
+    <string name="chat_cut_start">Only the end is shown (%1$s in all)</string>
     <string name="chat_unknown">Content this version does not know</string>
     <string name="duration_seconds">%1$ds</string>
     <string name="duration_minutes">%1$dm %2$ds</string>
@@ -227,6 +228,8 @@
     <string name="marker_compacted">Conversation compacted</string>
     <string name="marker_interrupted">Interrupted</string>
     <string name="marker_interrupted_by">Interrupted by %1$s</string>
+    <string name="marker_stopped">Stopped</string>
+    <string name="marker_stopped_by">Stopped by %1$s</string>
     <string name="marker_process_lost">%1$s exited</string>
     <string name="marker_failed">Failed</string>
     <string name="message_unconfirmed">Unconfirmed</string>
@@ -251,9 +254,14 @@
     <string name="step_running">Running</string>
     <string name="wrap_lines">Wrap lines</string>
     <string name="todo_pending">Pending</string>
+    <string name="stop">Stop</string>
     <plurals name="subagents">
         <item quantity="one">%1$d subagent</item>
         <item quantity="other">%1$d subagents</item>
+    </plurals>
+    <plurals name="background_tasks">
+        <item quantity="one">%1$d background task</item>
+        <item quantity="other">%1$d background tasks</item>
     </plurals>
     <string name="request_newer">%1$s asked for something that needs a newer Condr</string>
     <string name="request_loading">Loading the whole request</string>

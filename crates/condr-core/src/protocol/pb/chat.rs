@@ -11,7 +11,7 @@ use crate::chat::{
     ChatUpdate, ContextUse, Entry, EntryChange, EntryContent, EntryId, EntryStatus, Marker,
     MarkerKind, MessageId, MessagePart, OptionMeaning, Origin, PauseReason, Question,
     QuestionFormat, QuestionOption, QueuedMessage, RequestAnswer, RequestContent, RequestKind,
-    RequestOption, RequestOutcome, RequestState, RuleReach, RunningSubagent, Sender, SenderKind,
+    RequestOption, RequestOutcome, RequestState, RuleReach, RunningStep, Sender, SenderKind,
     TodoItem, TodoStatus, ToolCall, ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome, UserMessage,
     valid_image_id,
 };
@@ -57,7 +57,8 @@ wire_enum!(encode_todo_status, decode_todo_status, TodoStatus, ChatTodoStatus, e
     Pending, Running, Completed);
 wire_enum!(encode_marker_kind, decode_marker_kind, MarkerKind, ChatMarkerKind, else Notice,
     Compacted, Interrupted, Failed, ModelChanged, ProcessLost, Notice, ModeChanged,
-    EffortChanged, FolderTrusted, SpeedChanged, UltracodeChanged, FastUnavailable);
+    EffortChanged, FolderTrusted, SpeedChanged, UltracodeChanged, FastUnavailable,
+    StepStopped);
 wire_enum!(encode_format, decode_format, QuestionFormat, ChatQuestionFormat, else Text,
     Text, Number, Integer);
 wire_enum!(encode_meaning, decode_meaning, OptionMeaning, ChatOptionMeaning, else Other,
@@ -562,14 +563,8 @@ fn encode_state(state: &ChatState) -> super::ChatState {
             total: context.total,
         }),
         todo: state.todo.iter().map(encode_todo_item).collect(),
-        subagents: state
-            .subagents
-            .iter()
-            .map(|subagent| ChatSubagent {
-                entry: subagent.entry.to_string(),
-                title: subagent.title.clone(),
-            })
-            .collect(),
+        subagents: encode_running(&state.subagents),
+        background: encode_running(&state.background),
         working: state.working,
         suggestion: state.suggestion.iter().map(encode_part).collect(),
     }
@@ -614,17 +609,32 @@ fn decode_state(state: super::ChatState) -> WireResult<ChatState> {
             total: context.total,
         }),
         todo: every(state.todo, "to-dos", decode_todo_item)?,
-        subagents: every(state.subagents, "subagents", |subagent| {
-            Ok(RunningSubagent {
-                entry: EntryId::new(subagent.entry),
-                title: subagent.title,
-            })
-        })?,
+        subagents: decode_running(state.subagents)?,
+        background: decode_running(state.background)?,
         working: state.working,
         // One with a part this build does not know would ask for something else without it.
         suggestion: (state.suggestion.into_iter().map(decode_part))
             .collect::<WireResult<_>>()
             .unwrap_or_default(),
+    })
+}
+
+pub(super) fn encode_running(steps: &[RunningStep]) -> Vec<ChatRunningStep> {
+    let steps = steps.iter().map(|step| ChatRunningStep {
+        entry: step.entry.to_string(),
+        title: step.title.clone(),
+        stopping: step.stopping,
+    });
+    steps.collect()
+}
+
+pub(super) fn decode_running(steps: Vec<ChatRunningStep>) -> WireResult<Vec<RunningStep>> {
+    every(steps, "steps at work", |step| {
+        Ok(RunningStep {
+            entry: EntryId::new(step.entry),
+            title: step.title,
+            stopping: step.stopping,
+        })
     })
 }
 
@@ -700,6 +710,7 @@ fn encode_offer(offer: &ChatOffer) -> super::ChatOffer {
         edit_compacted: offer.abilities.edit_compacted,
         fork: offer.abilities.fork,
         ultracode: offer.abilities.ultracode,
+        stop_steps: offer.abilities.stop_steps,
         modes: offer.modes.iter().map(encode_choice).collect(),
         models: offer
             .models
@@ -735,6 +746,7 @@ fn decode_offer(offer: super::ChatOffer) -> WireResult<ChatOffer> {
             edit_compacted: offer.edit_compacted,
             fork: offer.fork,
             ultracode: offer.ultracode,
+            stop_steps: offer.stop_steps,
         },
         modes: every(offer.modes, "modes", decode_choice)?,
         models: every(offer.models, "models", |model| {
@@ -846,6 +858,20 @@ payload!(domain::ChatActor => ChatActor,
     |actor| Self {
         pane: pane(actor.pane_id),
         by: caller(actor.caller, actor.origin)?,
+    },
+);
+
+payload!(domain::ChatStepRef => ChatStepRef,
+    |step| ChatStepRef {
+        pane_id: step.pane.as_u64(),
+        entry: step.entry.to_string(),
+        caller: step.by.pane.map(PaneId::as_u64),
+        origin: encode_origin(step.by.origin),
+    },
+    |step| Self {
+        pane: pane(step.pane_id),
+        entry: EntryId::new(step.entry),
+        by: caller(step.caller, step.origin)?,
     },
 );
 
@@ -1612,9 +1638,11 @@ mod tests {
                     text: "test".into(),
                     status: TodoStatus::Completed,
                 }],
-                subagents: vec![RunningSubagent {
-                    entry: EntryId::new("entry-5"),
-                    title: "look".into(),
+                subagents: vec![RunningStep::new(EntryId::new("entry-5"), "look")],
+                background: vec![RunningStep {
+                    entry: EntryId::new("entry-6"),
+                    title: "serve".into(),
+                    stopping: true,
                 }],
                 working: true,
                 suggestion: parts(),
@@ -1640,6 +1668,7 @@ mod tests {
                     edit_compacted: false,
                     fork: true,
                     ultracode: true,
+                    stop_steps: true,
                 },
                 modes: vec![ChatChoice {
                     id: "plan".into(),
@@ -1859,6 +1888,11 @@ mod tests {
             });
         }
         round_trip(domain::ChatActor { pane, by });
+        round_trip(domain::ChatStepRef {
+            pane,
+            entry: EntryId::new("entry-6"),
+            by,
+        });
         round_trip(domain::ChatChange {
             pane,
             agent: Some(crate::AgentKind::Codex),

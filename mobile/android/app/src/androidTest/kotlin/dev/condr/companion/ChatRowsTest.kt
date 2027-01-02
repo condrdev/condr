@@ -137,6 +137,8 @@ class ChatRowsTest {
         running = false,
         todo = emptyList(),
         subagents = emptyList(),
+        background = emptyList(),
+        stopsSteps = false,
         mode = null,
         model = null,
         effort = null,

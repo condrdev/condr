@@ -148,6 +148,9 @@ message AgentChat {
   uint32 queued = 1;
   // Why they do; unspecified: for the Turn under way.
   ChatPauseReason paused = 2;
+  // At work now, each of which can be stopped alone (ADR 0121).
+  repeated ChatRunningStep subagents = 3;
+  repeated ChatRunningStep background = 4;
 }
 
 message AgentInfos {

@@ -94,6 +94,7 @@ impl Sample {
                     edit: true,
                     fork: true,
                     ultracode: true,
+                    stop_steps: true,
                     ..ChatAbilities::default()
                 },
                 modes: vec![

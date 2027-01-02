@@ -4,7 +4,9 @@
 //! step on what it was given and what came of it, in one frame with its line, or a diff for an
 //! edit. The images it gave are below the row, open or not.
 
-use super::entries::{INDENT, chevron, cut_note, duration_text, now_ms, path_text, running_mark};
+use super::entries::{
+    INDENT, chevron, cut_note, cut_start_note, duration_text, now_ms, path_text, running_mark,
+};
 use super::folds::Fold;
 use super::host::Host as _;
 use super::reveal::Reveal;
@@ -313,6 +315,7 @@ impl ChatView {
         let entry = self.model.entry(id)?;
         let framed = as_tool(entry).is_some_and(|tool| tool.diffs.is_empty());
         let (places, cut) = (&self.facts.places, entry.cut);
+        let ran = as_tool(entry).is_some_and(|tool| tool.category == ToolCategory::Run);
         let mut texts = None;
         let mut detail = Vec::new();
         match &entry.content {
@@ -373,7 +376,10 @@ impl ChatView {
             _ => {}
         }
         if let Some(cut) = cut {
-            detail.push(cut_note(cut, cx));
+            detail.push(match ran {
+                true => cut_start_note(cut, cx),
+                false => cut_note(cut, cx),
+            });
         }
         if texts.is_none() && detail.is_empty() {
             return None;

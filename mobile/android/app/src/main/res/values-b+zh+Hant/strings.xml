@@ -168,6 +168,7 @@
     <string name="retry">重試</string>
     <string name="go_on">繼續</string>
     <string name="chat_cut">其餘部分未顯示（共 %1$s）</string>
+    <string name="chat_cut_start">只顯示結尾（共 %1$s）</string>
     <string name="chat_unknown">無法辨識的內容</string>
     <string name="duration_seconds">%1$d 秒</string>
     <string name="duration_minutes">%1$d 分 %2$d 秒</string>
@@ -206,6 +207,8 @@
     <string name="marker_compacted">上下文已壓縮</string>
     <string name="marker_interrupted">已中斷</string>
     <string name="marker_interrupted_by">由 %1$s 中斷</string>
+    <string name="marker_stopped">已停止</string>
+    <string name="marker_stopped_by">由 %1$s 停止</string>
     <string name="marker_process_lost">%1$s 已結束</string>
     <string name="marker_failed">失敗</string>
     <string name="message_unconfirmed">未確認</string>
@@ -229,8 +232,12 @@
     <string name="step_running">正在執行</string>
     <string name="wrap_lines">自動換行</string>
     <string name="todo_pending">未開始</string>
+    <string name="stop">停止</string>
     <plurals name="subagents">
         <item quantity="other">%1$d 個子 Agent</item>
+    </plurals>
+    <plurals name="background_tasks">
+        <item quantity="other">%1$d 個背景任務</item>
     </plurals>
     <string name="request_newer">%1$s 傳來的請求需要更新版本的 Condr</string>
     <string name="request_loading">正在載入完整內容</string>

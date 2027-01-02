@@ -29,7 +29,9 @@ pub struct ChatState {
     pub ultracode: bool,
     pub context: Option<ContextUse>,
     pub todo: Vec<TodoItem>,
-    pub subagents: Vec<RunningSubagent>,
+    pub subagents: Vec<RunningStep>,
+    /// What it left running, a dev server or a watch, which outlasts its Turn (ADR 0121).
+    pub background: Vec<RunningStep>,
     /// There is something to interrupt: a Turn, a message its CLI has not begun on, or a
     /// subagent that outlasts its Turn.
     pub working: bool,
@@ -54,6 +56,7 @@ impl Default for ChatState {
             context: None,
             todo: Vec::new(),
             subagents: Vec::new(),
+            background: Vec::new(),
             working: false,
             suggestion: Vec::new(),
         }
@@ -152,11 +155,24 @@ pub struct ContextUse {
     pub total: u64,
 }
 
-/// A subagent at work, by the tool call that started it.
+/// A subagent or a background task at work.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RunningSubagent {
+pub struct RunningStep {
+    /// The tool call that started it. One whose call no one told of has an id no Entry has.
     pub entry: EntryId,
     pub title: String,
+    /// Someone is stopping it, which its CLI has not confirmed.
+    pub stopping: bool,
+}
+
+impl RunningStep {
+    pub fn new(entry: EntryId, title: impl Into<String>) -> Self {
+        Self {
+            entry,
+            title: title.into(),
+            stopping: false,
+        }
+    }
 }
 
 /// The messages waiting, front first, and why they do not go.
@@ -203,22 +219,26 @@ pub struct ChatAbilities {
     pub fork: bool,
     /// Ultracode can be switched with the model in use.
     pub ultracode: bool,
+    /// One of its subagents or background tasks can be stopped alone.
+    pub stop_steps: bool,
 }
 
 impl ChatAbilities {
     /// What `chat` can do whatever its CLI says; its adapter adds the rest.
     pub const fn of(chat: &ChatSpec) -> Self {
-        let goes_back = !matches!(chat.protocol, ChatProtocol::Acp(_));
+        // The Agent Client Protocol has no word for either.
+        let own = !matches!(chat.protocol, ChatProtocol::Acp(_));
         Self {
             steer: false,
             compact: false,
             hand_over: chat.hands_over,
-            edit: goes_back,
+            edit: own,
             // Claude Code reads only what follows the last compaction when it starts again.
             edit_compacted: matches!(chat.protocol, ChatProtocol::AppServer),
-            fork: goes_back,
+            fork: own,
             // Whether the model has it is Claude Code's to say.
             ultracode: matches!(chat.protocol, ChatProtocol::StreamJson),
+            stop_steps: own,
         }
     }
 }

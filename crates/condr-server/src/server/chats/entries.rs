@@ -64,6 +64,7 @@ pub(super) fn marker_summary(kind: MarkerKind, text: &str) -> String {
         MarkerKind::UltracodeChanged => format!("Ultracode {text}"),
         MarkerKind::FastUnavailable if text.is_empty() => "Fast mode is not in effect".to_owned(),
         MarkerKind::FastUnavailable => summary_line(&format!("Fast mode is not in effect: {text}")),
+        MarkerKind::StepStopped => summary_line(&format!("Stopped {text}")),
         _ if !text.is_empty() => summary_line(text),
         MarkerKind::Compacted => "Compacted".to_owned(),
         MarkerKind::Interrupted => "Interrupted".to_owned(),

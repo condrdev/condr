@@ -31,8 +31,8 @@ pub use chat::{
     Caller, ChatActor, ChatAnswer, ChatChange, ChatDraft, ChatFile, ChatFileQuery, ChatFork,
     ChatMessageRef, ChatOfferQuery, ChatOpen, ChatOpened, ChatPage, ChatPageRequest, ChatPlace,
     ChatRead, ChatRequestPart, ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatSent,
-    ChatTurns, ChatWait, ChatWaited, ChatWatch, ConversationOpen, ConversationQuery, Conversations,
-    Handover, HandoverProgress, PastConversation,
+    ChatStepRef, ChatTurns, ChatWait, ChatWaited, ChatWatch, ConversationOpen, ConversationQuery,
+    Conversations, Handover, HandoverProgress, PastConversation,
 };
 pub use files::{
     BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest, RefreshWorkspace,
@@ -251,6 +251,10 @@ pub mod kind {
     pub const IMAGE_NOT_FOUND: &str = "image_not_found";
     /// An Agent cannot wait for its own Turn.
     pub const WAITS_FOR_ITSELF: &str = "waits_for_itself";
+    /// No step of the Chat has that id.
+    pub const STEP_NOT_FOUND: &str = "step_not_found";
+    /// Its CLI did not stop the subagent or background task, which goes on.
+    pub const NOT_STOPPED: &str = "not_stopped";
     /// Nothing is there to go on with.
     pub const NOTHING_TO_CONTINUE: &str = "nothing_to_continue";
     /// The Agent is not idle, or a Request blocks it.

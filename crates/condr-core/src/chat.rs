@@ -28,7 +28,7 @@ pub use request::{
 pub use state::{
     ChatAbilities, ChatChoice, ChatCommand, ChatHistory, ChatModel, ChatOffer, ChatPhase,
     ChatProblem, ChatProblemKind, ChatQueue, ChatState, ContextUse, FAST_SPEED, PauseReason,
-    RunningSubagent, STANDARD_SPEED,
+    RunningStep, STANDARD_SPEED,
 };
 pub use update::{ChatPosition, ChatUpdate, EntryChange};
 

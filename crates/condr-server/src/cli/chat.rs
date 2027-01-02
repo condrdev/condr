@@ -8,12 +8,13 @@ use super::*;
 use condr_client::chat::RequestParts;
 use condr_core::chat::{
     Entry, EntryContent, EntryId, MessageId, MessagePart, Origin, RequestAnswer, RequestContent,
-    RequestKind, RequestState, Sender, ToolDiff, Turn, TurnId, plain_text,
+    RequestKind, RequestState, RunningStep, Sender, ToolDiff, Turn, TurnId, plain_text,
 };
 use condr_core::protocol::{
-    AgentInfo, AgentRequest, AgentResponse, AgentWait, Answer, Caller, ChatActor, ChatAnswer,
-    ChatChange, ChatFork, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestQuery, ChatSend,
-    ChatSent, ChatWait, ChatWaited, ConversationQuery, PastConversation, kind,
+    AgentChat, AgentInfo, AgentRequest, AgentResponse, AgentWait, Answer, Caller, ChatActor,
+    ChatAnswer, ChatChange, ChatFork, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestQuery,
+    ChatSend, ChatSent, ChatStepRef, ChatWait, ChatWaited, ConversationQuery, PastConversation,
+    kind,
 };
 use condr_core::{DiffHunk, DiffLineKind};
 use std::collections::BTreeMap;
@@ -66,6 +67,13 @@ pub(super) fn find_agent(
 
 /// The Pane of the Chat `target` names, for a command only a Chat takes.
 pub(super) fn chat_pane(client: &mut ClientConnection, target: &str) -> Result<PaneId, CliError> {
+    Ok(chat_agent(client, target)?.0)
+}
+
+fn chat_agent(
+    client: &mut ClientConnection,
+    target: &str,
+) -> Result<(PaneId, AgentChat), CliError> {
     takes_chats(client)?;
     let agent = find_agent(client, target)?.ok_or_else(|| {
         CliError::new(
@@ -75,7 +83,7 @@ pub(super) fn chat_pane(client: &mut ClientConnection, target: &str) -> Result<P
     })?;
     let pane = agent.pane_id.as_u64();
     match agent.chat {
-        Some(_) => Ok(agent.pane_id),
+        Some(chat) => Ok((agent.pane_id, chat)),
         None => Err(CliError::new(
             kind::AGENT_NOT_CHAT,
             format!("the agent in pane {pane} is in a terminal; use `condr pane read {pane}`"),
@@ -327,6 +335,36 @@ pub(super) fn parse_answers(text: &str) -> Result<BTreeMap<String, Vec<String>>,
             Values::Several(values) => (question, values),
         })
         .collect())
+}
+
+pub(super) fn background(client: &mut ClientConnection, target: &str) -> Result<Value, CliError> {
+    let (_, chat) = chat_agent(client, target)?;
+    let steps = |steps: Vec<RunningStep>| {
+        let step = |step: RunningStep| {
+            json!({
+                "id": step.entry.as_str(),
+                "title": step.title,
+                "stopping": step.stopping,
+            })
+        };
+        steps.into_iter().map(step).collect::<Vec<_>>()
+    };
+    Ok(json!({
+        "subagents": steps(chat.subagents),
+        "background": steps(chat.background),
+    }))
+}
+
+pub(super) fn stop(
+    client: &mut ClientConnection,
+    device: Option<&str>,
+    target: &str,
+    id: String,
+) -> Result<Value, CliError> {
+    let pane = chat_pane(client, target)?;
+    let (entry, by) = (EntryId::new(id), caller(device));
+    ask!(client, StopChatStep(ChatStepRef { pane, entry, by }));
+    Ok(json!({ "ok": true }))
 }
 
 pub(super) fn interrupt(

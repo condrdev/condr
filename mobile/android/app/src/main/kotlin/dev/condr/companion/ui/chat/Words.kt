@@ -193,6 +193,8 @@ fun markerText(marker: ChatRowContent.Marker, agent: String, offer: ChatOffer?):
     ChatMarker.FOLDER_TRUSTED -> doneBy(R.string.marker_trusted, R.string.marker_trusted_by, by)
     ChatMarker.INTERRUPTED ->
       doneBy(R.string.marker_interrupted, R.string.marker_interrupted_by, by).with(text)
+    ChatMarker.STEP_STOPPED ->
+      doneBy(R.string.marker_stopped, R.string.marker_stopped_by, by).with(text)
     ChatMarker.NOTICE -> marker.text
     ChatMarker.COMPACTED -> stringResource(R.string.marker_compacted).with(text)
     ChatMarker.PROCESS_LOST -> stringResource(R.string.marker_process_lost, agent).with(text)

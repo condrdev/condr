@@ -190,8 +190,12 @@ struct ChatPage: View {
         let asked = request != nil && !folded
         let queued =
             !room.queue.messages.isEmpty || room.writer.sending.contains(where: \.late)
-        if let now = room.now, !now.todo.isEmpty || !now.subagents.isEmpty {
-            NowTags(todo: now.todo, subagents: now.subagents.count) { sheet = .now }
+        if let now = room.now,
+            !(now.todo.isEmpty && now.subagents.isEmpty && now.background.isEmpty)
+        {
+            NowTags(
+                todo: now.todo, subagents: now.subagents.count, background: now.background.count
+            ) { sheet = .now }
         }
         if queued {
             QueueCard(

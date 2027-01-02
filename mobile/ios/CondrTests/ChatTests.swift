@@ -194,7 +194,8 @@ struct ConversationTests {
         let now = ChatNow(
             updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready,
             running: false,
-            todo: [], subagents: [], mode: nil, model: nil, effort: nil, fast: false,
+            todo: [], subagents: [], background: [], stopsSteps: false, mode: nil, model: nil,
+            effort: nil, fast: false,
             ultracode: false, context: nil,
             working: false, steers: false, handsOver: false, takesImages: true,
             suggestion: [])
@@ -713,7 +714,8 @@ nonisolated final class ScriptedChat: Chat, @unchecked Sendable {
 nonisolated func current(earlier: ChatEarlier) -> ChatNow {
     ChatNow(
         updating: false, ended: nil, empty: false, earlier: earlier, phase: .ready, running: false,
-        todo: [], subagents: [], mode: nil, model: nil, effort: nil, fast: false,
+        todo: [], subagents: [], background: [], stopsSteps: false, mode: nil, model: nil,
+        effort: nil, fast: false,
         ultracode: false, context: nil,
         working: false, steers: false, handsOver: false, takesImages: true,
         suggestion: [])

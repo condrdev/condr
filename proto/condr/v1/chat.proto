@@ -46,6 +46,9 @@ service ChatService {
   rpc GetChatRequest(ChatRequestPartQuery) returns (ChatRequestPart);
   rpc AnswerChatRequest(ChatAnswer) returns (Empty);
   rpc InterruptChat(ChatActor) returns (Empty);
+  // Stops one subagent or background task, not the Turn (ADR 0121). Answers once the CLI
+  // has, or the step is over.
+  rpc StopChatStep(ChatStepRef) returns (Empty);
   // Goes on after a Turn that was cut or failed, lets a paused queue run, or tries a start
   // that failed again.
   rpc ContinueChat(ChatActor) returns (Empty);
@@ -71,6 +74,14 @@ message ChatActor {
   // The Pane the request comes from.
   optional uint64 caller = 2;
   ChatOrigin origin = 3;
+}
+
+// An Entry that is at work.
+message ChatStepRef {
+  uint64 pane_id = 1;
+  string entry = 2;
+  optional uint64 caller = 3;
+  ChatOrigin origin = 4;
 }
 
 // Unknown decodes to UNKNOWN.
@@ -262,7 +273,7 @@ message ChatState {
   optional string effort = 10;
   ChatContext context = 11;
   repeated ChatTodoItem todo = 12;
-  repeated ChatSubagent subagents = 13;
+  repeated ChatRunningStep subagents = 13;
   bool working = 14;
   // `standard` or one of the model's speeds; absent, the CLI's is not known.
   optional string speed = 15;
@@ -270,6 +281,8 @@ message ChatState {
   // The message the CLI expects next, while nothing is under way; empty is none. Shown, and
   // never sent unless a person takes it.
   repeated ChatMessagePart suggestion = 17;
+  // What outlasts its Turn, such as a dev server (ADR 0121).
+  repeated ChatRunningStep background = 18;
 }
 
 // Unknown decodes to STOPPED.
@@ -316,9 +329,12 @@ message ChatContext {
   uint64 total = 2;
 }
 
-message ChatSubagent {
+// By the tool call that started it, which may be none the Client has.
+message ChatRunningStep {
   string entry = 1;
   string title = 2;
+  // Someone is stopping it, which its CLI has not confirmed.
+  bool stopping = 3;
 }
 
 message ChatQueue {
@@ -367,6 +383,8 @@ message ChatOffer {
   bool fork = 9;
   // Ultracode can be switched with the model in use.
   bool ultracode = 10;
+  // One subagent or background task can be stopped alone.
+  bool stop_steps = 11;
 }
 
 message ChatChoice {
@@ -423,7 +441,8 @@ message ChatEntry {
   optional uint64 ended_at = 6;
   ChatEntryStatus status = 7;
   string summary = 8;
-  // The content's size before it was cut.
+  // The content's size before it was cut: a command's output to its end, anything else to
+  // its beginning.
   optional uint64 cut = 9;
   // Unset, or one added later, is an unknown Entry.
   oneof content {
@@ -555,6 +574,8 @@ enum ChatMarkerKind {
   CHAT_MARKER_KIND_ULTRACODE_CHANGED = 11;
   // Fast mode was asked for and is not in effect, with the CLI's reason.
   CHAT_MARKER_KIND_FAST_UNAVAILABLE = 12;
+  // With the title of the subagent or background task.
+  CHAT_MARKER_KIND_STEP_STOPPED = 13;
 }
 
 message ChatRequestContent {

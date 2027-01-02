@@ -27,7 +27,7 @@ use super::one_off::Runs;
 use super::talk::merge;
 use condr_core::chat::{
     ChatAbilities, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MarkerKind, MessageId,
-    RequestAnswer, RequestState, TodoItem, TodoStatus, Until,
+    RequestAnswer, RequestState, RunningStep, TodoItem, TodoStatus, Until,
 };
 use condr_core::{ChatSpec, discover_repository, real_path};
 use serde_json::{Value, json};
@@ -97,6 +97,8 @@ impl Protocol for Codex {
 
 /// What it answers to resuming a conversation another of its processes has open.
 const HELD: &str = "already has an active writer";
+/// Why a command cannot be stopped that Codex lists no longer.
+const GONE: &str = "Codex no longer runs the command";
 
 /// The notifications nobody reads here, which Codex then leaves out.
 const NOT_READ: &[&str] = &[
@@ -146,6 +148,10 @@ enum Awaited {
         again: Option<(EntryId, String)>,
     },
     Settings,
+    /// What Codex calls the commands of a thread, one of which is to be stopped.
+    Terminals(EntryId, Option<String>),
+    /// The end of one subagent or command.
+    Stop(EntryId),
     /// Nothing depends on its answer.
     Nothing,
 }
@@ -177,7 +183,7 @@ struct AppServer {
     /// It goes on by itself towards a goal.
     pursuing: bool,
     /// What it said last that it left running.
-    background: Vec<String>,
+    background: Vec<RunningStep>,
     /// What it said last of [`Transcript::steers`].
     steers: bool,
 }
@@ -384,12 +390,38 @@ impl AppServer {
                     self.report(out);
                 }
             }
+            Awaited::Terminals(step, thread) => match answer {
+                Ok(answer) => {
+                    let mut terminals = answer["data"].as_array().into_iter().flatten();
+                    let of_step = terminals.find(|terminal| terminal["itemId"] == step.as_str());
+                    let Some(terminal) = of_step else {
+                        return self.not_stopped(step, GONE.to_owned(), out);
+                    };
+                    let process = &terminal["processId"];
+                    let params = json!({ "threadId": thread, "processId": process });
+                    let method = "thread/backgroundTerminals/terminate";
+                    self.call(method, params, Awaited::Stop(step), out);
+                }
+                Err(error) => self.not_stopped(step, error, out),
+            },
+            Awaited::Stop(step) => match answer {
+                Ok(answer) if answer["terminated"] == false => {
+                    self.not_stopped(step, GONE.to_owned(), out);
+                }
+                Ok(_) => {}
+                Err(error) => self.not_stopped(step, error, out),
+            },
             Awaited::Nothing => {
                 if let Err(error) = answer {
                     tracing::debug!("Codex refused a request: {error}");
                 }
             }
         }
+    }
+
+    fn not_stopped(&mut self, step: EntryId, why: String, out: &mut Output) {
+        self.transcript.not_stopped(&step);
+        out.event(Event::NotStopped { step, why });
     }
 
     fn initialized(&mut self, answer: wire::Initialized, out: &mut Output) {
@@ -881,7 +913,7 @@ impl Adapter for AppServer {
                 self.answered(awaited, answer, out);
             }
         }
-        let background = self.transcript.left_running();
+        let background = self.transcript.background();
         if background != self.background {
             self.background.clone_from(&background);
             out.event(Event::Background(background));
@@ -940,6 +972,19 @@ impl Adapter for AppServer {
             self.call("turn/interrupt", params, Awaited::Nothing, out);
         }
         self.transcript.interrupted();
+    }
+
+    fn stop_step(&mut self, step: &EntryId, out: &mut Output) {
+        if let Some(thread) = self.transcript.stop(step) {
+            let thread = thread.or(self.thread.clone());
+            let params = json!({ "threadId": thread });
+            let awaited = Awaited::Terminals(step.clone(), thread);
+            return self.call("thread/backgroundTerminals/list", params, awaited, out);
+        }
+        for thread in self.transcript.threads_of(step) {
+            let params = json!({ "threadId": thread, "turnId": "" });
+            self.call("turn/interrupt", params, Awaited::Stop(step.clone()), out);
+        }
     }
 
     fn answer(&mut self, request: &EntryId, answer: &RequestAnswer, out: &mut Output) {

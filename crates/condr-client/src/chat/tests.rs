@@ -2,8 +2,8 @@ use super::*;
 use condr_core::chat::{
     ChatAbilities, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, Editing, EntryContent,
     EntryStatus, Marker, MarkerKind, MessageId, MessagePart, Origin, PauseReason, QueuedMessage,
-    RequestKind, RequestState, RunningSubagent, Sender, ToolCall, ToolCategory, ToolDiff,
-    TurnOutcome, UserMessage,
+    RequestKind, RequestState, RunningStep, Sender, ToolCall, ToolCategory, ToolDiff, TurnOutcome,
+    UserMessage,
 };
 use condr_core::protocol::encode_chat_request;
 use condr_core::{GitChangeStatus, GitDiffStat};
@@ -483,10 +483,7 @@ fn a_message_joins_a_turn_under_way_where_its_agent_lets_it() {
     model.state.working = true;
     assert!(model.steers());
     let title = String::new();
-    model.state.subagents = vec![RunningSubagent {
-        entry: EntryId::new("s"),
-        title,
-    }];
+    model.state.subagents = vec![RunningStep::new(EntryId::new("s"), title)];
     assert!(!model.steers());
 }
 

@@ -187,9 +187,12 @@ impl Chats {
     /// What a list of Agents says of one in a Chat.
     pub(super) fn listed(&self, pane: PaneId) -> Option<AgentChat> {
         let chat = self.chat(pane)?;
+        let (subagents, background) = chat.steps_at_work();
         Some(AgentChat {
             queued: chat.queued() as u32,
             paused: chat.paused(),
+            subagents,
+            background,
         })
     }
 
@@ -446,8 +449,9 @@ impl RuntimeState {
             };
             for pane in self.chats.slots.keys().copied().collect::<Vec<_>>() {
                 let wanted = self.chats.watches.wants(pane);
+                let seen = self.chats.watches.shows(pane);
                 self.with_chat(pane, |chat| {
-                    chat.tick(idle);
+                    chat.tick(idle, seen);
                     if !wanted {
                         chat.free();
                     }

@@ -51,6 +51,11 @@ chat:
     zh-CN: "其余部分没有显示（共 %{size}）"
     zh-TW: "其餘部分未顯示（共 %{size}）"
     ja: "残りは表示されていません（全体で%{size}）"
+  cut_start:
+    en: "Only the end is shown (%{size} in all)"
+    zh-CN: "只显示末尾（共 %{size}）"
+    zh-TW: "只顯示結尾（共 %{size}）"
+    ja: "末尾だけを表示しています（全体で%{size}）"
   unknown:
     en: Content this version does not know
     zh-CN: 不认识的内容
@@ -251,6 +256,16 @@ chat:
       zh-CN: "由 %{name} 中断"
       zh-TW: "由 %{name} 中斷"
       ja: "%{name}が中断しました"
+    step_stopped:
+      en: Stopped
+      zh-CN: 已停止
+      zh-TW: 已停止
+      ja: 停止しました
+    step_stopped_by:
+      en: "Stopped by %{name}"
+      zh-CN: "由 %{name} 停止"
+      zh-TW: "由 %{name} 停止"
+      ja: "%{name}が停止しました"
     process_lost:
       en: "%{agent} exited"
       zh-CN: "%{agent} 退出了"
@@ -1019,6 +1034,27 @@ chat:
         zh-CN: "%{count} 个子 Agent"
         zh-TW: "%{count} 個子 Agent"
         ja: "サブAgent %{count}件"
+    background:
+      en: Background tasks
+      zh-CN: 后台任务
+      zh-TW: 背景任務
+      ja: バックグラウンドタスク
+    background_count:
+      one:
+        en: "%{count} background task"
+        zh-CN: "%{count} 个后台任务"
+        zh-TW: "%{count} 個背景任務"
+        ja: "バックグラウンドタスク %{count}件"
+      other:
+        en: "%{count} background tasks"
+        zh-CN: "%{count} 个后台任务"
+        zh-TW: "%{count} 個背景任務"
+        ja: "バックグラウンドタスク %{count}件"
+    stop:
+      en: Stop
+      zh-CN: 停止
+      zh-TW: 停止
+      ja: 停止
   queue:
     send_now:
       en: Send now

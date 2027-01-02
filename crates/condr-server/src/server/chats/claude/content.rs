@@ -8,8 +8,8 @@ use crate::server::chats::adapter::Event;
 use crate::server::chats::entries::{Place, text};
 use condr_core::chat::{
     ChatImage, Entry, EntryContent, EntryId, EntryStatus, MarkerKind, MessageId, MessagePart,
-    RequestContent, RequestKind, RequestOutcome, RequestState, TodoItem, TodoStatus, UserMessage,
-    plain_text, summary_line,
+    RequestContent, RequestKind, RequestOutcome, RequestState, TodoItem, TodoStatus, ToolCategory,
+    UserMessage, plain_text, summary_line,
 };
 use condr_core::group::said_in;
 use relative_path::RelativePathBuf;
@@ -84,6 +84,28 @@ impl Content {
 
     pub(super) fn directories(&self) -> &[PathBuf] {
         &self.directories
+    }
+
+    /// The call goes on in the background, whatever its result says.
+    pub(super) fn goes_on(&mut self, call: &str) {
+        if let Some(open) = self.open.get_mut(call) {
+            open.background = true;
+        }
+    }
+
+    /// The calls that go on in the background.
+    pub(super) fn background(&self) -> Vec<EntryId> {
+        let open = self.open.values().filter(|open| open.background);
+        open.map(|open| open.entry.id.clone()).collect()
+    }
+
+    /// What the call in the background printed so far.
+    pub(super) fn printed(&mut self, call: &str, said: &Value, emit: &mut dyn FnMut(Event)) {
+        if let Some(open) = self.open.get_mut(call)
+            && printed(&mut open.entry, said)
+        {
+            emit(Event::Put(Box::new(open.entry.clone())));
+        }
     }
 
     /// A tool call under way, as it was put.
@@ -212,7 +234,7 @@ impl Content {
             return;
         };
         let name = call.name.clone();
-        if result.background(call) {
+        if open.background || result.background(call) {
             open.background = true;
             self.open.insert(id.to_owned(), open);
             return;
@@ -287,8 +309,8 @@ impl Content {
         .filter(|_| place.parent.is_none() || name != "TodoWrite")
     }
 
-    /// Work in the background ended: its tool call, when it was a subagent's, with what it
-    /// reported. Whether it was one.
+    /// Work in the background ended, and Claude says so in `report`, a subagent's own. Gives
+    /// its call as it is then.
     pub(super) fn background_ended(
         &mut self,
         id: &str,
@@ -296,13 +318,11 @@ impl Content {
         report: &str,
         at: Option<u64>,
         emit: &mut dyn FnMut(Event),
-    ) -> bool {
-        if !self.open.get(id).is_some_and(|open| open.background) {
-            return false;
+    ) -> Option<Entry> {
+        if !self.open.get(id)?.background {
+            return None;
         }
-        let Some(mut open) = self.open.remove(id) else {
-            return false;
-        };
+        let mut open = self.open.remove(id)?;
         open.entry.status = match status {
             "completed" => EntryStatus::Completed,
             "failed" => EntryStatus::Failed,
@@ -311,10 +331,13 @@ impl Content {
         };
         open.entry.ended_at = at;
         if let EntryContent::Tool(call) = &mut open.entry.content {
-            call.output = report.to_owned();
+            match call.category {
+                ToolCategory::Run => call.exit_code = exit_code(report),
+                _ => call.output = report.to_owned(),
+            }
         }
-        emit(Event::Put(Box::new(open.entry)));
-        true
+        emit(Event::Put(Box::new(open.entry.clone())));
+        Some(open.entry)
     }
 
     /// Nothing more comes for what is open, but for work in the background: a question or a
@@ -334,6 +357,34 @@ impl Content {
             }
         }
     }
+}
+
+pub(super) fn is_subagent(call: &Entry) -> bool {
+    matches!(&call.content, EntryContent::Tool(call) if call.category == ToolCategory::Subagent)
+}
+
+/// Gives `entry` the end of what its command printed, as `get_task_output` answers it; whether
+/// that is anything new.
+pub(super) fn printed(entry: &mut Entry, said: &Value) -> bool {
+    let EntryContent::Tool(call) = &mut entry.content else {
+        return false;
+    };
+    let output = text(said, "output");
+    let whole = said["total_bytes"].as_u64();
+    let cut = whole.filter(|_| said["truncated"] == true);
+    if call.output == output && entry.cut == cut {
+        return false;
+    }
+    output.clone_into(&mut call.output);
+    entry.cut = cut;
+    true
+}
+
+/// `Background command "Build" failed with exit code 3`, or `… completed (exit code 0)`: the
+/// code is nowhere else.
+fn exit_code(report: &str) -> Option<i32> {
+    let (_, code) = report.rsplit_once("exit code ")?;
+    code.trim_end_matches(')').parse().ok()
 }
 
 /// The Entry of a Request about a tool call. Its id is the call's with a mark, so the record,

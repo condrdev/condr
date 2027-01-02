@@ -309,12 +309,15 @@ pub struct AgentInfo {
     pub chat: Option<AgentChat>,
 }
 
-/// What an Agent in a Chat has waiting.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+/// What an Agent in a Chat has waiting, and at work beside its Turn.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct AgentChat {
     /// The messages in its queue.
     pub queued: u32,
     pub paused: Option<crate::chat::PauseReason>,
+    pub subagents: Vec<crate::chat::RunningStep>,
+    /// Its background tasks (ADR 0121).
+    pub background: Vec<crate::chat::RunningStep>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

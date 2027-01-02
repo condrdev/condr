@@ -7,8 +7,8 @@ use super::wire::{Item, Kind};
 use crate::server::chats::adapter::{Event, Output};
 use condr_core::chat::{
     Entry, EntryContent, EntryId, EntryStatus, Marker, MarkerKind, MessageId, RequestContent,
-    RequestOutcome, RequestState, TodoItem, TodoStatus, ToolCategory, ToolDiff, TurnId,
-    TurnOutcome, summary_line,
+    RequestOutcome, RequestState, RunningStep, TodoItem, TodoStatus, ToolCategory, ToolDiff,
+    TurnId, TurnOutcome, summary_line,
 };
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -26,8 +26,8 @@ pub(super) struct Transcript {
     growing: HashMap<String, Growing>,
     /// The Requests that hold nothing up: a question in a message, and a plan.
     open: Vec<Entry>,
-    /// The commands that run, by their items' ids, which may outlive their Turn.
-    commands: Vec<(String, String)>,
+    /// The commands that run, which may outlive their Turn.
+    commands: Vec<Command>,
     /// What a file change under way would change, for the approval that only names it.
     changes: HashMap<String, Vec<ToolDiff>>,
     /// The messages sent of which the conversation has not told yet.
@@ -36,6 +36,18 @@ pub(super) struct Transcript {
     next: Option<MessageId>,
     /// Between the start of a code review and its end.
     reviewing: bool,
+}
+
+struct Command {
+    /// Its item's.
+    id: String,
+    /// `None` is the Chat's own.
+    thread: Option<String>,
+    title: String,
+    /// The Turn that started it is over, so it is a background task (ADR 0121).
+    left: bool,
+    /// Someone stops it.
+    stopped: bool,
 }
 
 struct OpenTurn {
@@ -150,13 +162,37 @@ impl Transcript {
         !self.turn.as_ref().is_some_and(|turn| turn.idle) || self.at_work().next().is_none()
     }
 
-    /// The commands that run on while no Turn is under way.
-    pub(super) fn left_running(&self) -> Vec<String> {
-        if self.turn.is_some() {
-            return Vec::new();
+    /// The commands that outlived the Turn that started them.
+    pub(super) fn background(&self) -> Vec<RunningStep> {
+        let left = self.commands.iter().filter(|command| command.left);
+        let steps = left.map(|command| RunningStep::new(EntryId::new(&command.id), &command.title));
+        steps.collect()
+    }
+
+    /// Someone stops the command `step`, which is in this thread.
+    pub(super) fn stop(&mut self, step: &EntryId) -> Option<Option<String>> {
+        let command = self.command(step)?;
+        command.stopped = true;
+        Some(command.thread.clone())
+    }
+
+    /// The command goes on all the same.
+    pub(super) fn not_stopped(&mut self, step: &EntryId) {
+        if let Some(command) = self.command(step) {
+            command.stopped = false;
         }
-        let commands = self.commands.iter();
-        commands.map(|(_, command)| command.clone()).collect()
+    }
+
+    fn command(&mut self, step: &EntryId) -> Option<&mut Command> {
+        let mut commands = self.commands.iter_mut();
+        commands.find(|command| command.id == step.as_str())
+    }
+
+    /// The threads at work of the subagent that the call `step` started.
+    pub(super) fn threads_of(&self, step: &EntryId) -> Vec<String> {
+        let of = self.subagents.iter();
+        let of = of.filter(|(_, agent)| agent.active && agent.call.id == *step);
+        of.map(|(thread, _)| thread.clone()).collect()
     }
 
     /// The threads of the subagents at work.
@@ -272,18 +308,26 @@ impl Transcript {
                 out.event(Event::Undelivered(sent.id));
             }
         }
+        for command in &mut self.commands {
+            command.left = true;
+        }
+        // shortcut: a step of a subagent's shows as over until it says more; name each open
+        // child here too if that is ever noticed.
+        let agents = self.subagents.values().filter(|agent| agent.active);
+        let commands = self
+            .commands
+            .iter()
+            .map(|command| EntryId::new(&command.id));
         out.event(Event::TurnEnded {
             id: TurnId::new(&turn.id),
             outcome: ended.outcome,
             detail: ended.detail,
             at: ended.at,
+            goes_on: agents
+                .map(|agent| agent.call.id.clone())
+                .chain(commands)
+                .collect(),
         });
-        // The Chat closed all of the Turn, and these go on.
-        // shortcut: a step of theirs shows as over until it says more; keep each open child
-        // here if that is ever noticed.
-        for agent in self.subagents.values().filter(|agent| agent.active) {
-            out.event(Event::Put(Box::new(agent.call.clone())));
-        }
     }
 
     /// Where an item of `thread` belongs, `None` being the Chat's own: nowhere when it is of a
@@ -456,7 +500,7 @@ impl Transcript {
                     self.reviewing |= matches!(item.kind, Kind::ReviewBegan(_));
                     put(entry(&item.id, content, summary), out);
                 } else if let Some((tool, status)) = items::tool(&item, &self.roots) {
-                    self.tool(&item, tool, status, &place, running, out);
+                    self.tool(&item, thread, (tool, status), &place, running, out);
                 } else {
                     let kind = match &item.kind {
                         Kind::Unknown(kind) => kind.clone(),
@@ -484,16 +528,29 @@ impl Transcript {
     fn tool(
         &mut self,
         item: &Item,
-        tool: condr_core::chat::ToolCall,
-        status: EntryStatus,
+        thread: Option<&str>,
+        (mut tool, mut status): (condr_core::chat::ToolCall, EntryStatus),
         place: &dyn Fn(Entry) -> Entry,
         running: bool,
         out: &mut Output,
     ) {
         if matches!(item.kind, Kind::Command(_)) {
-            self.commands.retain(|(id, _)| *id != item.id);
-            if running {
-                self.commands.push((item.id.clone(), tool.title.clone()));
+            let before = self.commands.iter().position(|known| known.id == item.id);
+            if !running {
+                let before = before.map(|index| self.commands.remove(index));
+                // Codex says that it failed, with a code of its own.
+                if before.is_some_and(|command| command.stopped) && status == EntryStatus::Failed {
+                    status = EntryStatus::Interrupted;
+                    tool.exit_code = None;
+                }
+            } else if before.is_none() {
+                self.commands.push(Command {
+                    id: item.id.clone(),
+                    thread: thread.map(str::to_owned),
+                    title: tool.title.clone(),
+                    left: false,
+                    stopped: false,
+                });
             }
         }
         if running {

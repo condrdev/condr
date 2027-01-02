@@ -1037,3 +1037,60 @@ fn why_a_process_ended() {
     // Later it is only a process that was lost.
     assert_eq!(Live::ready().adapter.ended("Killed"), None);
 }
+
+#[test]
+fn background_tasks_are_those_of_the_agents_own_whatever_comes_first() {
+    let task = |id: &str, kind: &str, name: &str| json!({"task_id": id, "task_type": kind, "description": name});
+    let list = |tasks: Value| json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks});
+    let mut live = running();
+    live.says(assistant(
+        "a",
+        "reply",
+        json!({"type": "tool_use", "id": "call", "name": "Bash", "input": {"command": "npm run dev"}}),
+    ));
+    let mut watcher = task("w", "local_bash", "Watches over the rest");
+    watcher["ambient"] = true.into();
+    live.says(list(json!([
+        task("b", "local_bash", "npm run dev"),
+        task("s", "local_agent", "Look around"),
+        task("m", "workflows", ""),
+        watcher,
+    ])));
+    let told = |live: &Live| -> Vec<_> {
+        let steps = live.chat.background.iter();
+        let steps = steps.map(|step| (step.entry.as_str().to_owned(), step.title.clone()));
+        steps.collect()
+    };
+    let pair = |entry: &str, title: &str| (entry.to_owned(), title.to_owned());
+    // Subagents are told of as the calls they are.
+    let unknown = [pair("b", "npm run dev"), pair("m", "workflows")];
+    assert_eq!(told(&live), unknown);
+    live.says(
+        json!({"type": "system", "subtype": "task_started", "task_id": "b", "tool_use_id": "call"}),
+    );
+    assert_eq!(told(&live)[0], pair("call", "npm run dev"));
+
+    // One without a call is stopped all the same, and has nothing to show its output in.
+    let asked = live.does(|adapter, out| adapter.stop_step(&EntryId::new("m"), out));
+    assert_eq!(
+        asked[0]["request"],
+        json!({"subtype": "stop_task", "task_id": "m"})
+    );
+    live.says(json!({"type": "control_response", "response": {
+        "subtype": "error", "request_id": asked[0]["request_id"], "error": "No task found",
+    }}));
+    let refused = (EntryId::new("m"), "No task found".to_owned());
+    assert_eq!(live.chat.not_stopped, [refused]);
+
+    // It is asked for what one printed once it has answered the last time.
+    let asked = live.does(|adapter, out| adapter.watched(out));
+    assert_eq!(asked.len(), 1);
+    assert!(live.does(|adapter, out| adapter.watched(out)).is_empty());
+    live.says(json!({"type": "control_response", "response": {
+        "subtype": "success", "request_id": asked[0]["request_id"],
+        "response": {"output": "the end", "total_bytes": 20_000, "truncated": true},
+    }}));
+    let entry = live.chat.conversation.entry(&EntryId::new("call")).unwrap();
+    assert_eq!(entry.cut, Some(20_000));
+    assert_eq!(live.does(|adapter, out| adapter.watched(out)).len(), 1);
+}

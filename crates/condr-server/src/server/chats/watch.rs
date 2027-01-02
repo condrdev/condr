@@ -5,10 +5,10 @@ use super::super::paced_watch::PacedWatch;
 use super::super::*;
 use super::Chat;
 use super::conversation::{Cursor, UPDATE_BYTES, weight};
-use condr_core::chat::{ChatUpdate, Entry, EntryContent, MessageId, Turn};
+use condr_core::chat::{ChatUpdate, Entry, EntryContent, EntryId, MessageId, Turn};
 use condr_core::protocol::{
-    ChatRead, ChatTurns, ChatWait, ChatWaited, ChatWatch, Failure, MAX_AGENT_WAIT_MS, Respond,
-    Watch, kind,
+    ChatRead, ChatStepRef, ChatTurns, ChatWait, ChatWaited, ChatWatch, Failure, MAX_AGENT_WAIT_MS,
+    Respond, Watch, kind,
 };
 use std::collections::HashMap;
 
@@ -32,6 +32,8 @@ struct Ask {
 enum What {
     Message(MessageId, Respond<ChatWaited>),
     Turns(u32, Respond<ChatTurns>),
+    /// The end of this subagent or background task.
+    Stop(EntryId, Respond<()>),
 }
 
 impl What {
@@ -39,6 +41,7 @@ impl What {
         match self {
             Self::Message(_, respond) => respond.fail(failure),
             Self::Turns(_, respond) => respond.fail(failure),
+            Self::Stop(_, respond) => respond.fail(failure),
         };
     }
 }
@@ -46,8 +49,12 @@ impl What {
 impl Watches {
     /// Whether anyone needs the Chat's conversation in memory.
     pub(super) fn wants(&self, pane: PaneId) -> bool {
+        self.shows(pane) || self.asks.iter().any(|ask| ask.pane == pane)
+    }
+
+    /// Whether some Client has the Chat on screen.
+    pub(super) fn shows(&self, pane: PaneId) -> bool {
         self.open.values().flatten().any(|(of, _)| *of == pane)
-            || self.asks.iter().any(|ask| ask.pane == pane)
     }
 
     fn take(&mut self, client: u64, id: u64) -> Option<PacedWatch<ChatUpdate>> {
@@ -205,6 +212,28 @@ impl RuntimeState {
         false
     }
 
+    /// `StopChatStep`, which answers once that is over or its CLI refused.
+    pub(super) fn stop_chat_step(
+        &mut self,
+        client: u64,
+        request: ChatStepRef,
+        respond: Respond<()>,
+    ) -> bool {
+        let ChatStepRef { pane, entry, by } = request;
+        let sender = self.chat_sender(by);
+        self.person_acts_on(pane, &sender);
+        if let Err(failure) = self.in_chat(pane, |chat| chat.stop_step(&entry, sender)) {
+            return respond.fail(failure);
+        }
+        self.ask(Ask {
+            client,
+            pane,
+            deadline: Instant::now() + READ_WAIT,
+            what: What::Stop(entry, respond),
+        });
+        false
+    }
+
     fn ask(&mut self, ask: Ask) {
         let pane = ask.pane;
         self.chats.watches.asks.push(ask);
@@ -226,6 +255,7 @@ impl RuntimeState {
             let ready = ask.pane == pane
                 && match &ask.what {
                     What::Message(id, _) => chat.waited(*id).is_some(),
+                    What::Stop(step, _) => chat.stopped(step).is_some(),
                     What::Turns(..) => {
                         chat.is_loaded() || chat.problem().is_some() && !chat.has_process()
                     }
@@ -237,6 +267,9 @@ impl RuntimeState {
             match asks.remove(index).what {
                 What::Message(id, respond) => {
                     respond.answer(chat.waited(id).expect("it just said so"));
+                }
+                What::Stop(step, respond) => {
+                    respond.answer(chat.stopped(&step).expect("it just said so"));
                 }
                 What::Turns(count, respond) if chat.is_loaded() => {
                     respond.ok(turns(chat, count as usize));
@@ -262,6 +295,8 @@ impl RuntimeState {
                     let queued = chat.is_some_and(|chat| chat.is_queued(id));
                     respond.ok(ChatWaited::TimedOut { queued });
                 }
+                // The Chat itself gives up first.
+                What::Stop(_, respond) => _ = respond.fail(Failure::internal()),
                 What::Turns(_, respond) => {
                     respond.fail(Failure::new(
                         kind::UNAVAILABLE,

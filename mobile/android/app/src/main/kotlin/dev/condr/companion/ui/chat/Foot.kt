@@ -51,7 +51,7 @@ const val SETTLES = 600L
 
 // What stands between the conversation and the composer (ADR 0115).
 
-/** How far the to-do list is and how many subagents are at work, which opens both. */
+/** How far the to-do list is, and how many subagents and background tasks are at work. */
 @Composable
 fun NowTags(now: ChatNow, open: () -> Unit) {
   Surface(
@@ -71,6 +71,10 @@ fun NowTags(now: ChatNow, open: () -> Unit) {
       if (now.subagents.isNotEmpty()) {
         val count = now.subagents.size
         Tag(R.drawable.ic_subagent, pluralStringResource(R.plurals.subagents, count, count))
+      }
+      if (now.background.isNotEmpty()) {
+        val count = now.background.size
+        Tag(R.drawable.ic_terminal, pluralStringResource(R.plurals.background_tasks, count, count))
       }
     }
   }

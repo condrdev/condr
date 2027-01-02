@@ -14,6 +14,14 @@ pub struct ChatActor {
     pub by: Caller,
 }
 
+/// Who acts, on which step at work of which Chat.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChatStepRef {
+    pub pane: PaneId,
+    pub entry: EntryId,
+    pub by: Caller,
+}
+
 /// Where a request comes from: the app or command, and the Pane it runs in, whose Agent or
 /// Team Member is then its sender.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

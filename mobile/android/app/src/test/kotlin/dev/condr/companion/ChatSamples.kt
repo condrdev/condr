@@ -32,6 +32,8 @@ fun now(updating: Boolean = false) =
     running = false,
     todo = emptyList(),
     subagents = emptyList(),
+    background = emptyList(),
+    stopsSteps = false,
     mode = null,
     model = null,
     effort = null,
@@ -127,6 +129,8 @@ class FakeChat : ChatInterface {
   override fun sendNow(message: String) = ask("now $message")
 
   override fun interrupt() = ask("interrupt")
+
+  override fun stopStep(step: String) = ask("stop $step")
 
   override fun goOn() = ask("go on")
 

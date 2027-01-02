@@ -12,8 +12,9 @@ use crate::server::chats::talk::merge;
 use condr_core::ChatSpec;
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatProblem, ChatProblemKind,
-    ContextUse, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED, MarkerKind, MessageId, MessagePart,
-    OWN_COMMANDS, RequestAnswer, RequestState, STANDARD_SPEED, TurnId, TurnOutcome, summary_line,
+    ContextUse, Entry, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED, MarkerKind, MessageId,
+    MessagePart, OWN_COMMANDS, RequestAnswer, RequestState, RunningStep, STANDARD_SPEED, TurnId,
+    TurnOutcome, summary_line,
 };
 use condr_core::group::said_in;
 use serde_json::{Value, json};
@@ -29,6 +30,10 @@ const LASTING: [&str; 7] = [
     "model_not_allowed",
     "sdk_opt_in_required",
 ];
+
+/// The kinds of a [`Task`] that mean something here.
+const COMMAND: &str = "local_bash";
+const AGENT: &str = "local_agent";
 
 pub(super) struct Live {
     oldest: [u32; 3],
@@ -68,6 +73,19 @@ pub(super) struct Live {
     offer: Option<ChatOffer>,
     context: Option<ContextUse>,
     title: Title,
+    /// What runs in the background, as it said last (ADR 0121).
+    background: Vec<Task>,
+    /// The calls that started its tasks, by the tasks' ids: those, and the subagents it waits
+    /// for.
+    started: HashMap<String, String>,
+}
+
+/// Work in the background.
+struct Task {
+    id: String,
+    /// `local_bash` for a command or a Monitor, `local_agent` for a subagent, and others.
+    kind: String,
+    name: String,
 }
 
 struct Turn {
@@ -96,6 +114,12 @@ enum Asked {
     Context,
     Title,
     Interrupt,
+    /// The end of one subagent or background task, by its call.
+    Stop(EntryId),
+    /// What the command of this call printed so far.
+    Output(String),
+    /// The same of one that is over.
+    LastOutput(Box<Entry>),
 }
 
 /// The CLI titles a conversation when it is asked to, and answers with the title it has, if any.
@@ -148,6 +172,8 @@ impl Live {
             offer: None,
             context: None,
             title: Title::Missing(String::new()),
+            background: Vec::new(),
+            started: HashMap::new(),
             start,
         }
     }
@@ -219,6 +245,23 @@ impl Live {
                 if let Some(title) = answer["title"].as_str() {
                     self.title = Title::Known;
                     out.event(Event::Title(title.to_owned()));
+                }
+            }
+            Asked::Stop(step) => {
+                if let Some(why) = failure {
+                    let why = why.to_owned();
+                    out.event(Event::NotStopped { step, why });
+                }
+            }
+            // A CLI from before it could be asked has none.
+            Asked::Output(_) | Asked::LastOutput(_) if failure.is_some() => {}
+            Asked::Output(call) => {
+                self.content
+                    .printed(&call, answer, &mut |event| out.event(event));
+            }
+            Asked::LastOutput(mut call) => {
+                if content::printed(&mut call, answer) {
+                    out.event(Event::Put(call));
                 }
             }
             Asked::Interrupt => {
@@ -420,18 +463,43 @@ impl Live {
             }
             "background_tasks_changed" => {
                 let tasks = frame["tasks"].as_array().into_iter().flatten();
-                let name = |task| match text(task, "description") {
-                    "" => text(task, "task_type").to_owned(),
-                    said => summary_line(said),
-                };
-                out.event(Event::Background(tasks.map(name).collect()));
+                // One that only watches over the rest is no work of the Agent's.
+                let tasks = tasks
+                    .filter(|task| task["ambient"] != true)
+                    .map(|task| Task {
+                        id: text(task, "task_id").to_owned(),
+                        kind: text(task, "task_type").to_owned(),
+                        name: match text(task, "description") {
+                            "" => text(task, "task_type").to_owned(),
+                            said => summary_line(said),
+                        },
+                    });
+                self.background = tasks.collect();
+                self.tell_background(out);
+            }
+            "task_started" => {
+                if let Some(call) = frame["tool_use_id"].as_str() {
+                    let task = text(frame, "task_id").to_owned();
+                    self.started.insert(task, call.to_owned());
+                    self.tell_background(out);
+                }
             }
             "task_notification" => {
-                let (id, status) = (text(frame, "tool_use_id"), text(frame, "status"));
-                let at = Some(now());
-                let summary = text(frame, "summary");
-                self.content
-                    .background_ended(id, status, summary, at, &mut |event| out.event(event));
+                let task = text(frame, "task_id");
+                let call = self.started.remove(task);
+                let call = frame["tool_use_id"].as_str().map(str::to_owned).or(call);
+                let (status, summary) = (text(frame, "status"), text(frame, "summary"));
+                let ended = self.content.background_ended(
+                    &call.unwrap_or_default(),
+                    status,
+                    summary,
+                    Some(now()),
+                    &mut |event| out.event(event),
+                );
+                if let Some(call) = ended.filter(|call| !content::is_subagent(call)) {
+                    let request = json!({"subtype": "get_task_output", "task_id": task});
+                    self.ask(Asked::LastOutput(Box::new(call)), request, out);
+                }
             }
             "session_title_changed" => {
                 self.title = Title::Known;
@@ -442,6 +510,21 @@ impl Live {
                 None => tracing::debug!(kind, "a system frame of Claude Code's shows nothing"),
             },
         }
+    }
+
+    /// The list of what runs in the background and the word on which call started it come in
+    /// any order.
+    fn tell_background(&mut self, out: &mut Output) {
+        let call = |task: &Task| self.started.get(&task.id);
+        for call in self.background.iter().filter_map(call) {
+            self.content.goes_on(call);
+        }
+        let own = self.background.iter().filter(|task| task.kind != AGENT);
+        let steps = own.map(|task| {
+            let step = call(task).unwrap_or(&task.id);
+            RunningStep::new(EntryId::new(step), &task.name)
+        });
+        out.event(Event::Background(steps.collect()));
     }
 
     /// `system/init`, which comes with every Turn.
@@ -504,6 +587,7 @@ impl Live {
                     outcome,
                     detail,
                     at,
+                    goes_on: self.content.background(),
                 });
                 if turn.fast {
                     self.went(turn.slow, out);
@@ -890,6 +974,31 @@ impl Adapter for Live {
         // Without the second it goes on with what was steered.
         let request = json!({"subtype": "interrupt", "cancel_queued": true});
         self.ask(Asked::Interrupt, request, out);
+    }
+
+    fn stop_step(&mut self, step: &EntryId, out: &mut Output) {
+        let started = self.started.iter();
+        let mut of_step = started.filter(|(_, call)| *call == step.as_str());
+        let task = of_step.next().map_or(step.as_str(), |(task, _)| task);
+        let request = json!({"subtype": "stop_task", "task_id": task});
+        self.ask(Asked::Stop(step.clone()), request, out);
+    }
+
+    fn watched(&mut self, out: &mut Output) {
+        let commands = self.background.iter().filter(|task| task.kind == COMMAND);
+        let commands = commands.filter_map(|task| Some((&task.id, self.started.get(&task.id)?)));
+        let on_its_way = |call: &String| {
+            let mut asked = self.asked.values();
+            asked.any(|asked| matches!(asked, Asked::Output(of) if of == call))
+        };
+        let due: Vec<_> = commands
+            .filter(|(_, call)| !on_its_way(call))
+            .map(|(task, call)| (task.clone(), call.clone()))
+            .collect();
+        for (task, call) in due {
+            let request = json!({"subtype": "get_task_output", "task_id": task});
+            self.ask(Asked::Output(call), request, out);
+        }
     }
 
     fn answer(&mut self, request: &EntryId, answer: &RequestAnswer, out: &mut Output) {

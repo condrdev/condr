@@ -16,10 +16,12 @@ struct RunningTime: View {
     }
 }
 
-/// How far the to-do list is and how many subagents are at work; it opens a drawer of them.
+/// How far the to-do list is, and how many subagents and background tasks are at work; it opens
+/// a drawer of them.
 struct NowTags: View {
     let todo: [ChatTodo]
     let subagents: Int
+    let background: Int
     let open: () -> Void
 
     var body: some View {
@@ -32,6 +34,9 @@ struct NowTags: View {
                         .accessibilityValue(done)
                 }
                 if subagents > 0 { Label("\(subagents) subagents", systemImage: "person.2") }
+                if background > 0 {
+                    Label("\(background) background tasks", systemImage: "terminal")
+                }
             }
             .labelStyle(.titleAndIcon)
             .font(.subheadline)

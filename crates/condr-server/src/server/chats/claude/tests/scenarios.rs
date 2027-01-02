@@ -494,12 +494,51 @@ fn a_subagent_in_the_background_keeps_its_turn_under_way() {
 }
 
 #[test]
+fn commands_it_left_running() {
+    let live = differs(
+        "background",
+        &[
+            "> scenario background",
+            "Run Bash: Serve -> up||[killed]| [Interrupted]",
+            "Run Bash: Check, exit 1 -> ls: missing: No such file or directory||[exited with code 1]… [Failed]",
+            "Both run in the background.",
+            "= Completed",
+            "by itself",
+            "The check failed.",
+            "= Completed",
+        ],
+        // Nothing there says that someone stopped the one, so a Chat that reads it again shows
+        // it as unknown.
+        &[
+            "> scenario background",
+            "Run Bash: Serve [Running]",
+            "Run Bash: Check, exit 1 [Failed]",
+            "Both run in the background.",
+            "= Completed",
+            "by itself",
+            "The check failed.",
+            "= Completed",
+        ],
+    );
+    let told = |event: &Event| match event {
+        Event::Put(entry) => match &entry.content {
+            EntryContent::Tool(tool) => Some((tool.output.clone(), entry.status)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let told: Vec<_> = live.events.iter().filter_map(told).collect();
+    assert!(told.contains(&("up\n".to_owned(), EntryStatus::Running)));
+    assert!(live.chat.background.is_empty() && live.chat.not_stopped.is_empty());
+}
+
+#[test]
 fn work_it_goes_on_with_by_itself() {
     let live = same(
         "by-itself",
         &[
             "> scenario by-itself",
-            "Run Bash: Build -> Command running in background with ID: bc0de00000021. Output…",
+            "Run Bash: Build, exit 0",
             "It builds in the background.",
             "= Completed",
             "by itself",
@@ -508,10 +547,13 @@ fn work_it_goes_on_with_by_itself() {
         ],
     );
     let background = live.events.iter().filter_map(|event| match event {
-        Event::Background(tasks) => Some(tasks.join(", ")),
+        Event::Background(tasks) => {
+            let titles = tasks.iter().map(|task| task.title.as_str());
+            Some(titles.collect::<Vec<_>>().join(", "))
+        }
         _ => None,
     });
-    assert_eq!(background.collect::<Vec<_>>(), ["Build", ""]);
+    assert_eq!(background.collect::<Vec<_>>(), ["Build", "Build", ""]);
 }
 
 #[test]

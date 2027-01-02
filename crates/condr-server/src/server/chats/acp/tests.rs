@@ -385,7 +385,7 @@ fn replay(agent: AgentKind, scenario: &str) -> Vec<Chat> {
             chat.quiet();
             if let Some(turn) = chat.turn.take() {
                 let lost = TurnOutcome::Lost;
-                chat.conversation.end_turn(&turn, lost, None, None);
+                chat.conversation.end_turn(&turn, lost, None, None, &[]);
             }
         }
         let frame = &recorded["frame"];

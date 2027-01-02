@@ -217,6 +217,9 @@ class OpenChat(
 
   fun interrupt() = act { chat.interrupt() }
 
+  /** Stops one subagent or background task (ADR 0121). */
+  fun stopStep(step: String) = act { chat.stopStep(step) }
+
   /** Continue and Retry. */
   fun goOn() = act { chat.goOn() }
 

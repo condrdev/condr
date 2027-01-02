@@ -2,6 +2,7 @@ package dev.condr.companion.ui.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.annotation.PluralsRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +71,7 @@ import uniffi.condr_mobile.ChatDiffLine
 import uniffi.condr_mobile.ChatDiffLineKind
 import uniffi.condr_mobile.ChatRequestContent
 import uniffi.condr_mobile.ChatRowContent
+import uniffi.condr_mobile.ChatRunningStep
 import uniffi.condr_mobile.ChatStep
 import uniffi.condr_mobile.ChatStepContent
 import uniffi.condr_mobile.ChatStepKind
@@ -117,31 +119,58 @@ fun Steps(chat: OpenChat, row: String, open: (String) -> Unit) {
   }
 }
 
-/** The to-dos, and the subagents at work. */
+/** The to-dos, and the subagents and background tasks at work (ADR 0121). */
 @Composable
 fun Now(chat: OpenChat, open: (String) -> Unit) {
-  val todo = chat.now?.todo.orEmpty()
-  val subagents = chat.now?.subagents.orEmpty()
+  val now = chat.now ?: return
   LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-    if (todo.isNotEmpty()) {
+    if (now.todo.isNotEmpty()) {
       item { SheetTitle(stringResource(R.string.step_todo)) }
-      todo(todo)
+      todo(now.todo)
     }
-    if (subagents.isNotEmpty())
-      item { SheetTitle(pluralStringResource(R.plurals.subagents, subagents.size, subagents.size)) }
-    items(subagents, key = { it.step }) { subagent ->
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        modifier =
-          Modifier.fillMaxWidth()
-            .clickable { open(subagent.step) }
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 24.dp),
-      ) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-        Text(subagent.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-      }
+    val stop = chat::stopStep.takeIf { now.stopsSteps }
+    running(R.plurals.subagents, now.subagents, open, stop)
+    running(R.plurals.background_tasks, now.background, open, stop)
+  }
+}
+
+/** Each opens its step, and has a button of its own that stops that one. */
+private fun LazyListScope.running(
+  @PluralsRes title: Int,
+  steps: List<ChatRunningStep>,
+  open: (String) -> Unit,
+  stop: ((String) -> Unit)?,
+) {
+  if (steps.isNotEmpty()) item { SheetTitle(pluralStringResource(title, steps.size, steps.size)) }
+  items(steps, key = { it.step }) { running ->
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .clickable { open(running.step) }
+          .heightIn(min = 48.dp)
+          .padding(start = 24.dp, end = if (stop == null) 24.dp else 12.dp),
+    ) {
+      CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+      Text(
+        running.title,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 2,
+        modifier = Modifier.weight(1f),
+      )
+      if (stop != null)
+        IconButton(
+          onClick = { stop(running.step) },
+          enabled = !running.stopping,
+          modifier = Modifier.testTag("stop step"),
+        ) {
+          Icon(
+            painterResource(R.drawable.ic_stop),
+            contentDescription = stringResource(R.string.stop),
+            modifier = Modifier.size(20.dp),
+          )
+        }
     }
   }
 }
@@ -536,7 +565,11 @@ private fun StepPage(
       content.cut?.let { cut ->
         item(key = "cut") {
           Text(
-            stringResource(R.string.chat_cut, sizeText(cut)),
+            stringResource(
+              if (content.step.kind == ChatStepKind.RUN) R.string.chat_cut_start
+              else R.string.chat_cut,
+              sizeText(cut),
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(MARGIN),

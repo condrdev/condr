@@ -5,14 +5,15 @@
 use condr_core::chat::{
     AllowRule, Entry, EntryContent, EntryId, EntryStatus, MessagePart, OptionMeaning, Origin,
     PauseReason, RequestAnswer, RequestContent, RequestKind, RequestOption, RequestState,
-    RuleReach, Sender, SenderKind, ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome, UserMessage,
+    RuleReach, RunningStep, Sender, SenderKind, ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome,
+    UserMessage,
 };
 use condr_core::protocol::{
     AgentCall, AgentChat, AgentInfo, AgentRequest, Caller, ChatActor, ChatCall, ChatPlace,
-    ChatRequest, ChatRequestPart, ChatSent, ChatTurns, ChatWaited, ClientHandshake, ClientMessage,
-    Conversations, Failure, PastConversation, ReplySink, Request, RuntimeEpoch, ServerId,
-    ServerMessage, SessionId, SessionOverview, Welcome, Written, encode_chat_request, kind,
-    read_message, write_message,
+    ChatRequest, ChatRequestPart, ChatSent, ChatStepRef, ChatTurns, ChatWaited, ClientHandshake,
+    ClientMessage, Conversations, Failure, PastConversation, ReplySink, Request, RuntimeEpoch,
+    ServerId, ServerMessage, SessionId, SessionOverview, Welcome, Written, encode_chat_request,
+    kind, read_message, write_message,
 };
 use condr_core::{
     AgentKind, AgentSnapshot, AgentState, ChatContent, DiffHunk, DiffLine, DiffLineKind,
@@ -87,6 +88,14 @@ fn agent(pane: PaneId, state: AgentState) -> AgentInfo {
         chat: chat.then_some(AgentChat {
             queued: 2,
             paused: Some(PauseReason::ServerRestarted),
+            subagents: vec![RunningStep::new(
+                EntryId::new("toolu_1"),
+                "Check the viewers",
+            )],
+            background: vec![RunningStep {
+                stopping: true,
+                ..RunningStep::new(EntryId::new("toolu_2"), "npm run dev")
+            }],
         }),
     }
 }
@@ -636,6 +645,36 @@ fn an_answer_names_its_request_and_who_gave_it() {
 }
 
 #[test]
+fn what_runs_beside_a_conversation_is_listed_and_stopped() {
+    let listed = ask(&["agent", "background", "dev"], none);
+    assert_eq!(
+        listed.printed,
+        json!({
+            "subagents": [{ "id": "toolu_1", "title": "Check the viewers", "stopping": false }],
+            "background": [{ "id": "toolu_2", "title": "npm run dev", "stopping": true }],
+        })
+    );
+    let stop = |outcome: Result<(), Failure>| {
+        ask(&["agent", "stop", "dev", "toolu_2"], move |call| {
+            let ChatCall::StopChatStep(_, respond) = call else {
+                unreachable!()
+            };
+            respond.answer(outcome.clone());
+        })
+    };
+    let stopped = stop(Ok(()));
+    assert_eq!(stopped.printed, json!({ "ok": true }));
+    let asked = ChatRequest::StopChatStep(ChatStepRef {
+        pane: CHAT,
+        entry: EntryId::new("toolu_2"),
+        by: by(),
+    });
+    assert_eq!(stopped.chat(), [&asked]);
+    let refused = stop(Err(Failure::new(kind::NOT_STOPPED, "it did not end")));
+    assert_eq!(refused.error(), "not_stopped");
+}
+
+#[test]
 fn a_chat_is_interrupted_continued_and_changed() {
     let actor = ChatActor {
         pane: CHAT,
@@ -810,13 +849,15 @@ fn past_conversations_are_listed_to_the_last_one() {
 }
 
 /// The commands only a Chat takes, on `target`.
-fn only_chats(target: &str) -> [Vec<&str>; 8] {
+fn only_chats(target: &str) -> [Vec<&str>; 10] {
     [
         vec!["agent", "fork", target],
         vec!["agent", "read", target],
         vec!["agent", "requests", target],
         vec!["agent", "answer", target, "r1", "--allow"],
         vec!["agent", "interrupt", target],
+        vec!["agent", "background", target],
+        vec!["agent", "stop", target, "toolu_2"],
         vec!["agent", "continue", target],
         vec!["agent", "trust", target],
         vec!["agent", "set", target, "--mode", "plan"],

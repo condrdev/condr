@@ -10,7 +10,7 @@ use condr_core::chat::{
     ChatQueue, EntryContent, EntryStatus, FAST_SPEED, Marker, MarkerKind, MessageId, MessagePart,
     OptionMeaning, Origin, PauseReason, Question, QuestionFormat, QuestionOption, QueuedMessage,
     RequestContent, RequestKind, RequestOption, RequestOutcome, RequestState, RuleReach,
-    RunningSubagent, Sender, SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff, Turn,
+    RunningStep, Sender, SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff, Turn,
     TurnOutcome, diff_stat, parse_unified_diff,
 };
 use condr_core::protocol::{ChatFile, Failure, kind};
@@ -325,10 +325,8 @@ fn working(chinese: bool) -> Sample {
     test.at = started.map(|at| at + 27_000);
     let say =
         |english: &str, chinese_text: &str| if chinese { chinese_text } else { english }.to_owned();
-    sample.state.subagents = vec![RunningSubagent {
-        entry: id,
-        title: say("Check the other viewers", "看看其他 viewer 的写法"),
-    }];
+    let title = say("Check the other viewers", "看看其他 viewer 的写法");
+    sample.state.subagents = vec![RunningStep::new(id, title)];
     let item = |text: String, status| TodoItem { text, status };
     sample.state.todo = vec![
         item(say("Find the cause", "找原因"), TodoStatus::Completed),
@@ -346,6 +344,43 @@ fn working(chinese: bool) -> Sample {
         ),
         item(say("Run clippy", "跑 clippy"), TodoStatus::Pending),
     ];
+    sample
+}
+
+const SERVER: &str = " astro  v5.16.0 ready in 420 ms\n\n┃ Local    http://localhost:4321/\n┃ \
+Network  use --host to expose\n\n12:04:11 watching for file changes...\n12:04:26 [200] / 38ms\n\
+12:04:31 [200] /docs/chats/ 21ms";
+
+/// A Turn that is over, with two commands left running, of which someone stops the second.
+fn left_running(chinese: bool) -> Sample {
+    let say = |english: &'static str, chinese_text| if chinese { chinese_text } else { english };
+    let mut sample = begun(chinese);
+    sample.turn(TurnOutcome::Completed, 190);
+    sample.user(say(
+        "Start the website, and keep checking the crates while I edit.",
+        "把网站跑起来，我改代码的时候也一直检查",
+    ));
+    let mut left = Vec::new();
+    for (command, title, output) in [
+        ("pnpm dev", say("Run the website", "启动网站"), SERVER),
+        (
+            "cargo watch -x check",
+            say("Check on every change", "改动后自动检查"),
+            "",
+        ),
+    ] {
+        let step = sample.tool(ToolCategory::Run, command, |tool| {
+            tool.output = output.into()
+        });
+        step.status = EntryStatus::Running;
+        left.push(RunningStep::new(step.id.clone(), title));
+    }
+    sample.answer(say(
+        "The website is at http://localhost:4321, and every change is checked.",
+        "网站在 http://localhost:4321，改动后会自动检查。",
+    ));
+    left[1].stopping = true;
+    sample.state.background = left;
     sample
 }
 
@@ -891,6 +926,20 @@ pub(super) fn chats(
     in_chinese(cx, window, view, |cx| {
         stage.shot(cx, "42c-chat-working-wide-zh")
     });
+    // What an Agent left running, and where a click on it leads.
+    let sample = left_running(false);
+    stage.show(cx, &sample);
+    stage.shot(cx, "42g-chat-background-wide");
+    stage.light(cx, "42g-chat-background-wide-light");
+    stage.chat(cx, |chat, cx| {
+        chat.reveal(&sample.state.background[0].entry, cx)
+    });
+    settle(cx, window);
+    stage.shot(cx, "42h-chat-background-shown");
+    stage.show(cx, &left_running(true));
+    in_chinese(cx, window, view, |cx| {
+        stage.shot(cx, "42g-chat-background-wide-zh")
+    });
     update(cx, window, view, |this, window, cx| {
         this.toggle_sidebar(window, cx)
     });
@@ -1293,6 +1342,8 @@ pub(super) fn chats(
     );
     stage.show(cx, &sample);
     stage.shot(cx, "51b-chat-narrow-working");
+    stage.show(cx, &left_running(false));
+    stage.shot(cx, "51e-chat-narrow-background");
     stage.show(cx, &asking(false));
     stage.shot(cx, "51c-chat-narrow-question");
     stage.show(cx, &done(true));

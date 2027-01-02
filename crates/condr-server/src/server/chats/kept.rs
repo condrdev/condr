@@ -6,8 +6,8 @@ use super::conversation::Conversation;
 use condr_core::chat::{
     ChatImage, ChatOffer, ChatProblem, ContextUse, Entry, EntryContent, EntryId, EntryStatus,
     Marker, MessageId, MessagePart, OptionMeaning, RequestAnswer, RequestContent, RequestKind,
-    RequestOutcome, RequestState, TodoItem, TodoStatus, ToolDiff, Turn, TurnId, TurnOutcome,
-    UserMessage, plain_text, summary_line,
+    RequestOutcome, RequestState, RunningStep, TodoItem, TodoStatus, ToolDiff, Turn, TurnId,
+    TurnOutcome, UserMessage, plain_text, summary_line,
 };
 use condr_core::group::said_in;
 
@@ -16,7 +16,8 @@ pub(super) struct Kept {
     pub events: Vec<Event>,
     pub ready: bool,
     pub loaded: bool,
-    pub background: Vec<String>,
+    pub background: Vec<RunningStep>,
+    pub not_stopped: Vec<(EntryId, String)>,
     pub problem: Option<ChatProblem>,
     pub session: Option<String>,
     pub title: Option<String>,
@@ -41,6 +42,7 @@ impl Kept {
             ready: false,
             loaded: false,
             background: Vec::new(),
+            not_stopped: Vec::new(),
             problem: None,
             session: None,
             title: None,
@@ -101,10 +103,12 @@ impl Kept {
                 outcome,
                 detail,
                 at,
+                goes_on,
             } => {
                 assert_eq!(self.turn.take(), Some(id.clone()));
                 self.taken.append(&mut self.steered);
-                self.conversation.end_turn(&id, outcome, detail, at);
+                self.conversation
+                    .end_turn(&id, outcome, detail, at, &goes_on);
             }
             Event::Put(entry) => {
                 let empty = matches!(&entry.content,
@@ -127,6 +131,7 @@ impl Kept {
                 self.unread.push(message);
             }
             Event::Background(tasks) => self.background = tasks,
+            Event::NotStopped { step, why } => self.not_stopped.push((step, why)),
         }
     }
 

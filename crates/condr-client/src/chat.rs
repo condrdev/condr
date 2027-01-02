@@ -224,14 +224,19 @@ impl ChatModel {
                         continue;
                     };
                     let at = usize::try_from(at).map_err(|_| MissedText)?;
-                    let grown = self
-                        .index(*order)
-                        .ok()
-                        .and_then(|index| self.entries[index].growing_text_mut())
-                        .filter(|grown| grown.is_char_boundary(at));
+                    let index = self.index(*order).map_err(|_| MissedText)?;
+                    let entry = &mut self.entries[index];
+                    let grown = entry.growing_text_mut();
+                    let grown = grown.filter(|grown| grown.is_char_boundary(at));
                     let grown = grown.ok_or(MissedText)?;
+                    let before = grown.len();
                     grown.truncate(at);
                     grown.push_str(&text);
+                    let after = grown.len();
+                    // What a command printed in all, of which this has the end.
+                    if let Some(whole) = &mut entry.cut {
+                        *whole = (*whole + after as u64).saturating_sub(before as u64);
+                    }
                     changes.entries.push(id);
                 }
             }

@@ -42,7 +42,7 @@ impl ChatView {
             .when_some(problem, |this, problem| {
                 this.child(div().w_full().pb_2().child(problem))
             })
-            .children(self.render_tags())
+            .children(self.render_tags(cx))
             .children(self.render_queue(cx));
         if !self.model.can_write() {
             return column;

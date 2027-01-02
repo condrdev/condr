@@ -343,6 +343,11 @@ condr agent answer <target> <request id> --answers '{"<question id>": ["<option 
 condr agent interrupt <target>
 condr agent continue <target>
 
+# List the .subagents at work and the .background commands the Agent left running, and stop one by its .id.
+# The turn and everything else go on
+condr agent background <target>
+condr agent stop <target> <id>
+
 # Trust the folder a Chat asks about, which the Agent remembers
 condr agent trust <target>
 
@@ -535,6 +540,8 @@ Scripts can branch on `error.code`. Error codes from the Server match the `Failu
 | `queue_full` | The Chat already holds 100 queued messages |
 | `waits_for_itself` | An Agent used `--wait` on its own Chat |
 | `nothing_to_continue` | `agent continue` found no turn that was cut off and no paused queue |
+| `step_not_found` | `agent stop` was given an ID that is not in the conversation |
+| `not_stopped` | The subagent or background task still runs, or its Agent cannot stop one alone; `message` provides the reason |
 | `request_closed` | The request was answered already or withdrawn, or `agent trust` was used on a Chat that does not ask about its folder |
 | `agent_timeout` | Target state was not reached within the timeout for `agent start`, `agent prompt` or `agent wait` |
 | `not_authorized` | Local Device key is not in the target Device's paired list, or pairing was revoked |

@@ -105,6 +105,10 @@ CLAUDE = {
     "subagent": [[tool("Agent", description="Say hello", prompt="scenario subagent-work", subagent_type="general-purpose", run_in_background=False)], [say("The subagent is back.")]],
     "subagent-background": [[tool("Agent", description="Say hello", prompt="scenario subagent-work", subagent_type="general-purpose")], [say("It works in the background.")], [say("The background subagent is back.")]],
     "subagent-work": [[say("I look around."), bash("mkdir from-subagent", "Create from-subagent")], [think("Nearly there."), say("The subagent's report.")]],
+    "background": [
+        [bash("echo up; sleep 60", "Serve", run_in_background=True)], [bash("sleep 3; ls missing", "Check", run_in_background=True)], [say("Both run in the background.")],
+        [say("The check failed.")],
+    ],
     "by-itself": [[bash("sleep 2; echo built", "Build", run_in_background=True)], [say("It builds in the background.")], [say("The build is done.")]],
     "todo": [
         [tool("TaskCreate", subject="First step", description="Do the first step", activeForm="Doing the first step"), tool("TaskCreate", subject="Second step", description="Do the second step", activeForm="Doing the second step")],
@@ -145,6 +149,7 @@ CODEX = {
     ],
     "subagent-background": [[tool("collaboration.spawn_agent", task_name="say_hello", message="scenario subagent-work", fork_turns="none")], [say("It works in the background.")]],
     "subagent-work": [[say("I look around."), run("sleep 1; echo from the subagent")], [think("Nearly there."), say("The subagent's report.")]],
+    "background": [[run("echo up; sleep 60", yield_time_ms=500)], [run("sleep 3; ls missing", yield_time_ms=500)], [say("Both run in the background.")]],
     "by-itself": [[say("I start on the goal.")], [say("I go on by myself.")], [{"exec": 'text(await tools.goals__update_goal({"status": "complete"}));'}], [say("The goal is reached.")]],
     "review": [[say(json.dumps({"findings": [{"title": "[P2] Say why", "body": "The new line needs a reason.", "confidence_score": 0.9, "priority": 2, "code_location": {"absolute_file_path": "@CWD@/base.txt", "line_range": {"start": 1, "end": 1}}}], "overall_correctness": "patch is correct", "overall_explanation": "Fine but for one thing.", "overall_confidence_score": 0.9}))]],
     "todo": [

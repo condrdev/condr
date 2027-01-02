@@ -699,3 +699,21 @@ fn without_a_sign_in_nothing_is_begun() {
     assert_eq!(problem.kind, ChatProblemKind::NotSignedIn);
     assert!(chat.lines.is_empty() && !chat.ready);
 }
+
+#[test]
+fn commands_it_left_running() {
+    let chat = check(
+        "background",
+        &[
+            "-- Completed",
+            "user says: scenario background",
+            "Run Bash: echo up; sleep 60 -> up (Interrupted)",
+            "Run Bash: sleep 3; ls missing -> ls: missing: No such file or directory (1) (Failed)",
+            "answer: Both run in the background.",
+        ],
+        &[
+            "was: Run Bash: echo up; sleep 60 -> up (Interrupted), is: Run Bash: echo up; sleep 60 -> up (-1) (Failed)",
+        ],
+    );
+    assert!(chat.background.is_empty() && chat.not_stopped.is_empty());
+}

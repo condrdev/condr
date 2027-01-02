@@ -249,6 +249,13 @@ impl ChatView {
             (MarkerKind::FolderTrusted, Some(name)) => t!("chat.marker.trusted_by", name = name),
             (MarkerKind::FolderTrusted, None) => t!("chat.marker.trusted"),
             (MarkerKind::Interrupted, Some(name)) => t!("chat.marker.interrupted_by", name = name),
+            (MarkerKind::StepStopped, by) => {
+                let line = match by {
+                    Some(name) => t!("chat.marker.step_stopped_by", name = name),
+                    None => t!("chat.marker.step_stopped"),
+                };
+                return format!("{line} · {text}");
+            }
             (MarkerKind::Notice, _) => return marker.text.clone(),
             (kind, _) => {
                 let line = match kind {
@@ -756,13 +763,23 @@ pub(super) fn path_text(path: &str) -> Div {
 
 /// Says how long a text was that the Server cut.
 pub(super) fn cut_note(whole: u64, cx: &App) -> AnyElement {
+    note(t!("chat.cut", size = whole_size(whole)), cx)
+}
+
+/// The same of a command's output, which has its end.
+pub(super) fn cut_start_note(whole: u64, cx: &App) -> AnyElement {
+    note(t!("chat.cut_start", size = whole_size(whole)), cx)
+}
+
+fn whole_size(whole: u64) -> String {
+    file_size_text(usize::try_from(whole).unwrap_or(usize::MAX))
+}
+
+fn note(text: Cow<'static, str>, cx: &App) -> AnyElement {
     div()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
-        .child(t!(
-            "chat.cut",
-            size = file_size_text(usize::try_from(whole).unwrap_or(usize::MAX))
-        ))
+        .child(text)
         .into_any_element()
 }
 

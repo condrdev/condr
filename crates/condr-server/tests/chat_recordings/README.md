@@ -40,6 +40,7 @@ The first message is `scenario <name>`; `scenario short` is a second Turn. Claud
 | `interrupt-answer`, `interrupt-command`, `interrupt-permission` | interrupted while it writes, runs a command, or waits for permission |
 | `steer`, `queued` | a second message into the Turn; one after it, for Claude with `priority: "later"` |
 | `subagent`, `subagent-background` | one the Agent waits for; one it does not |
+| `background` | two commands left running: one fails by itself, the other is read and stopped |
 | `by-itself` | a Turn no message began: Claude's background command ends, Codex pursues a goal |
 | `suggestion` (Claude) | two Turns, and after the second what its user may send next, which the first has none of |
 | `review` (Codex) | `review/start` |
@@ -51,7 +52,7 @@ The first message is `scenario <name>`; `scenario short` is a second Turn. Claud
 | `resume`, `cut` | ended while idle, or while a command runs, and resumed |
 | `gone`, `held` (Codex) | a conversation the CLI does not have; one another process has |
 
-The Agents on ACP have those of both but `steer`, `by-itself` and `failed-overloaded`, unless named here, and:
+The Agents on ACP have those of both but `steer`, `background`, `by-itself` and `failed-overloaded`, unless named here, and:
 
 | Scenario | What happens |
 | --- | --- |

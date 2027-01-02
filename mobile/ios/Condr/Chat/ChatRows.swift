@@ -188,6 +188,9 @@ struct ChatLineView: View {
                 return [localized("Fast mode is not in effect"), text.nonEmpty]
                     .compactMap(\.self).joined(separator: " · ")
             }
+        case .stepStopped:
+            return [name.map { localized("Stopped by \($0)") } ?? localized("Stopped"), text]
+                .joined(separator: " · ")
         case .processLost: return localized("\(agent) exited")
         case .notice: return text
         }

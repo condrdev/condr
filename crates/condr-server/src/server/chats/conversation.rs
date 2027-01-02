@@ -4,7 +4,8 @@
 use condr_core::chat::{
     ChatOffer, ChatPosition, ChatQueue, ChatState, ChatUpdate, Entry, EntryChange, EntryContent,
     EntryId, EntryStatus, MAX_CHAT_BYTES, MAX_ENTRY_BYTES, MAX_TOOL_CALL_BYTES, MessagePart,
-    RequestContent, RequestKind, RequestState, ToolDiff, Turn, TurnId, TurnOutcome, cut_text,
+    RequestContent, RequestKind, RequestState, ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome,
+    cut_text,
 };
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
@@ -160,14 +161,15 @@ impl Conversation {
         }
     }
 
-    /// Ends the Turn, and closes with it whatever in it is still open: `outcome` says how.
-    /// The Requests of it that waited are withdrawn.
+    /// Ends the Turn, and closes with it whatever in it is still open, but for what
+    /// `goes_on`: `outcome` says how. The Requests of it that waited are withdrawn.
     pub(super) fn end_turn(
         &mut self,
         id: &TurnId,
         outcome: TurnOutcome,
         detail: Option<String>,
         at: Option<u64>,
+        goes_on: &[EntryId],
     ) {
         let Some(mut turn) = self.turn(id).cloned() else {
             return;
@@ -182,7 +184,8 @@ impl Conversation {
             TurnOutcome::Failed | TurnOutcome::Lost => EntryStatus::Failed,
             TurnOutcome::Running | TurnOutcome::Unknown => EntryStatus::Unknown,
         };
-        self.close(|entry| entry.turn.as_ref() == Some(id), status, at);
+        let over = |entry: &Entry| entry.turn.as_ref() == Some(id) && !goes_on.contains(&entry.id);
+        self.close(over, status, at);
     }
 
     /// Closes those of these Entries that are still open. A Request that holds its Agent up is
@@ -302,7 +305,8 @@ impl Conversation {
         gone.into_values().map(|held| held.entry).collect()
     }
 
-    /// Adds to the Entry's growing text; what goes beyond its limit is only counted.
+    /// Adds to the Entry's growing text. Beyond its limit a command's output loses its
+    /// beginning, and what is added to any other is only counted.
     pub(super) fn append(&mut self, id: &EntryId, text: &str) {
         let Some(order) = self.orders.get(id).copied() else {
             return;
@@ -312,6 +316,31 @@ impl Conversation {
             return;
         };
         let limit = entry_limit(&held.entry);
+        if is_command(&held.entry.content) {
+            let size = held.bytes - ENTRY_OVERHEAD + text.len();
+            let already = held.entry.cut;
+            let Some(output) = held.entry.growing_text_mut() else {
+                return;
+            };
+            let whole = already.unwrap_or(output.len() as u64) + text.len() as u64;
+            output.push_str(text);
+            // To half of it, since a Client then gets all of what is left.
+            let gone = if size > limit {
+                drop_start(output, size - limit / 2)
+            } else {
+                0
+            };
+            held.changed = revision;
+            if gone > 0 {
+                held.replaced = revision;
+            }
+            if gone > 0 || already.is_some() {
+                held.entry.cut = Some(whole);
+            }
+            held.bytes = held.bytes + text.len() - gone;
+            self.bytes = self.bytes + text.len() - gone;
+            return self.trim();
+        }
         let room = limit.saturating_sub(held.bytes.saturating_sub(ENTRY_OVERHEAD));
         let already = held.entry.cut;
         let kept = if already.is_some() {
@@ -519,6 +548,18 @@ fn remember(texts: &mut HashMap<EntryId, usize>, entry: &Entry) {
     }
 }
 
+/// A command says how it went last.
+fn is_command(content: &EntryContent) -> bool {
+    matches!(content, EntryContent::Tool(tool) if tool.category == ToolCategory::Run)
+}
+
+/// Takes at least `bytes` off the beginning of `text`, on a character, and says how many.
+fn drop_start(text: &mut String, bytes: usize) -> usize {
+    let gone = text.ceil_char_boundary(bytes.min(text.len()));
+    text.drain(..gone);
+    gone
+}
+
 fn entry_limit(entry: &Entry) -> usize {
     match entry.content {
         EntryContent::Tool(_) => MAX_TOOL_CALL_BYTES,
@@ -650,8 +691,13 @@ fn cut(entry: &mut Entry) -> Option<Box<RequestContent>> {
             keep(&mut tool.title);
             keep(&mut tool.input);
             room = cut_diffs(&mut tool.diffs, room);
-            let kept = cut_text(&tool.output, room).len();
-            tool.output.truncate(kept);
+            if tool.category == ToolCategory::Run {
+                let over = tool.output.len().saturating_sub(room);
+                drop_start(&mut tool.output, over);
+            } else {
+                let kept = cut_text(&tool.output, room).len();
+                tool.output.truncate(kept);
+            }
         }
         EntryContent::Todo(items) => {
             for item in items {
@@ -707,7 +753,7 @@ mod tests {
     use super::*;
     use condr_client::chat::ChatModel;
     use condr_core::PaneId;
-    use condr_core::chat::{ToolCall, ToolCategory};
+    use condr_core::chat::ToolCall;
     use condr_core::protocol::ChatPage;
 
     fn answer(id: &str, turn: &str, text: &str) -> Entry {
@@ -834,6 +880,7 @@ mod tests {
                         TurnOutcome::Interrupted,
                         None,
                         Some(step),
+                        &[],
                     ),
                     3 => {
                         conversation.set_state(ChatState {
@@ -887,6 +934,65 @@ mod tests {
         conversation.put(answer("c", "t", "three"));
         client.take(&conversation);
         client.same_as(&conversation);
+    }
+
+    #[test]
+    fn a_commands_output_keeps_its_end_and_what_else_grows_its_beginning() {
+        let call = |category| Entry {
+            content: EntryContent::Tool(ToolCall {
+                category,
+                name: "Bash".into(),
+                title: "yes".into(),
+                input: String::new(),
+                output: String::new(),
+                diffs: Vec::new(),
+                images: Vec::new(),
+                exit_code: None,
+            }),
+            ..answer("c", "t", "")
+        };
+        let id = EntryId::new("c");
+        let piece = format!("{}é", "x".repeat(1000));
+        let pieces = MAX_TOOL_CALL_BYTES / piece.len() * 3;
+        for (category, keeps_end) in [(ToolCategory::Run, true), (ToolCategory::Fetch, false)] {
+            let mut conversation = Conversation::new(1);
+            conversation.put(call(category));
+            let mut client = Client::new();
+            client.take(&conversation);
+            for index in 0..pieces {
+                conversation.append(&id, &format!("{index}{piece}"));
+                if index % 7 == 0 {
+                    client.take(&conversation);
+                }
+            }
+            client.take(&conversation);
+            client.same_as(&conversation);
+            let entry = conversation.entry(&id).unwrap();
+            let EntryContent::Tool(tool) = &entry.content else {
+                unreachable!()
+            };
+            assert!(tool.output.len() <= MAX_TOOL_CALL_BYTES);
+            assert_eq!(
+                tool.output.ends_with(&format!("{}{piece}", pieces - 1)),
+                keeps_end
+            );
+            assert_eq!(tool.output.starts_with("0x"), !keeps_end);
+            let digits: usize = (0..pieces).map(|index| index.to_string().len()).sum();
+            let whole = (digits + pieces * piece.len()) as u64;
+            assert_eq!(entry.cut, Some(whole));
+            // The CLI tells the whole of it at the end.
+            let mut last = call(category);
+            if let EntryContent::Tool(tool) = &mut last.content {
+                tool.output = format!("first{}last", "x".repeat(MAX_TOOL_CALL_BYTES));
+            }
+            conversation.put(last);
+            let entry = conversation.entry(&id).unwrap();
+            let EntryContent::Tool(tool) = &entry.content else {
+                unreachable!()
+            };
+            assert_eq!(tool.output.ends_with("last"), keeps_end);
+            assert_eq!(tool.output.starts_with("first"), !keeps_end);
+        }
     }
 
     #[test]
@@ -985,7 +1091,7 @@ mod tests {
         conversation.put(answer("a", "t", "half"));
         conversation.put(plan("p", "do it".into()));
         conversation.put(answer("other", "u", "goes on"));
-        conversation.end_turn(&TurnId::new("t"), TurnOutcome::Lost, None, Some(9));
+        conversation.end_turn(&TurnId::new("t"), TurnOutcome::Lost, None, Some(9), &[]);
         let entry = |id: &str| conversation.entry(&EntryId::new(id)).unwrap();
         assert_eq!(entry("a").status, EntryStatus::Failed);
         assert_eq!(entry("p").request().unwrap().state, RequestState::Withdrawn);

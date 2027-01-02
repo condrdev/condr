@@ -450,6 +450,7 @@ impl Condr {
             }
             Answer::SteerChatMessage { outcome, .. }
             | Answer::InterruptChat { outcome, .. }
+            | Answer::StopChatStep { outcome, .. }
             | Answer::ContinueChat { outcome, .. }
             | Answer::TrustChatFolder { outcome, .. }
             | Answer::SetChat { outcome, .. } => {

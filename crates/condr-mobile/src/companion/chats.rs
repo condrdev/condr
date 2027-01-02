@@ -10,8 +10,8 @@ use condr_core::chat::{
 use condr_core::group::said_parts;
 use condr_core::protocol::{
     Caller, ChatActor, ChatChange, ChatFork, ChatMessageRef, ChatOpen, ChatPlace,
-    ChatRequest as Ask, ChatSend, ChatWatch, ConversationOpen, ConversationQuery, Failure,
-    Handover, HandoverProgress,
+    ChatRequest as Ask, ChatSend, ChatStepRef, ChatWatch, ConversationOpen, ConversationQuery,
+    Failure, Handover, HandoverProgress,
 };
 use condr_core::{AgentKind, WorkspaceId};
 
@@ -87,8 +87,21 @@ impl Chat {
         rows::steps(&self.room.lock().model, &row)
     }
 
+    /// One step, whose page is brought first where it is on an earlier one.
     pub fn step(&self, id: String) -> Option<ChatStepContent> {
-        self.room.lock().step(&id)
+        loop {
+            let page = {
+                let content = self.room.lock();
+                if let Some(step) = content.step(&id) {
+                    return Some(step);
+                }
+                content.model.earlier_page(self.room.pane)?
+            };
+            self.load_earlier().ok()?;
+            if self.room.lock().model.earlier_page(self.room.pane) == Some(page) {
+                return None;
+            }
+        }
     }
 
     /// Each change a Turn made to one of its [`ChatRowContent::Files`].
@@ -204,6 +217,14 @@ impl Chat {
 
     pub fn interrupt(&self) -> Result<(), MobileError> {
         ask!(self.shared, &self.address, Ask::InterruptChat(self.actor()))
+    }
+
+    /// Stops one subagent or background task, by its step, and returns once that is over.
+    pub fn stop_step(&self, step: String) -> Result<(), MobileError> {
+        let ChatActor { pane, by } = self.actor();
+        let entry = EntryId::new(step);
+        let step = ChatStepRef { pane, entry, by };
+        ask!(self.shared, &self.address, Ask::StopChatStep(step))
     }
 
     /// Continue and Retry: after a Turn that was cut or failed, a start that failed, or a

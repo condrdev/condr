@@ -99,6 +99,8 @@ pub(in crate::app) struct ChatView {
     loading: Option<i64>,
     /// Why the earlier page did not come, until it is asked for again.
     pub(in crate::app) earlier_failed: Option<SharedString>,
+    /// The step someone wants to see, which is on an earlier page.
+    pub(super) sought: Option<EntryId>,
     pub(super) sending: Vec<Sending>,
     /// The queued messages asked for back that were to take the place of others, with those.
     pub(super) taking_back: HashMap<MessageId, EntryId>,
@@ -266,6 +268,7 @@ impl ChatView {
             held: false,
             loading: None,
             earlier_failed: None,
+            sought: None,
             sending: Vec::new(),
             taking_back: HashMap::new(),
             answering: HashSet::new(),
@@ -410,6 +413,7 @@ impl ChatView {
         self.images.disconnected();
         self.loading = None;
         self.earlier_failed = None;
+        self.sought = None;
         self.answering.clear();
     }
 
@@ -462,7 +466,8 @@ impl ChatView {
     }
 
     fn sync_clock(&mut self, cx: &mut Context<Self>) {
-        if self.running_turn().is_none() {
+        // What was left running shows for how long.
+        if self.running_turn().is_none() && self.model.state().background.is_empty() {
             self.clock = None;
         } else if self.clock.is_none() {
             self.clock = Some(cx.spawn(async move |this, cx| {
@@ -660,7 +665,7 @@ impl ChatView {
     }
 
     /// Asks for the page before the first Entry here, once.
-    fn load_earlier(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_earlier(&mut self, cx: &mut Context<Self>) {
         let Some(page) = self.model.earlier_page(self.pane) else {
             return;
         };
@@ -694,6 +699,7 @@ impl ChatView {
             Err(reason) => {
                 self.loading = None;
                 self.earlier_failed = Some(reason.into());
+                self.sought = None;
                 self.list.remeasure_items(0..1);
                 cx.notify();
                 return;
@@ -713,6 +719,9 @@ impl ChatView {
                 item_ix: (self.rows.len() + 1).saturating_sub(before),
                 offset_in_item: px(0.),
             });
+        }
+        if let Some(step) = self.sought.take() {
+            self.reveal(&step, cx);
         }
         cx.notify();
     }

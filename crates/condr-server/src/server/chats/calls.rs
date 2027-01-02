@@ -115,6 +115,9 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
                 Ok(())
             }))
         }
+        ChatCall::StopChatStep(request, respond) => {
+            locked().stop_chat_step(client, request, respond)
+        }
         ChatCall::ContinueChat(actor, respond) => {
             let mut state = locked();
             let sender = state.chat_sender(actor.by);

@@ -5,9 +5,10 @@
 mod scripted;
 
 use condr_core::chat::{
-    ChatPhase, ChatPosition, ChatState, ChatUpdate, Entry, EntryChange, EntryContent, EntryId,
-    EntryStatus, MessagePart, Origin, RequestAnswer, RequestContent, RequestKind, RequestState,
-    Sender, ToolCategory, Turn, TurnId, TurnOutcome, UserMessage,
+    ChatAbilities, ChatOffer, ChatPhase, ChatPosition, ChatState, ChatUpdate, Entry, EntryChange,
+    EntryContent, EntryId, EntryStatus, MessagePart, Origin, RequestAnswer, RequestContent,
+    RequestKind, RequestState, RunningStep, Sender, ToolCall, ToolCategory, Turn, TurnId,
+    TurnOutcome, UserMessage,
 };
 use condr_core::protocol::{
     ChatCall, ChatOpened, ChatPage, ChatPlace, ChatRequestPart, ChatWatch, Conversations, Failure,
@@ -203,6 +204,20 @@ fn permission(cut: Option<u64>) -> Entry {
         cut,
         ..entry(5, "may-i", EntryContent::Request(content))
     }
+}
+
+fn command(order: i64, id: &str) -> Entry {
+    let call = ToolCall {
+        category: ToolCategory::Run,
+        name: "Bash".into(),
+        title: id.into(),
+        input: id.into(),
+        output: String::new(),
+        diffs: Vec::new(),
+        images: Vec::new(),
+        exit_code: None,
+    };
+    entry(order, id, EntryContent::Tool(call))
 }
 
 /// A Turn under way: its message and an answer so far.
@@ -605,6 +620,61 @@ fn an_earlier_page_goes_before_what_is_there_unless_it_is_of_another_reading() {
     app.until("the page", |app| app.order.len() == 4);
     assert_eq!(app.order[0], "entry:before");
     assert_eq!(app.now().earlier, ChatEarlier::Nothing);
+}
+
+/// Its step is on a page the phone does not have yet (ADR 0121).
+#[test]
+fn a_background_task_leads_to_its_step_and_is_stopped_alone() {
+    let device = Device::with_chats();
+    let (mut app, connection, mut watch) = App::with_chat(&device);
+    let mut update = conversation(4, "One.", Vec::new());
+    update.earlier = true;
+    update.offer = Some(Box::new(ChatOffer {
+        abilities: ChatAbilities {
+            stop_steps: true,
+            ..ChatAbilities::default()
+        },
+        ..ChatOffer::default()
+    }));
+    let state = update.state.as_mut().unwrap();
+    state.background = vec![RunningStep {
+        entry: EntryId::new("serve"),
+        title: "Run the dev server".into(),
+        stopping: false,
+    }];
+    watch.send(update);
+    app.shows("One.");
+    let now = app.now();
+    assert!(now.stops_steps && now.subagents.is_empty());
+    assert_eq!(now.background[0].title, "Run the dev server");
+    let step = now.background[0].step.clone();
+
+    let (chat, wanted) = (app.chat(), step.clone());
+    let sought = aside(move || chat.step(wanted));
+    for (before, id, earlier) in [(1, "later", true), (0, "serve", false)] {
+        let ChatCall::GetChatEntries(asked, answer) = connection.call() else {
+            panic!("the page is asked for");
+        };
+        assert_eq!(asked.before, before);
+        answer.ok(ChatPage {
+            entries: vec![command(before - 1, id)],
+            earlier,
+            ..ChatPage::default()
+        });
+    }
+    assert_eq!(result(&sought).unwrap().step.id, step);
+    // There is no page left to look on.
+    assert!(app.chat().step("gone".into()).is_none());
+
+    let chat = app.chat();
+    let stopped = aside(move || chat.stop_step(step));
+    let ChatCall::StopChatStep(stop, answer) = connection.call() else {
+        panic!("only that one is stopped");
+    };
+    assert_eq!(stop.entry, EntryId::new("serve"));
+    assert_eq!(stop.by.origin, Origin::Phone);
+    answer.fail(Failure::new(kind::NOT_STOPPED, "It is still running"));
+    assert!(matches!(result(&stopped), Err(MobileError::Refused(_))));
 }
 
 #[test]

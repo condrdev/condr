@@ -278,14 +278,9 @@ impl Content {
             phase: (&state.phase).into(),
             running: state.turn.is_some(),
             todo: todo(&state.todo),
-            subagents: state
-                .subagents
-                .iter()
-                .map(|subagent| ChatSubagent {
-                    step: subagent.entry.to_string(),
-                    title: subagent.title.clone(),
-                })
-                .collect(),
+            subagents: state.subagents.iter().map(Into::into).collect(),
+            background: state.background.iter().map(Into::into).collect(),
+            stops_steps: offer.abilities.stop_steps && self.model.can_write(),
             mode: state.mode.clone(),
             model: state.model.clone(),
             effort: state.effort.clone(),

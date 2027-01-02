@@ -57,7 +57,7 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
                         ? .step(step: told)
                         : .group(kind: steps[0].kind, purpose: nil, counts: counts, failed: failed),
                     atWork: atWork != nil,
-                    status: atWork != nil ? .running : .completed,
+                    status: atWork != nil || told.status == .running ? .running : .completed,
                     waits: false, now: atWork, only: steps.count == 1 ? steps[0].id : nil,
                     images: steps.flatMap { DemoChat.images(of: $0) }), id: id)
         }
@@ -176,17 +176,19 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
         case .run:
             content.input = step.title
             content.output =
-                step.exitCode == 101
-                ? "error: unused variable: `resumed`\n  --> crates/condr-client/src/model.rs:88:13\n"
-                : """
-                running 4 tests
-                test preview_pane::tests::keeps_scroll_after_replace ... ok
-                test preview_pane::tests::marks_stale_on_reconnect ... ok
-                test preview_pane::tests::drops_stale_after_answer ... ok
-                test preview_pane::tests::shows_images_from_server ... ok
+                step.id == Self.serving.step
+                ? "ready in 420 ms\n\nLocal  http://localhost:4321/\nGET / 200 in 38 ms\n"
+                : step.exitCode == 101
+                    ? "error: unused variable: `resumed`\n  --> crates/condr-client/src/model.rs:88:13\n"
+                    : """
+                    running 4 tests
+                    test preview_pane::tests::keeps_scroll_after_replace ... ok
+                    test preview_pane::tests::marks_stale_on_reconnect ... ok
+                    test preview_pane::tests::drops_stale_after_answer ... ok
+                    test preview_pane::tests::shows_images_from_server ... ok
 
-                test result: ok. 4 passed; 0 failed; finished in 0.41s
-                """
+                    test result: ok. 4 passed; 0 failed; finished in 0.41s
+                    """
         case .todo: content.todo = Self.todo
         case .subagent:
             content.input = "Look for other Panes that clear their content on a Bootstrap."
@@ -329,6 +331,20 @@ nonisolated final class DemoChat: Chat, @unchecked Sendable {
         }
     }
 
+    override func stopStep(step: String) throws {
+        change { state in
+            state.now.subagents.removeAll { $0.step == step }
+            state.now.background.removeAll { $0.step == step }
+            let id = "steps:" + step
+            guard var stopped = state.steps[id]?.first else { return }
+            (stopped.status, stopped.endedAt) = (.interrupted, Self.start + 200_000)
+            state.steps[id] = [stopped]
+            state.rows[id] = .steps(
+                line: .step(step: stopped), atWork: false, status: .interrupted, waits: false,
+                now: nil, only: step, images: [])
+        }
+    }
+
     override func goOn() throws {
         change { state in
             state.now.phase = .ready
@@ -417,7 +433,8 @@ nonisolated extension DemoChat {
         ChatNow(
             updating: false, ended: nil, empty: empty, earlier: .nothing, phase: phase,
             running: false,
-            todo: [], subagents: [], mode: "edits", model: "large", effort: "high",
+            todo: [], subagents: [], background: [], stopsSteps: true, mode: "edits",
+            model: "large", effort: "high",
             fast: false, ultracode: false,
             context: empty ? nil : ChatContext(used: 44_000, total: 200_000), working: false,
             steers: false, handsOver: !empty, takesImages: true, suggestion: [])
@@ -482,6 +499,9 @@ nonisolated extension DemoChat {
     private static let edited = step(
         "edit", .edit, "crates/condr-gui/src/app/preview_pane.rs", added: 3, deleted: 2)
     private static let subagent = step("agent", .subagent, "Check the other Panes", seconds: 38)
+    /// A command that goes on whatever its Turn does.
+    private static let serving = ChatRunningStep(
+        step: "serve", title: "Run the dev server", stopping: false)
     private static let edited2 = step(
         "edit2", .edit, "crates/condr-gui/src/app/diff_pane.rs", added: 2, deleted: 1)
     private static let checked = [
@@ -749,11 +769,13 @@ nonisolated extension DemoChat {
                         "The old content now stays until the new one is here. I am writing the test, and have a subagent look at the other viewers."
                     )
                 ], running: false, cut: nil, foot: nil))
+        state.add([step(serving.step, .run, "npm run dev", status: .running)])
         state.add([subagent])
         state.add([running], counts: [count(.run, 1)], atWork: .command(text: running.title))
         state.add(.running(startedAt: start, held: held), id: present)
         (state.now.running, state.now.working) = (true, true)
         state.now.todo = todo
+        state.now.background = [serving]
         state.now.steers = true
         state.now.handsOver = false
         return state

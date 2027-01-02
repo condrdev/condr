@@ -53,6 +53,7 @@ import uniffi.condr_mobile.ChatRow
 import uniffi.condr_mobile.ChatRowContent
 import uniffi.condr_mobile.ChatRule
 import uniffi.condr_mobile.ChatRuleReach
+import uniffi.condr_mobile.ChatRunningStep
 import uniffi.condr_mobile.ChatSender
 import uniffi.condr_mobile.ChatSenderKind
 import uniffi.condr_mobile.ChatSent
@@ -312,6 +313,8 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
       queue = queue.copy(paused = ChatPause.INTERRUPTED, goesOn = true)
   }
 
+  override fun stopStep(step: String) = change { stop(step) }
+
   override fun goOn() = change {
     now = now.copy(phase = ChatPhase.Ready)
     rows.replaceAll { row ->
@@ -415,7 +418,8 @@ internal object DemoTalk {
           if (counts.isEmpty()) ChatStepsLine.Step(told)
           else ChatStepsLine.Group(did[0].kind, null, counts, failed.toUInt()),
           atWork = now != null,
-          if (now != null) ChatStepStatus.RUNNING else ChatStepStatus.COMPLETED,
+          if (now != null || told.status == ChatStepStatus.RUNNING) ChatStepStatus.RUNNING
+          else ChatStepStatus.COMPLETED,
           waits = false,
           now,
           did[0].id.takeIf { did.size == 1 },
@@ -454,6 +458,22 @@ internal object DemoTalk {
         val line = ChatStepsLine.Step(step)
         row.copy(content = content.copy(line, atWork = false, status, now = null))
       }
+    }
+
+    /** This subagent or background task alone. */
+    fun stop(step: String) {
+      now =
+        now.copy(
+          subagents = now.subagents.filter { it.step != step },
+          background = now.background.filter { it.step != step },
+        )
+      val at = rows.indexOfFirst { steps[it.id]?.singleOrNull()?.id == step }
+      val content = rows.getOrNull(at)?.content as? ChatRowContent.Steps ?: return
+      val status = ChatStepStatus.INTERRUPTED
+      val stopped = steps.getValue(rows[at].id)[0].copy(status = status, endedAt = start + 200_000u)
+      steps[rows[at].id] = listOf(stopped)
+      val line = ChatStepsLine.Step(stopped)
+      rows[at] = rows[at].copy(content = content.copy(line, atWork = false, status, now = null))
     }
 
     fun unqueue(message: String): ChatQueued? {
@@ -508,6 +528,8 @@ internal object DemoTalk {
       running = false,
       todo = emptyList(),
       subagents = emptyList(),
+      background = emptyList(),
+      stopsSteps = true,
       mode = "edits",
       model = "large",
       effort = "high",
@@ -655,6 +677,9 @@ internal object DemoTalk {
       status = ChatStepStatus.RUNNING,
     )
 
+  /** A command that goes on whatever its Turn does. */
+  private val serving = ChatRunningStep("serve", "Run the dev server", stopping = false)
+
   fun whole(step: ChatStep): ChatStepContent {
     val content =
       ChatStepContent(
@@ -684,7 +709,9 @@ internal object DemoTalk {
         content.copy(
           input = step.title,
           output =
-            if (step.exitCode == 101)
+            if (step.id == serving.step)
+              "ready in 420 ms\n\nLocal  http://localhost:4321/\nGET / 200 in 38 ms\n"
+            else if (step.exitCode == 101)
               "error: unused variable: `resumed`\n  --> crates/condr-client/src/model.rs:88:13\n"
             else
               """
@@ -1045,6 +1072,9 @@ internal object DemoTalk {
         took = null,
       ),
     )
+    state.add(
+      step(serving.step, ChatStepKind.RUN, "npm run dev", status = ChatStepStatus.RUNNING),
+    )
     state.add(step("agent", ChatStepKind.SUBAGENT, "Check the other Panes", 38))
     state.add(
       running,
@@ -1056,6 +1086,7 @@ internal object DemoTalk {
       state.now.copy(
         running = true,
         todo = todo,
+        background = listOf(serving),
         working = true,
         steers = true,
         handsOver = false,

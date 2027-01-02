@@ -551,11 +551,11 @@ impl Reader {
                 let part = |tag| inside(&said, tag).unwrap_or_default().trim();
                 let report = inside(&said, "result").unwrap_or(part("summary")).trim();
                 let (call, status) = (part("tool-use-id"), part("status"));
-                if !self
+                let ended = self
                     .content
-                    .background_ended(call, status, report, self.at, emit)
-                    && !steered
-                {
+                    .background_ended(call, status, report, self.at, emit);
+                // A subagent's Turn waits for it.
+                if !ended.is_some_and(|call| content::is_subagent(&call)) && !steered {
                     // A command in the background came back once the Agent was idle.
                     self.begin(uuid, None, TurnOutcome::Lost, emit);
                 }
@@ -627,6 +627,7 @@ impl Reader {
                 outcome: turn.outcome,
                 detail: turn.detail,
                 at: turn.at,
+                goes_on: self.content.background(),
             });
         }
         if let Some(compacted) = self.compacted.take() {

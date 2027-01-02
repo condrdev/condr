@@ -9,7 +9,8 @@ use condr_core::ChatSpec;
 use condr_core::chat::{
     ChatAbilities, ChatCommand, ChatOffer, ChatProblem, ChatProblemKind, Entry, EntryContent,
     EntryId, EntryStatus, MessagePart, OptionMeaning, RequestAnswer, RequestContent, RequestKind,
-    RequestOption, RequestState, ToolCall, ToolCategory, TurnId, TurnOutcome, Until, UserMessage,
+    RequestOption, RequestState, RunningStep, ToolCall, ToolCategory, TurnId, TurnOutcome, Until,
+    UserMessage,
 };
 use serde_json::{Value, json};
 use std::io;
@@ -199,6 +200,7 @@ impl Adapter for FakeAdapter {
                 },
                 detail: line["detail"].as_str().map(Into::into),
                 at: None,
+                goes_on: steps(&line["goes_on"]),
             },
             "says" => Event::Put(entry(
                 EntryContent::Answer { text: text("text") },
@@ -222,10 +224,13 @@ impl Adapter for FakeAdapter {
                 EntryContent::Request(asks(&text("input"), line["blocking"] != json!(false))),
                 EntryStatus::Running,
             )),
-            "subagent" => Event::Put(entry(
+            tool @ ("subagent" | "command") => Event::Put(entry(
                 EntryContent::Tool(ToolCall {
-                    category: ToolCategory::Subagent,
-                    name: "subagent".into(),
+                    category: match tool {
+                        "command" => ToolCategory::Run,
+                        _ => ToolCategory::Subagent,
+                    },
+                    name: tool.into(),
                     title: text("title"),
                     input: String::new(),
                     output: String::new(),
@@ -250,8 +255,16 @@ impl Adapter for FakeAdapter {
             "undelivered" => Event::Undelivered(message().unwrap()),
             "unread" => Event::Unread(message().unwrap()),
             "background" => {
-                Event::Background(serde_json::from_value(line["tasks"].clone()).unwrap())
+                let running = |step: EntryId| {
+                    let title = step.as_str().to_owned();
+                    RunningStep::new(step, &title)
+                };
+                Event::Background(steps(&line["tasks"]).into_iter().map(running).collect())
             }
+            "not_stopped" => Event::NotStopped {
+                step: EntryId::new(text("id")),
+                why: text("why"),
+            },
             "untrusted" => Event::Problem(ChatProblem::new(ChatProblemKind::FolderNotTrusted, "")),
             "signed_out" => Event::Problem(ChatProblem::new(ChatProblemKind::NotSignedIn, "")),
             "panics" => panic!("the adapter's own"),
@@ -278,6 +291,14 @@ impl Adapter for FakeAdapter {
 
     fn interrupt(&mut self, out: &mut Output) {
         out.line(&json!({"type": "interrupt"}));
+    }
+
+    fn stop_step(&mut self, step: &EntryId, out: &mut Output) {
+        out.line(&json!({"type": "stop", "id": step.as_str()}));
+    }
+
+    fn watched(&mut self, out: &mut Output) {
+        out.line(&json!({"type": "watched"}));
     }
 
     fn answer(&mut self, request: &EntryId, answer: &RequestAnswer, out: &mut Output) {
@@ -312,6 +333,7 @@ impl Adapter for FakeAdapter {
             outcome: TurnOutcome::Completed,
             detail: None,
             at: None,
+            goes_on: Vec::new(),
         });
     }
 
@@ -326,10 +348,16 @@ impl Adapter for FakeAdapter {
     }
 }
 
+fn steps(ids: &Value) -> Vec<EntryId> {
+    let ids = ids.as_array().into_iter().flatten();
+    ids.filter_map(Value::as_str).map(EntryId::new).collect()
+}
+
 fn offer() -> ChatOffer {
     ChatOffer {
         abilities: ChatAbilities {
             steer: true,
+            stop_steps: true,
             ..ChatAbilities::default()
         },
         commands: vec![ChatCommand {

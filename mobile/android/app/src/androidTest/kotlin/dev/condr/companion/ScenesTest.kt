@@ -6,13 +6,16 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import uniffi.condr_mobile.ChatAnswer
 
@@ -404,6 +408,20 @@ class ScenesTest : SceneTest() {
       compose.onNodeWithTag("running").assertIsDisplayed()
       compose.onNodeWithTag("now").performClick()
       shows("Do the same in the Diff Pane")
+    }
+  }
+
+  /** Its row opens its step, and the button on it stops that one alone. */
+  @Test
+  fun aBackgroundTaskOpensItsStepAndIsStopped() {
+    chat("working") {
+      compose.onNodeWithTag("now").performClick()
+      compose.onNodeWithText("Run the dev server").performClick()
+      shows("ready in 420 ms", substring = true)
+      // The Chat under the drawer has one, too.
+      compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+      compose.onNodeWithTag("stop step").assertTouchHeightIsEqualTo(48.dp).performClick()
+      compose.onNodeWithTag("stop step").assertDoesNotExist()
     }
   }
 

@@ -19,14 +19,14 @@ use condr_core::chat::{
     CLEAR_COMMAND, ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatState,
     EFFORT_COMMAND, Entry, EntryContent, EntryId, EntryStatus, FAST_COMMAND, FAST_SPEED,
     MODEL_COMMAND, Marker, MarkerKind, MessageId, MessagePart, Origin, PauseReason, RequestAnswer,
-    RequestContent, RequestOutcome, RequestState, STANDARD_SPEED, Sender, SenderKind, Turn, TurnId,
-    TurnOutcome, ULTRACODE, UserMessage, cut_text, goes_on, plain_text, summary_line,
+    RequestContent, RequestOutcome, RequestState, RunningStep, STANDARD_SPEED, Sender, SenderKind,
+    Turn, TurnId, TurnOutcome, ULTRACODE, UserMessage, cut_text, goes_on, plain_text, summary_line,
 };
 use condr_core::group::said_in;
 use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, kind};
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent, ForkPoint};
 use queue::{Images, Place, Queue, Queued};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -35,6 +35,8 @@ use std::time::Duration;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(90);
 const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a subagent or background task may take to end once someone stops it.
+const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long an Agent says nothing before what it began by itself is taken as over, where its
 /// protocol does not tell.
 const QUIET: Duration = Duration::from_secs(15);
@@ -197,6 +199,15 @@ impl<T: Clone + PartialEq> Changed<T> {
     }
 }
 
+/// Someone stops one subagent or background task.
+struct Stop {
+    by: Sender,
+    title: String,
+    since: Duration,
+    /// Why it goes on all the same.
+    refused: Option<String>,
+}
+
 pub(super) struct Chat {
     agent: AgentKind,
     directory: PathBuf,
@@ -249,8 +260,10 @@ pub(super) struct Chat {
     done: VecDeque<Turn>,
     /// Answers given while no process could take them.
     unanswered: Vec<(EntryId, RequestAnswer)>,
-    /// What its process goes on with outside any Turn, as the CLI calls it.
-    background: Vec<String>,
+    /// What its Agent left running (ADR 0121).
+    background: Vec<RunningStep>,
+    /// The subagents and background tasks that someone stops, until they are over.
+    stops: HashMap<EntryId, Stop>,
     /// Why the last Turn came to nothing, until the next one.
     failure: Option<String>,
     /// There is such a Turn, for Continue to go on with.
@@ -331,6 +344,7 @@ impl Chat {
             done: VecDeque::new(),
             unanswered: Vec::new(),
             background: Vec::new(),
+            stops: HashMap::new(),
             failure: None,
             unfinished: false,
             cut: None,
@@ -958,6 +972,7 @@ impl Chat {
                 }
             }
             Event::Background(background) => self.background = background,
+            Event::NotStopped { step, why } => self.not_stopped(&step, why),
             Event::SentFor { message, request } => {
                 if let Some(by) = self.actors.answers.get(&request).cloned() {
                     self.remember(message, by);
@@ -1003,9 +1018,12 @@ impl Chat {
                 outcome,
                 detail,
                 at,
+                goes_on,
             } => {
                 let current = self.talk.turn.as_ref() == Some(&id);
-                self.talk.end_turn(&id, outcome, detail.clone(), at.or(now));
+                let at = at.or(now);
+                self.talk
+                    .end_turn(&id, outcome, detail.clone(), at, &goes_on);
                 if current {
                     self.turn_over(outcome, detail);
                 }
@@ -1156,10 +1174,18 @@ impl Chat {
             Some(self.now.clock),
         );
         let open = self.talk.turn.clone();
+        if self.cut.is_none()
+            && let Some(open) = &open
+        {
+            self.talk
+                .end_turn(open, TurnOutcome::Unknown, None, None, &[]);
+        }
+        // What it left running did not outlive its process.
+        let left = |entry: &Entry| open.is_none() || entry.turn != open;
+        self.talk
+            .conversation
+            .close(left, EntryStatus::Unknown, None);
         let Some(cut) = &self.cut else {
-            if let Some(open) = open {
-                self.talk.end_turn(&open, TurnOutcome::Unknown, None, None);
-            }
             return;
         };
         let is_cut = |turn: &&Turn| {
@@ -1193,7 +1219,7 @@ impl Chat {
                 Some(turn) if turn.id == open => cut.outcome,
                 _ => TurnOutcome::Unknown,
             };
-            self.talk.end_turn(&open, outcome, None, None);
+            self.talk.end_turn(&open, outcome, None, None, &[]);
         }
         let mut turn = found.unwrap_or_else(|| Turn {
             id: cut.turn.clone(),
@@ -1385,7 +1411,7 @@ impl Chat {
         }
         if let Some(turn) = &turn {
             let now = Some(self.now.clock);
-            self.talk.end_turn(turn, outcome, detail.clone(), now);
+            self.talk.end_turn(turn, outcome, detail.clone(), now, &[]);
             self.cut = Some(Cut {
                 turn: turn.clone(),
                 message: self
@@ -1489,7 +1515,8 @@ impl Chat {
         if self.background.is_empty() {
             return None;
         }
-        let all = self.background.join(", ");
+        let names = self.background.iter().map(|task| task.title.as_str());
+        let all = names.collect::<Vec<_>>().join(", ");
         let mut others = cut_text(&all, DETAIL_BYTES).to_owned();
         if others != all {
             others.push('…');
@@ -1639,6 +1666,7 @@ impl Chat {
         self.talk
             .close_all(EntryStatus::Failed, Some(self.now.clock));
         self.background.clear();
+        self.stops.clear();
         self.loud = true;
         if !self.caught.is_empty() && self.loaded {
             match self.session.clone() {
@@ -1762,8 +1790,9 @@ impl Chat {
         }
     }
 
-    /// Time passed. Its process ends once it was idle for `idle`; `None` is for ever.
-    pub(super) fn tick(&mut self, idle: Option<Duration>) {
+    /// Time passed. Its process ends once it was idle for `idle`; `None` is for ever. `seen` is
+    /// whether someone looks at it.
+    pub(super) fn tick(&mut self, idle: Option<Duration>, seen: bool) {
         let now = self.now.awake;
         let Process::Running(running) = &self.process else {
             return;
@@ -1799,6 +1828,16 @@ impl Chat {
         } else {
             if past(running.heard, QUIET) {
                 self.drive(|adapter, out| adapter.quiet(out));
+            }
+            if seen && !self.background.is_empty() {
+                self.drive(|adapter, out| adapter.watched(out));
+            }
+            let late = self.stops.iter();
+            let late =
+                late.filter(|(_, stop)| stop.refused.is_none() && past(stop.since, STOP_TIMEOUT));
+            for step in late.map(|(step, _)| step.clone()).collect::<Vec<_>>() {
+                let why = format!("it did not end within {} seconds", STOP_TIMEOUT.as_secs());
+                self.not_stopped(&step, why);
             }
             if self.is_busy() || !self.background.is_empty() {
                 self.busy = now;
@@ -2132,6 +2171,83 @@ impl Chat {
             self.interrupted = Some(self.now.awake);
             self.drive(|adapter, out| adapter.interrupt(out));
         }
+    }
+
+    /// Stops one subagent or background task, and nothing else (ADR 0121).
+    pub(super) fn stop_step(&mut self, step: &EntryId, by: Sender) -> Result<(), Failure> {
+        let Some(running) = self.at_work_on(step) else {
+            // It ended before the word came.
+            let known = self.talk.conversation.entry(step).is_some();
+            let unknown = || Failure::new(kind::STEP_NOT_FOUND, "no such step is at work");
+            return known.then_some(()).ok_or_else(unknown);
+        };
+        let title = running.title.clone();
+        if !self.talk.conversation.offer().abilities.stop_steps {
+            let why = format!("{} cannot stop one alone", self.agent.label());
+            return Err(Failure::new(kind::NOT_STOPPED, why));
+        }
+        let stop = Stop {
+            by,
+            title,
+            since: self.now.awake,
+            refused: None,
+        };
+        let before = self.stops.insert(step.clone(), stop);
+        self.loud = true;
+        if before.is_none_or(|before| before.refused.is_some()) {
+            self.drive(|adapter, out| adapter.stop_step(step, out));
+        }
+        Ok(())
+    }
+
+    /// The subagent or background task `step`.
+    fn at_work_on(&self, step: &EntryId) -> Option<&RunningStep> {
+        let mut steps = self.talk.subagents.iter().chain(&self.background);
+        steps.find(|running| running.entry == *step)
+    }
+
+    fn not_stopped(&mut self, step: &EntryId, why: String) {
+        if let Some(stop) = self.stops.get_mut(step) {
+            stop.refused = Some(why);
+            self.loud = true;
+        }
+    }
+
+    /// Says who stopped what has ended since.
+    fn settle_stops(&mut self) {
+        let over = |step: &&EntryId| self.at_work_on(step).is_none();
+        for step in self.stops.keys().filter(over).cloned().collect::<Vec<_>>() {
+            if let Some(stop) = self.stops.remove(&step)
+                && stop.refused.is_none()
+            {
+                self.say(MarkerKind::StepStopped, &stop.title, stop.by);
+                self.loud = true;
+            }
+        }
+    }
+
+    /// What became of stopping `step`; `None` while its CLI has not said.
+    pub(super) fn stopped(&self, step: &EntryId) -> Option<Result<(), Failure>> {
+        match self.stops.get(step) {
+            None => Some(Ok(())),
+            Some(stop) => {
+                let why = stop.refused.clone()?;
+                Some(Err(Failure::new(kind::NOT_STOPPED, why)))
+            }
+        }
+    }
+
+    /// Its subagents and its background tasks, as its Clients see them.
+    pub(super) fn steps_at_work(&self) -> (Vec<RunningStep>, Vec<RunningStep>) {
+        let stopping = |step: &RunningStep| {
+            let stop = self.stops.get(&step.entry);
+            RunningStep {
+                stopping: stop.is_some_and(|stop| stop.refused.is_none()),
+                ..step.clone()
+            }
+        };
+        let subagents = self.talk.subagents.iter().map(stopping).collect();
+        (subagents, self.background.iter().map(stopping).collect())
     }
 
     /// Goes on after a problem, a Turn that came to nothing, or a pause, and gives the message
@@ -2558,6 +2674,7 @@ impl Chat {
     /// Does what has become due and brings what Clients see up to date.
     pub(super) fn settle(&mut self) -> Vec<Effect> {
         self.advance();
+        self.settle_stops();
         if std::mem::take(&mut self.wants_suggestion) && !self.is_busy() {
             self.drive(|adapter, out| adapter.suggest(out));
         }
@@ -2775,6 +2892,7 @@ impl Chat {
             speed,
             ultracode,
         } = self.talk.reported.clone();
+        let (subagents, background) = self.steps_at_work();
         ChatState {
             phase: self.phase(),
             empty: self.is_empty(),
@@ -2788,7 +2906,8 @@ impl Chat {
             ultracode: ultracode.unwrap_or(false),
             context: self.talk.context,
             todo: self.talk.todo.clone(),
-            subagents: self.talk.subagents.clone(),
+            subagents,
+            background,
             working: self.is_working(),
             suggestion: if self.is_busy() {
                 Vec::new()

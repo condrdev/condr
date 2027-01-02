@@ -6,7 +6,7 @@ enum ChatPageSheet: Hashable, Identifiable {
     /// The steps of a row.
     case steps(String)
     case step(String)
-    /// The to-dos, and the subagents at work.
+    /// The to-dos, and the subagents and background tasks at work.
     case now
     case files(String, [ChangedFile])
     case file(String, ChangedFile)
@@ -112,7 +112,7 @@ private struct StepsPage: View {
     }
 }
 
-/// How far the to-do list is, and the subagents at work.
+/// How far the to-do list is, and the subagents and background tasks at work (ADR 0121).
 private struct NowPage: View {
     let room: ChatRoom
 
@@ -124,17 +124,40 @@ private struct NowPage: View {
                 }
             }
             if let subagents = room.now?.subagents, !subagents.isEmpty {
-                Section("Subagents") {
-                    ForEach(subagents, id: \.step) { subagent in
-                        NavigationLink(value: ChatRoute.step(subagent.step)) {
-                            Text(verbatim: subagent.title).font(.subheadline).lineLimit(1)
-                        }
-                    }
-                }
+                Section("Subagents") { running(subagents) }
+            }
+            if let background = room.now?.background, !background.isEmpty {
+                Section("Background tasks") { running(background) }
             }
         }
         .environment(\.defaultMinListRowHeight, 40)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Each opens its step, and has a button of its own that stops that one.
+    private func running(_ steps: [ChatRunningStep]) -> some View {
+        ForEach(steps, id: \.step) { running in
+            NavigationLink(value: ChatRoute.step(running.step)) {
+                HStack {
+                    Text(verbatim: running.title).font(.subheadline).lineLimit(1)
+                    Spacer(minLength: 8)
+                    if room.now?.stopsSteps == true {
+                        Button {
+                            room.act { try $0.stopStep(step: running.step) }
+                        } label: {
+                            Image(systemName: "stop.fill").frame(width: 44, height: 44)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.borderless)
+                        .tint(.primary)
+                        .disabled(running.stopping)
+                        .accessibilityLabel("Stop")
+                        .accessibilityIdentifier("stopStep")
+                    }
+                }
+            }
+            .listRowInsets(.vertical, 0)
+        }
     }
 }
 
@@ -197,7 +220,9 @@ private struct StepPage: View {
         }
         if !content.images.isEmpty { parts.append(.line(.images(content.images))) }
         parts += content.steps.map { .line(.step($0)) }
-        if let cut = content.cut { parts.append(.line(.note(restNotShown(cut)))) }
+        if let cut = content.cut {
+            parts.append(.line(.note(step.kind == .run ? onlyTheEnd(cut) : restNotShown(cut))))
+        }
         return parts
     }
 }

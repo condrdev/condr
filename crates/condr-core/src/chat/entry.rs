@@ -28,7 +28,8 @@ pub struct Entry {
     pub ended_at: Option<u64>,
     pub status: EntryStatus,
     pub summary: String,
-    /// How many bytes its content had before it was cut.
+    /// How many bytes its content had before it was cut. Of a command's output the end is
+    /// kept, of anything else the beginning.
     pub cut: Option<u64>,
     pub content: EntryContent,
 }
@@ -186,6 +187,8 @@ pub enum MarkerKind {
     UltracodeChanged,
     /// Fast mode was asked for and is not in effect; the text is the CLI's reason.
     FastUnavailable,
+    /// A subagent or background task was stopped, whose title is the text.
+    StepStopped,
 }
 
 /// What the Agent does from a message reaching it, or from starting work on its own, until

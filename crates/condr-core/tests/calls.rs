@@ -1790,6 +1790,12 @@ fn worker() -> AgentInfo {
         chat: Some(condr_core::protocol::AgentChat {
             queued: 2,
             paused: Some(condr_core::chat::PauseReason::TurnFailed),
+            subagents: Vec::new(),
+            background: vec![condr_core::chat::RunningStep {
+                entry: condr_core::chat::EntryId::new("entry-6"),
+                title: "serve".into(),
+                stopping: true,
+            }],
         }),
     }
 }

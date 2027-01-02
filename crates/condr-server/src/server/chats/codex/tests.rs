@@ -179,10 +179,6 @@ impl Chat {
         let mut out = Output::default();
         act(&mut self.adapter, &mut out);
         for event in out.events {
-            if let Event::Background(tasks) = &event {
-                let own = self.turn.is_none() || tasks.is_empty();
-                assert!(own, "what runs in a Turn is the Turn's");
-            }
             self.keep(event);
         }
         for line in out.lines {
@@ -251,7 +247,7 @@ fn replay(name: &str) -> Vec<Chat> {
             && let Some(turn) = chat.turn.take()
         {
             chat.conversation
-                .end_turn(&turn, TurnOutcome::Lost, None, None);
+                .end_turn(&turn, TurnOutcome::Lost, None, None, &[]);
         }
         let mut frame = line["frame"].clone();
         let method = frame["method"].as_str().unwrap_or_default().to_owned();
@@ -405,6 +401,10 @@ impl Chat {
                 self.say("/compact");
             }
             "turn/interrupt" => self.run(|adapter, out| adapter.interrupt(out)),
+            "thread/backgroundTerminals/list" => {
+                let step = self.background[0].entry.clone();
+                self.run(|adapter, out| adapter.stop_step(&step, out));
+            }
             "" if frame["result"]["answers"].is_object() => {
                 let answers = frame["result"]["answers"].as_object().unwrap();
                 let answers = answers.iter().map(|(id, answer)| {

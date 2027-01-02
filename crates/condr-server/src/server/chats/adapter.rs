@@ -5,7 +5,7 @@
 use base64::Engine as _;
 use condr_core::chat::{
     ChatOffer, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MessageId, MessagePart,
-    RequestAnswer, TodoItem, TurnId, TurnOutcome, Until,
+    RequestAnswer, RunningStep, TodoItem, TurnId, TurnOutcome, Until,
 };
 use condr_core::protocol::PastConversation;
 use condr_core::{ChatProtocol, ChatSpec};
@@ -205,6 +205,18 @@ pub(in crate::server) trait Adapter: Send {
         let _ = out;
     }
 
+    /// Stops one subagent or background task alone, whose end the CLI then tells like any
+    /// other's, or [`Event::NotStopped`]. Asked only where the offer says it can be.
+    fn stop_step(&mut self, step: &EntryId, out: &mut Output) {
+        let _ = (step, out);
+    }
+
+    /// Someone looks at the Chat while there are background tasks: for a CLI that tells what
+    /// they print only when it is asked. Called each second.
+    fn watched(&mut self, out: &mut Output) {
+        let _ = out;
+    }
+
     /// A Turn completed and nothing waits to be sent: for a CLI that is to be asked for the
     /// next message's [`Event::Suggestion`].
     fn suggest(&mut self, out: &mut Output) {
@@ -299,12 +311,15 @@ pub(in crate::server) enum Event {
         /// Milliseconds since the Unix epoch; `None` is now.
         at: Option<u64>,
     },
-    /// The CLI is idle again. What is still open in the Turn is closed with it.
+    /// The CLI is idle again. What is still open in the Turn is closed with it, but for what
+    /// `goes_on`.
     TurnEnded {
         id: TurnId,
         outcome: TurnOutcome,
         detail: Option<String>,
         at: Option<u64>,
+        /// The calls of it that are not over with it.
+        goes_on: Vec<EntryId>,
     },
     /// A new Entry, or the one with this id as it is now. Its `order` is the Chat's to give.
     /// A Request is one whose state is `Waiting`; one the CLI took back comes again as
@@ -333,8 +348,13 @@ pub(in crate::server) enum Event {
     /// A steered message the Agent has and had not read when the Turn ended, whose
     /// `TurnEnded` follows: it begins the next.
     Unread(MessageId),
-    /// What goes on outside any Turn, as the CLI calls it, which keeps the process.
-    Background(Vec<String>),
+    /// What the Agent left running, all of it, which keeps the process (ADR 0121).
+    Background(Vec<RunningStep>),
+    /// The CLI did not do what [`Adapter::stop_step`] asked of it.
+    NotStopped {
+        step: EntryId,
+        why: String,
+    },
 }
 
 /// The protocol a Chat of an Agent speaks.

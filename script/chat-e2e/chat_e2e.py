@@ -1064,6 +1064,29 @@ def by_itself(cli):
     cli.idle()
 
 
+def background(cli):
+    """Of two commands left running one fails by itself, and the other is read and stopped."""
+    cli.open()
+    cli.ask()
+    cli.finish()
+    if cli.name == "claude":
+        started = [line["frame"]["task_id"] for line in cli.log if line.get("frame", {}).get("subtype") == "task_started"]
+        ended = lambda frame: frame.get("subtype") == "task_notification"
+        cli.state, cli.results = None, 0
+        cli.control(subtype="get_task_output", task_id=cli.until(ended)["task_id"])
+        cli.idle()
+        cli.control(subtype="get_task_output", task_id=started[0])
+        cli.control(subtype="stop_task", task_id=started[0])
+        cli.control(subtype="get_task_output", task_id=started[0])
+    else:
+        ended = lambda frame: frame.get("method") == "item/completed" and frame["params"]["item"]["type"] == "commandExecution"
+        cli.until(ended)
+        terminals = cli.call("thread/backgroundTerminals/list", threadId=cli.thread)["data"]
+        cli.call("thread/backgroundTerminals/terminate", threadId=cli.thread, processId=terminals[0]["processId"])
+        cli.until(ended)
+    cli.settle(3)
+
+
 def todo(cli):
     """Both CLIs leave their to-do tool off unless the person turned it on, as here."""
     if cli.name == "claude":
@@ -1098,7 +1121,7 @@ BOTH = {
     "answer": simple, "thinking": simple, "edit": simple, "command": simple, "image": image, "question": question, "plan": plan, "todo": todo,
     "permission-allow": simple, "permission-deny": permission_deny, "permission-always": permission_always,
     "interrupt-answer": interrupt_answer, "interrupt-command": interrupt_command, "interrupt-permission": interrupt_permission,
-    "steer": steer, "queued": queued, "subagent": simple, "subagent-background": subagent_background, "by-itself": by_itself, "compact": compact,
+    "steer": steer, "queued": queued, "subagent": simple, "subagent-background": subagent_background, "background": background, "by-itself": by_itself, "compact": compact,
     "failed-overloaded": failed, "failed-quota": failed_quota, "signed-out": signed_out,
     "settings": settings, "commands": commands, "resume": resume, "gone": gone, "cut": cut, "clear": clear,
 }

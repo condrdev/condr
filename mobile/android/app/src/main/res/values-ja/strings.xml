@@ -168,6 +168,7 @@
     <string name="retry">再試行</string>
     <string name="go_on">続ける</string>
     <string name="chat_cut">残りは表示されていません（全体で%1$s）</string>
+    <string name="chat_cut_start">末尾だけを表示しています（全体で%1$s）</string>
     <string name="chat_unknown">このバージョンが対応していない内容</string>
     <string name="duration_seconds">%1$d秒</string>
     <string name="duration_minutes">%1$d分%2$d秒</string>
@@ -206,6 +207,8 @@
     <string name="marker_compacted">会話を圧縮しました</string>
     <string name="marker_interrupted">中断しました</string>
     <string name="marker_interrupted_by">%1$sが中断しました</string>
+    <string name="marker_stopped">停止しました</string>
+    <string name="marker_stopped_by">%1$sが停止しました</string>
     <string name="marker_process_lost">%1$sが終了しました</string>
     <string name="marker_failed">失敗しました</string>
     <string name="message_unconfirmed">未確認</string>
@@ -229,8 +232,12 @@
     <string name="step_running">実行中</string>
     <string name="wrap_lines">行を折り返す</string>
     <string name="todo_pending">未着手</string>
+    <string name="stop">停止</string>
     <plurals name="subagents">
         <item quantity="other">サブAgent %1$d件</item>
+    </plurals>
+    <plurals name="background_tasks">
+        <item quantity="other">バックグラウンドタスク %1$d件</item>
     </plurals>
     <string name="request_newer">%1$sからのリクエストには新しいバージョンのCondrが必要です</string>
     <string name="request_loading">全体を読み込み中</string>

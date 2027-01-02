@@ -255,19 +255,18 @@ impl Transcript {
                 out.event(Event::Put(Box::new(call.entry.clone())));
             }
         }
+        let active = self.children.iter().filter(|child| child.active);
+        let goes_on = active
+            .filter_map(|child| self.calls.iter().find(|call| child.is_of(call)))
+            .map(|call| call.entry.id.clone())
+            .collect();
         out.event(Event::TurnEnded {
             id: turn.id,
             outcome,
             detail,
             at: self.before.filter(|_| self.loading),
+            goes_on,
         });
-        // The Chat closed all of the Turn, and these go on.
-        for child in self.children.iter().filter(|child| child.active) {
-            let call = self.calls.iter().find(|call| child.is_of(call));
-            if let Some(call) = call {
-                out.event(Event::Put(Box::new(call.entry.clone())));
-            }
-        }
     }
 
     /// Ends the Turn at hand of a conversation told again, which does not say how it went. One

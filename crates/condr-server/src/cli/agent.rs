@@ -112,6 +112,15 @@ pub(crate) enum AgentCommand {
     /// Interrupt a Chat's turn; its queued messages then wait for `agent continue` or a new
     /// message
     Interrupt { target: String },
+    /// What a Chat's agent has at work beside its conversation: its `.subagents`, and the
+    /// `.background` commands it left running
+    Background { target: String },
+    /// Stop one subagent or background task and wait until it is over; its turn goes on
+    Stop {
+        target: String,
+        /// Its `.id` in `agent background`
+        id: String,
+    },
     /// Go on after a turn that was cut off or failed, or let a paused queue run
     Continue { target: String },
     /// Trust the folder a Chat asks about, whose hooks and MCP servers then run, which the
@@ -426,6 +435,8 @@ pub(super) fn agent(
             let answer = answer.with(reason)?;
             return chat::answer(client, device, &target, request, answer);
         }
+        AgentCommand::Background { target } => return chat::background(client, &target),
+        AgentCommand::Stop { target, id } => return chat::stop(client, device, &target, id),
         AgentCommand::Interrupt { target } => return chat::interrupt(client, device, &target),
         AgentCommand::Continue { target } => return chat::go_on(client, device, &target),
         AgentCommand::Trust { target } => return chat::trust(client, device, &target),
