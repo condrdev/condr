@@ -66,6 +66,8 @@ pub(in crate::app) struct ChatFacts {
     /// What its rows' heights go by.
     pub(in crate::app) fonts: Fonts,
     pub(in crate::app) default_send: DefaultSend,
+    /// Focus Chat gives it the keyboard.
+    pub(super) led_to: bool,
 }
 
 /// A message on its way.
@@ -148,6 +150,10 @@ impl Focusable for ChatView {
 }
 
 impl Host for ChatView {
+    fn led_to(&self) -> bool {
+        self.facts.led_to
+    }
+
     fn owner(&self) -> &WeakEntity<Condr> {
         &self.owner
     }

@@ -443,7 +443,7 @@ impl GroupView {
             }))
             .children(reply)
             .children(attached)
-            .child(self.render_text(cx))
+            .child(self.render_text(window, cx))
             .child(
                 h_flex()
                     .w_full()

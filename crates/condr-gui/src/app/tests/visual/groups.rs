@@ -4,6 +4,7 @@
 use super::new_chat::{calls, chat_gui, click, draw, presented, press};
 use super::rendering::sidebar_renders;
 use super::*;
+use crate::app::FocusChat;
 use crate::app::chat::group::GroupView;
 use crate::app::chat::group::sample::GroupSample;
 use crate::app::chat::sample::{Sample, permission};
@@ -355,6 +356,35 @@ fn a_member_opens_in_its_group_chat() {
             role: "dev".into(),
         })]
     );
+}
+
+/// From a Member's Chat Focus Chat leads to where one writes to the group, which shows its key.
+#[test]
+fn the_group_chat_shows_the_key_that_leads_to_it() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, _sent) = chat_gui(&mut cx);
+    let (_, pane) = presented(window, &view);
+    let mut sample = crew();
+    let group = show(window, &view, pane, &sample);
+    assert!(!shows(window, "chat-focus-key"));
+
+    click(window, "group-member-dev");
+    settle(window);
+    give(window, &view, &mut sample, "dev", &Sample::new());
+    click(window, "chat-composer");
+    let writes = |window: &mut VisualTestContext| {
+        window.update(|window, cx| group.focus_handle(cx).is_focused(window))
+    };
+    assert!(!writes(window));
+    assert!(shows(window, "chat-focus-key"));
+    let key = window.debug_bounds("chat-focus-key").unwrap();
+    let composer = window.debug_bounds("group-composer").unwrap();
+    assert!(composer.contains(&key.center()), "{key:?} in {composer:?}");
+    window.dispatch_action(FocusChat);
+    settle(window);
+    assert!(writes(window));
+    assert!(!shows(window, "chat-focus-key"));
 }
 
 /// What is done in a Member's own Chat is for that Chat: a file dropped on it, its first

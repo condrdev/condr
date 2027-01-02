@@ -88,6 +88,7 @@ impl Condr {
             connected: connection.status == ConnectionStatus::Connected,
             fonts: self.fonts.clone(),
             default_send: self.default_send,
+            led_to: self.focus_chat_leads_to(key, pane_id),
         })
     }
 
@@ -452,19 +453,21 @@ impl Condr {
         group.map(|(slot, _)| *slot).or_else(chat)
     }
 
-    /// Gives the keyboard to a Chat of the shown Tab: the focused Pane's, else the one that
-    /// had it last. Without one there the focused Pane takes it.
-    pub(super) fn focus_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.in_tasks_mode(self.window_view(window)) {
-            return self.focus_selected_card(window, cx);
+    /// The Pane that Focus Chat gives the keyboard in the window of `view`: in Tasks mode the
+    /// selected card's, else a Chat of the shown Tab, the focused Pane's or the one that had
+    /// it last, and without one there the focused Pane.
+    fn chat_to_focus(&self, view: &WindowView) -> Option<(ConnectionKey, PaneId)> {
+        if self.in_tasks_mode(view) {
+            let selected = view.tasks.selection?;
+            return Some((selected.key, selected.pane_id));
         }
-        let focused = self.focused_pane();
-        let Some((key, session, _, tab_id)) = self.presented() else {
-            return;
+        let focused = if view.handle == self.last_active {
+            self.focused_pane()
+        } else {
+            self.view_focused_pane(view)
         };
-        let Some(tab) = session.tab(tab_id) else {
-            return;
-        };
+        let (key, session, _, tab_id) = self.presented_in(view)?;
+        let tab = session.tab(tab_id)?;
         let is_chat = |pane: &PaneId| {
             let pane = session.pane(*pane);
             pane.is_some_and(|pane| pane.chat().is_some() || pane.group().is_some())
@@ -474,10 +477,28 @@ impl Condr {
             .chain(tab.focus_history().iter().rev().copied())
             .chain(tab.panes().iter().map(|pane| pane.id()))
             .find(is_chat);
-        let Some(pane_id) = chat.or(focused) else {
+        Some((key, chat.or(focused)?))
+    }
+
+    /// Whether Focus Chat gives the keyboard to `pane` in some window.
+    fn focus_chat_leads_to(&self, key: ConnectionKey, pane: PaneId) -> bool {
+        let mut views = self.windows.iter();
+        views.any(|view| self.chat_to_focus(view) == Some((key, pane)))
+    }
+
+    /// Gives the keyboard to the Chat `chat_to_focus` says.
+    pub(super) fn focus_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.window_view(window);
+        if self.in_tasks_mode(view) {
+            return self.focus_selected_card(window, cx);
+        }
+        let Some((key, pane_id)) = self.chat_to_focus(view) else {
             return;
         };
-        let zoomed = self.connection(key).and_then(|it| it.zoomed_pane(tab));
+        let zoomed = self.connection(key).and_then(|connection| {
+            let tab = connection.session()?.tab_for_pane(pane_id)?;
+            connection.zoomed_pane(tab)
+        });
         if zoomed.is_some_and(|zoomed| zoomed != pane_id) {
             // It is hidden, and takes the zoom to be seen.
             self.send_layout_to(key, LayoutCommand::TogglePaneZoom { pane_id });

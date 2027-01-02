@@ -51,6 +51,8 @@ pub(in crate::app) struct GroupFacts {
     pub(super) connected: bool,
     pub(super) fonts: Fonts,
     pub(super) default_send: DefaultSend,
+    /// Focus Chat gives it the keyboard.
+    pub(super) led_to: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +130,10 @@ impl Focusable for GroupView {
 }
 
 impl Host for GroupView {
+    fn led_to(&self) -> bool {
+        self.facts.led_to
+    }
+
     fn owner(&self) -> &WeakEntity<Condr> {
         &self.owner
     }

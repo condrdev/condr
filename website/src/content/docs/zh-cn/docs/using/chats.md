@@ -60,7 +60,7 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 
 ## 消息
 
-在当前 Tab 的任意位置按 `Cmd + L`（macOS）或 `Ctrl + L`（Windows 与 Linux）即可跳到输入框。终端中的 `Ctrl + L` 仍用于清屏，详见 [Pane 布局与导航](/zh-cn/docs/reference/keybindings/#pane-布局与导航)。
+在当前 Tab 的任意位置按 `Cmd + L`（macOS）或 `Ctrl + L`（Windows 与 Linux）即可跳到输入框。焦点在别处时，空的输入框会在右侧显示这个快捷键。终端中的 `Ctrl + L` 仍用于清屏，详见 [Pane 布局与导航](/zh-cn/docs/reference/keybindings/#pane-布局与导航)。
 
 - **插话与排队**：Agent 工作时，按 `Enter` 在当前这一轮插话，Agent 在下一步读到消息；按 `Cmd + Enter`（macOS）或 `Ctrl + Enter`（Windows 与 Linux）则将消息排入下一轮。可在 **设置 › 终端与对话**（Settings › Terminal & Chat）的 **默认发送**（Default send）中对调。只有 Claude Code 与 Codex 能在一轮当中接收消息，其他 Agent 会将消息排入队列；命令始终排队。排队的消息列在输入框上方，可 **立即发送**（Send now）或 **撤回**（Take back）。输入框为空时按 `↑` 撤回最后一条排队的消息，没有排队的消息时调出以前发送的内容。
 - **建议**：一轮结束后，Claude Code、Qwen Code 与 Grok Build 可能会建议下一条消息，以灰色文字显示在空的输入框中。按 `Tab` 或 `→`，或点击右侧的 `Tab` 键帽，即可将其填入输入框；按 `Enter` 之后才会发送。建议由 CLI 另发一次模型请求生成，计入用量。如不需要，请在 CLI 自身的配置中关闭，例如在 Claude Code 的设置文件中写入 `"promptSuggestionEnabled": false`，或在 Grok Build 配置的 `[ui]` 下写入 `prompt_suggestions = false`。

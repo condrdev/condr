@@ -92,6 +92,7 @@ impl Condr {
             connected: connection.status == ConnectionStatus::Connected,
             fonts: self.fonts.clone(),
             default_send: self.default_send,
+            led_to: self.focus_chat_leads_to(key, pane),
         })
     }
 

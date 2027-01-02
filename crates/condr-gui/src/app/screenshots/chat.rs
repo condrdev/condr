@@ -935,6 +935,18 @@ pub(super) fn chats(
         ),
     );
     stage.shot(cx, "43p-chat-suggestion-long");
+    // The keyboard is elsewhere: the key that leads here, alone and beside the suggestion's.
+    let leave = |cx: &mut VisualTestAppContext| {
+        update(cx, window, view, |_, window, cx| window.blur(cx));
+        settle(cx, window);
+    };
+    stage.show(cx, &done(false));
+    leave(cx);
+    stage.shot(cx, "43q-chat-focus-key");
+    stage.light(cx, "43q-chat-focus-key-light");
+    stage.show(cx, &suggested("Commit this and open a pull request"));
+    leave(cx);
+    stage.shot(cx, "43r-chat-focus-key-suggestion");
 
     // What it looked at: a line of it, all of it, one of them large, and in a light theme.
     let shots = [

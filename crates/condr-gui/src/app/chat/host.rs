@@ -24,6 +24,8 @@ pub(super) trait Host: Sized + 'static {
     fn composer_mut(&mut self) -> &mut Composer;
     fn images(&self) -> &ChatImages;
     fn images_mut(&mut self) -> &mut ChatImages;
+    /// Focus Chat gives its composer the keyboard.
+    fn led_to(&self) -> bool;
 
     /// Sends what is written, with `other` the way Enter does not.
     fn submit(&mut self, other: bool, window: &mut Window, cx: &mut Context<Self>);

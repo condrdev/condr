@@ -771,6 +771,25 @@ impl Keymap {
 /// those and keeps Kit's and every other binding.
 const WINDOW_BINDING: KeyBindingMetaIndex = KeyBindingMetaIndex(u32::MAX);
 
+/// The key that does `action` from where the keyboard is in `window`, where something may
+/// have that key for itself. None while a menu is open, which has the keyboard for a moment.
+pub(super) fn key_from_here(action: &dyn Action, window: &Window, cx: &App) -> Option<Keystroke> {
+    let contexts = window.context_stack();
+    if contexts.iter().any(|context| context.contains("PopupMenu")) {
+        return None;
+    }
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let mut bindings = keymap.bindings_for_action(action).rev();
+    let binding = bindings.find(|binding| {
+        let (found, _) = keymap.bindings_for_input(binding.keystrokes(), &contexts);
+        found
+            .first()
+            .is_some_and(|found| found.action().partial_eq(action))
+    })?;
+    Some(binding.keystrokes().first()?.inner().clone())
+}
+
 /// Makes `keymap` the window shortcuts every window answers, and the app menu's.
 pub(super) fn install(keymap: &Keymap, cx: &mut App) {
     let context = |name: &str| {

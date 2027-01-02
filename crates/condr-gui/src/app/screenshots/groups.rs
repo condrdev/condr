@@ -437,6 +437,9 @@ pub(super) fn groups(
     gpui_kit::component::set_locale("en");
     stage.show(cx, &busy);
     stage.shot(cx, "14s-group-working-en");
+    update(cx, window, view, |_, window, cx| window.blur(cx));
+    settle(cx, window);
+    stage.shot(cx, "14w-group-focus-key");
     gpui_kit::component::set_locale("zh-CN");
 
     // Beside another Pane the Members are a strip, and an open one takes the whole.

@@ -189,6 +189,17 @@ fn has_keyboard(window: &mut VisualTestContext, view: &Entity<Condr>, chat: Pane
     window.update(|window, cx| view.read(cx).focused_chat(window, cx)) == Some((1, chat))
 }
 
+fn bind_focus_chat(window: &mut VisualTestContext, view: &Entity<Condr>, keys: &[&str]) {
+    let keys = keys.iter().map(|key| (*key).into()).collect();
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            let keys = toml::Value::Array(keys);
+            this.keybindings.insert("focus-chat".into(), keys);
+            this.apply_keymap(cx);
+        });
+    });
+}
+
 /// ADR 0115, "The composer": the key gives the Chat of the Tab the keyboard from another
 /// Pane, except that a terminal keeps Ctrl+L.
 #[test]
@@ -207,13 +218,7 @@ fn a_key_leads_to_the_chat_of_the_tab() {
     assert_eq!(written(window, &view, chat), text("at once"));
 
     // Ctrl+L everywhere, as it is on Windows and Linux.
-    window.update(|_, cx| {
-        view.update(cx, |this, cx| {
-            let keys = toml::Value::Array(vec!["ctrl-l".into()]);
-            this.keybindings.insert("focus-chat".into(), keys);
-            this.apply_keymap(cx);
-        });
-    });
+    bind_focus_chat(window, &view, &["ctrl-l"]);
     select(window, &view, terminal);
     sent.try_iter().for_each(drop);
     window.simulate_keystrokes("ctrl-l");
@@ -227,6 +232,91 @@ fn a_key_leads_to_the_chat_of_the_tab() {
     draw(window);
     window.simulate_keystrokes("ctrl-l");
     assert!(has_keyboard(window, &view, chat));
+}
+
+/// The key is beside the empty text while the keyboard is elsewhere, and only where it works.
+#[test]
+fn the_empty_text_shows_the_key_that_leads_to_it() {
+    const KEY: &str = "chat-focus-key";
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let (chat, terminal, _sent) = chat_and_terminal(window, &view);
+    bind_focus_chat(window, &view, &["alt-l"]);
+    let has_keyboard_in_text = |window: &mut VisualTestContext| {
+        window.update(|window, cx| {
+            let chat = view.read(cx).chat_view(1, chat).unwrap().read(cx);
+            chat.focus_handle(cx).is_focused(window)
+        })
+    };
+    assert!(!shows(window, KEY), "the keyboard is here");
+    for button in ["chat-add", "chat-model"] {
+        click(window, button);
+        assert!(!has_keyboard_in_text(window), "{button} has a menu");
+        assert!(!shows(window, KEY), "the menu of {button} is open");
+        window.simulate_keystrokes("escape");
+    }
+
+    select(window, &view, terminal);
+    assert!(shows(window, KEY));
+    window.simulate_keystrokes("alt-l");
+    assert!(has_keyboard(window, &view, chat));
+    assert!(!shows(window, KEY));
+
+    window.simulate_input("x");
+    select(window, &view, terminal);
+    assert!(!shows(window, KEY), "something is written");
+    select(window, &view, chat);
+    window.simulate_keystrokes("backspace");
+    select(window, &view, terminal);
+    assert!(shows(window, KEY));
+
+    // The terminal is drawn anew, and has the keyboard from its first frame.
+    for page in [ContentPage::Settings, ContentPage::Workspace] {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| this.show_page(page, window, cx));
+        });
+        draw(window);
+    }
+    assert!(shows(window, "chat-composer"));
+    assert!(shows(window, KEY));
+
+    // The terminal clears its screen with this one.
+    bind_focus_chat(window, &view, &["ctrl-l"]);
+    assert!(!shows(window, KEY));
+    window.update(|window, cx| window.blur(cx));
+    assert!(shows(window, KEY));
+    click(window, KEY);
+    assert!(has_keyboard(window, &view, chat));
+    assert!(!shows(window, KEY));
+
+    bind_focus_chat(window, &view, &[]);
+    window.update(|window, cx| window.blur(cx));
+    assert!(!shows(window, KEY), "there is no key");
+}
+
+/// Of two Chats in a Tab the one the key leads to shows it: the last with the keyboard.
+#[test]
+fn one_chat_of_a_tab_shows_the_key() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let (left, right, _sent) = chat_and_terminal(window, &view);
+    show(window, &view, right, &Sample::new());
+    bind_focus_chat(window, &view, &["ctrl-l"]);
+    let keys = [left, right, left].map(|chat| {
+        select(window, &view, chat);
+        window.update(|window, cx| window.blur(cx));
+        draw(window);
+        let key = window.debug_bounds("chat-focus-key").unwrap();
+        window.simulate_keystrokes("ctrl-l");
+        assert!(has_keyboard(window, &view, chat));
+        key.left()
+    });
+    assert_eq!(keys[0], keys[2]);
+    assert!(keys[0] < keys[1], "{keys:?}");
 }
 
 /// What the Server answers a zoom with: `pane` has it, and the focus.

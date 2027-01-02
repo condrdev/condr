@@ -12,6 +12,8 @@ use super::image_viewer::OpensImages as _;
 use super::images::{Refused, ShowsImages as _, prepare};
 use super::pickers::{Adds as _, Menu};
 use super::view::ChatView;
+use crate::app::FocusChat;
+use crate::app::keymap::key_from_here;
 use condr_core::chat::{
     ChatImage, EntryContent, EntryId, MAX_PASTED_TEXT_BYTES, MessagePart, RequestAnswer,
     RequestKind, Sender, plain_text,
@@ -844,8 +846,8 @@ pub(super) trait Composes: Host {
             .on_action(|_: &Enter, _, _| {})
     }
 
-    /// The text, whose words begin where the icon under them does.
-    fn render_text(&self, cx: &mut Context<Self>) -> Div {
+    /// The text, whose words begin where the icon under them does, and the key to it.
+    fn render_text(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let view = cx.weak_entity();
         h_flex()
             .w_full()
@@ -869,6 +871,34 @@ pub(super) trait Composes: Host {
                         }),
                 ),
             )
+            .children(self.render_focus_key(window, cx))
+    }
+
+    /// The key that leads here from where the keyboard is, while nothing is written.
+    fn render_focus_key(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Button> {
+        let input = &self.composer().input;
+        if !self.led_to()
+            || input.focus_handle(cx).is_focused(window)
+            || !input.read(cx).value().is_empty()
+        {
+            return None;
+        }
+        let key = key_from_here(&FocusChat, window, cx);
+        // What has the keyboard may have it since this frame or be drawn first in it, and what
+        // it does with the key is only known after.
+        let shown = key.clone();
+        cx.defer_in(window, move |_, window, cx| {
+            if key_from_here(&FocusChat, window, cx) != shown {
+                cx.notify();
+            }
+        });
+        let button = key_button("chat-focus-key", key?)
+            .accessibility_label(t!("keymap.action.focus_chat"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                let input = this.composer().input.clone();
+                input.update(cx, |input, cx| input.focus(window, cx));
+            }));
+        Some(button)
     }
 
     fn send_button(&self, ready: bool, cx: &mut Context<Self>) -> Button {
@@ -884,6 +914,17 @@ pub(super) trait Composes: Host {
 }
 
 impl<H: Host> Composes for H {}
+
+/// A key beside the text, which does the same when it is clicked.
+fn key_button(id: &'static str, key: Keystroke) -> Button {
+    Button::new(id)
+        .debug_selector(move || id.into())
+        .ghost()
+        .xsmall()
+        .mt_2()
+        .flex_none()
+        .child(Kbd::new(key))
+}
 
 impl ChatView {
     /// Does what needs a window, and has the empty composer say what it takes.
@@ -1089,13 +1130,7 @@ impl ChatView {
         let add = self.render_add(cx);
         let choices = self.render_choices(cx);
         let suggestion = self.suggestion(cx).is_some().then(|| {
-            Button::new("chat-suggestion")
-                .debug_selector(|| "chat-suggestion".into())
-                .ghost()
-                .xsmall()
-                .mt_2()
-                .flex_none()
-                .child(Kbd::new(Keystroke::parse("tab").expect("a key")))
+            key_button("chat-suggestion", Keystroke::parse("tab").expect("a key"))
                 .accessibility_label(t!("chat.composer.suggestion"))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.take_suggestion(window, cx);
@@ -1163,7 +1198,7 @@ impl ChatView {
             }))
             .children(edit)
             .children(attached)
-            .child(self.render_text(cx).children(suggestion))
+            .child(self.render_text(window, cx).children(suggestion))
             .child(
                 h_flex()
                     .w_full()
